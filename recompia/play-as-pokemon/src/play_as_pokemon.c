@@ -1957,6 +1957,80 @@ CAVE2_FN static void headbutt(uint64_t P) {
             r > 0 ? "shakes" : r == 0 ? "did not shake (no fruit, or shaken a moment ago)" : "could not be hit", t.x, t.y, t.z);
 }
 
+/* 1.7.2: the transform action left playing. A form change plays action 946 (motion 467) for about 0.2 s. Sometimes it never ends:
+   when the player takes off right after transforming, and after a game restart (seen live 2026-11-27, re/live/placerec3_out1.txt:
+   946 from the transform until the player landed 12 s later). While it is listed as playing the game refuses every new action,
+   so a block taken out of the bag in the air could not be placed (opening the bag on the ground happens to end it). Once the
+   mod's form is in place and 946 has played for TRANSFORM_STUCK_MS, it is ended with the game's own cancel. */
+#define ACT_TRANSFORM     946
+#define TRANSFORM_STUCK_MS 1000
+static uint64_t g_transform_since;
+CAVE2_FN static void transform_tick(uint64_t P) {
+    uint16_t form = atomic_load(&g_form), cur = 0;
+    uint8_t go = 1;
+    uint64_t ctl = r64(P + P_ACTIONS), now = now_ms();
+    if (!form || !ctl || action_now(P) != ACT_TRANSFORM || g_load || !r16(P + P_FORM_NOW, &cur) || cur != form
+        || !rd(P + P_REQ_GO, &go, 1) || go) {
+        g_transform_since = 0;
+        return;
+    }
+    if (!g_transform_since) g_transform_since = now;
+    if (now - g_transform_since < TRANSFORM_STUCK_MS) return;
+    g_transform_since = 0;
+    MtCall c;
+    memset(&c, 0, sizeof c);
+    c.x[0] = ctl, c.x[1] = 1;
+    if (H->call_guest(MAIN + FN_END_ACTION, &c) != MT_OK) {
+        mt_logf(H, M, MT_LOG_WARN, "the transform action is still playing: ending it failed");
+        return;
+    }
+    mt_logf(H, M, MT_LOG_INFO, "the transform action was still playing after %d ms: ended%s", TRANSFORM_STUCK_MS,
+            action_now(P) == ACT_TRANSFORM ? ", but it still plays" : "");
+}
+
+/* 1.7.2: the phantom gift fruit. Giving a resident food ("look at this") runs the script command FUN_710044C55C: it sets
+   P+0x5AF7 = 1 (holding food) and takes the item out. Putting it away is the request byte P+0x5A3D, handled each frame by
+   FUN_71002DBFD0; for the human an animation event writes it (FUN_71006FA330, main+0x6FAE90), but a Pokemon's animations have no
+   such event, so the fruit stayed in hand, invisible, with "eat / put away" prompts (found live 2026-11-26, re/live/watch_gift*.txt).
+   So while transformed: food taken out during a talk (talk controller [main+0x35650F8] + slot P+0x5A39 * 0x2010, state +8, -1 =
+   idle) and still held when the talk ends is put away once. Food held before the talk is left alone. A dialogue is a chain of
+   talk segments with a frame or two of idle between them (giftrec_out1.txt); putting the food away in such a gap ended the
+   dialogue after one line, so the talk must stay idle for GIFT_IDLE_MS first. */
+#define P_FOOD_HELD   0x5AF7   /* u8: 1 = holding food (a gift shown) */
+#define P_PUT_AWAY    0x5A3D   /* u8: request: put the held item away */
+#define P_TALK_SLOT   0x5A39   /* u8: the player's talk slot */
+#define TALK_PTR      0x35650F8ull
+#define TALK_SIZE     0x2010
+#define TALK_IDLE     0xFFFFFFFFu
+#define GIFT_IDLE_MS  500
+static uint8_t g_gift_was_food, g_gift_pending;
+static uint64_t g_gift_idle_since;
+CAVE2_FN static void gift_tick(uint64_t P) {
+    uint8_t food = 0, slot = 0;
+    uint32_t talk = TALK_IDLE;
+    uint64_t t = r64(MAIN + TALK_PTR);
+    if (!atomic_load(&g_form) || !rd(P + P_FOOD_HELD, &food, 1)) {
+        g_gift_was_food = g_gift_pending = 0, g_gift_idle_since = 0;
+        return;
+    }
+    if (t && rd(P + P_TALK_SLOT, &slot, 1)) rd(t + (uint64_t)slot * TALK_SIZE + 8, &talk, 4);
+    if (talk != TALK_IDLE && food && !g_gift_was_food) g_gift_pending = 1;
+    if (talk != TALK_IDLE || !food) g_gift_idle_since = 0;
+    if (!food) g_gift_pending = 0;
+    else if (g_gift_pending && talk == TALK_IDLE) {
+        uint64_t now = now_ms();
+        if (!g_gift_idle_since) g_gift_idle_since = now;
+        if (now - g_gift_idle_since < GIFT_IDLE_MS) {
+            g_gift_was_food = food;
+            return;
+        }
+        g_gift_pending = 0, g_gift_idle_since = 0;
+        w8(P + P_PUT_AWAY, 1);
+        mt_logf(H, M, MT_LOG_INFO, "gift: the food shown in the talk was still in hand: put away");
+    }
+    g_gift_was_food = food;
+}
+
 static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of the player's update: x0 = the character */
     (void)u;
     uint64_t P = player(), ch = H->reg_get(c, 0);
@@ -1967,6 +2041,8 @@ static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of th
     buttons(P);
     load_tick(P);
     keep_form(P);
+    transform_tick(P);
+    gift_tick(P);
     interact_tick(P);
     drown_tick(P);
     if (!g_menu && atomic_load(&g_form)) swim_tick(P);
@@ -2084,6 +2160,31 @@ CAVE2_FN static int h_air_menu(MtHookCtx *c, void *u) {
     return MT_CONTINUE;
 }
 
+/* 1.7.2: building while flying. The action starter FUN_710027DA60 (player vfunc 0x338, x19 = the action controller, ctrl+0x978 =
+   the character) picks a motion for the action from the target, then refuses when a transformed character's form lacks it
+   (FUN_710071BA40(form, motion) at main+0x27E570, then FUN_710027B1E0). For placing a block (action 1) beside the body it picks
+   motion 740, which Pokemon forms do not have, so A did nothing; the other targets pick 793 / 794, which they do. Found live
+   2026-11-27 (re/live/watchw.py with WATCH_CTX=1: the motion is u16 [x29-0x14] when P+0x2464 is written at main+0x27E554).
+   Hook point: main+0x27E540 `sub w8, w22, #1`, right after the motion is loaded into w22 (w27 = the form or 0xFFFF, w28 = the
+   action): for the local player as the mod's Pokemon placing something, a motion the form lacks becomes one it has. */
+#define ACT_PLACE        1
+#define FN_FORM_HAS_MOT  0x71BA40   /* bool FUN_710071BA40(u16 form, u32 motion) */
+#define MOT_PLACE_A      793
+#define MOT_PLACE_B      794
+CAVE2_FN static int h_place_motion(MtHookCtx *c, void *u) {
+    (void)u;
+    uint64_t P = player(), ctrl = H->reg_get(c, 19);
+    uint32_t mot = (uint32_t)H->reg_get(c, 22) & 0xFFFF, form = (uint32_t)H->reg_get(c, 27) & 0xFFFF;
+    if (((uint32_t)H->reg_get(c, 28) & 0xFFFF) != ACT_PLACE || !P || r64(ctrl + 0x978) != P || !atomic_load(&g_form)) return MT_CONTINUE;
+    if (form == 0xFFFF || mot - 1 >= 2000 || (call(FN_FORM_HAS_MOT, form, mot, 0) & 1)) return MT_CONTINUE;
+    uint32_t sub = (call(FN_FORM_HAS_MOT, form, MOT_PLACE_A, 0) & 1) ? MOT_PLACE_A
+                 : (call(FN_FORM_HAS_MOT, form, MOT_PLACE_B, 0) & 1) ? MOT_PLACE_B : 0;
+    if (!sub) return MT_CONTINUE;
+    H->reg_set(c, 22, sub);
+    w16(H->reg_get(c, 29) - 0x14, (uint16_t)sub);   /* the local the game reads the motion from again */
+    return MT_CONTINUE;
+}
+
 /* ---------------------------------------------------------------- entry */
 #ifndef PAP_SWITCH
 MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
@@ -2099,7 +2200,7 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
         {"char_setup", h_char_setup},   {"player_tick", h_player_tick}, {"to_human", h_to_human},
         {"motion_reset", h_motion_reset}, {"face", h_face}, {"chair_use", h_chair_use}, {"bed_use", h_bed_use},
         {"attach", h_attach},           {"air_menu", h_air_menu}, {"drown", h_drown},
-        {"can_dive", h_can_dive},       {"flag_get", h_flag_get},
+        {"can_dive", h_can_dive},       {"flag_get", h_flag_get}, {"place_motion", h_place_motion},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
         int rc = H->hook(M, hooks[i].point, hooks[i].fn, NULL);
@@ -2143,4 +2244,5 @@ PAP_POINT(air_menu, h_air_menu)
 PAP_POINT(drown, h_drown)
 PAP_POINT(can_dive, h_can_dive)
 PAP_POINT(flag_get, h_flag_get)
+PAP_POINT(place_motion, h_place_motion)
 #endif
