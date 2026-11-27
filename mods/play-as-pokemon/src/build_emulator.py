@@ -57,7 +57,7 @@ def run(cmd):
     return r.stdout
 
 
-MID = {'char_setup', 'player_tick', 'face', 'air_menu'}   # hook points inside a function: everything may be live there
+MID = {'char_setup', 'player_tick', 'face', 'air_menu', 'place_motion'}   # hook points inside a function: everything may be live there
 
 
 def test_branch(off, word):
