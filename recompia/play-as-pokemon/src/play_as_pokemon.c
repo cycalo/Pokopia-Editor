@@ -706,7 +706,10 @@ static char g_menu_label[32];
 static int menu_count(void) { return g_menu_kind ? g_emo_n : FORM_COUNT; }
 static const char *menu_name(int i) {
     if (!g_menu_kind) return FORMS[i].name;
-    snprintf(g_menu_label, sizeof g_menu_label, "Emote %d", g_emo_idx[i] + 1);
+    uint16_t act = EMOTE_ACTS[g_emo_idx[i]];
+    const char *what = act == 864 ? "Come out" : act == 865 ? "Go back in" : NULL;   /* names so far (1.7.8) */
+    if (what) snprintf(g_menu_label, sizeof g_menu_label, "Emote %d: %s", g_emo_idx[i] + 1, what);
+    else snprintf(g_menu_label, sizeof g_menu_label, "Emote %d", g_emo_idx[i] + 1);
     return g_menu_label;
 }
 static int any_key(const char *a, const char *b) {
@@ -743,7 +746,8 @@ static void emote_menu_open(void) {   /* D-pad Down while transformed */
     uint16_t form = atomic_load(&g_form), set = player_motion_set(player());
     g_emo_n = 0;
     for (int k = 0; k < EMOTE_COUNT; k++)
-        if (form_can(set, EMOTE_ACTS[k])) g_emo_idx[g_emo_n++] = (uint8_t)k;
+        if (EMOTE_ACTS[k] != 145   /* 1.7.8: hides the model and leaves it hidden */
+            && form_can(set, EMOTE_ACTS[k])) g_emo_idx[g_emo_n++] = (uint8_t)k;
     mt_logf(H, M, MT_LOG_INFO, "emote list: %s, motion set %u: %d emotes", form_name(form), set, g_emo_n);
     if (!g_emo_n) {
         say("Play as Pokemon: %s has no emotes this mod knows", form_name(form));
