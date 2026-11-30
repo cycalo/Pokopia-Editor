@@ -20,7 +20,9 @@ Only works on **Pokopia 2.0.0, update 655360**.
 | ZL + ZR (while flying) | Drop out of the air |
 | ZR (Pokémon that can't fly) or ZL + D-pad Down | Use the Pokémon's ability: Grow, Burn, Water or Generate, on what is in front of you. While you hold a block, ZL + D-pad Up / Down move the block instead |
 | A | Open doors, use the crafting bench and boxes, open the bag and build, as your character does (also while flying), and headbutt fruit trees. Chairs and beds stay for your character |
-| ZL (while swimming) | Dive under the surface. ZR rises again |
+| ZL (while swimming) | Dive under the surface. ZR rises again, all the way up from deep water |
+| D-pad Up (facing a resident) | Ask it to follow you. Hold D-pad Up to send your followers back |
+| D-pad Down | The game's emote wheel: while you're a Pokémon, an emote you pick plays one of the Pokémon's own emotes |
 
 Tilt the left stick all the way to fly or swim fast at once.
 

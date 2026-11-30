@@ -57,7 +57,7 @@ def run(cmd):
     return r.stdout
 
 
-MID = {'char_setup', 'player_tick', 'face', 'air_menu', 'place_motion'}   # hook points inside a function: everything may be live there
+MID = {'char_setup', 'player_tick', 'face', 'air_menu', 'place_motion', 'emote'}   # hook points inside a function: everything may be live there
 
 
 def test_branch(off, word):
@@ -151,7 +151,8 @@ def main():
     os.makedirs(build, exist_ok=True)
     with open(os.path.join(build, 'trampolines.S'), 'w', newline='\n') as f:
         f.write(trampolines(rb.HOOKS))
-    flags = ['-target', 'aarch64-none-elf', '-Os', '-std=gnu11', '-ffreestanding', '-fno-builtin', '-fno-pic', '-fno-pie',
+    # -Oz since 1.7.3: at -Os the two caves were full (36,672 bytes for 36,656); -Oz needs about 28,000
+    flags = ['-target', 'aarch64-none-elf', '-Oz', '-std=gnu11', '-ffreestanding', '-fno-builtin', '-fno-pic', '-fno-pie',
              '-fno-jump-tables', '-fno-stack-protector', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
              '-mno-outline-atomics', '-mbranch-protection=bti', '-ffunction-sections', '-fdata-sections', '-fno-common', '-DPAP_SWITCH',
              '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-unused-function', '-Wno-unused-variable',

@@ -123,6 +123,8 @@ MT_DECLARE_MOD()
 #define ACT_GENERATE  709
 #define ACT_BUBBLE    705            /* a resident's Bubble: the animation for it */
 #define ACT_HEADBUTT  917            /* a fruit tree's "Headbutt" prompt asks the player for it (tree vfunc 0x28, message 0x400) */
+#define ACT_TRANSFORM 946            /* a form change (in a Pokemon form it plays the form's stand-in motion: Cramorant 242) */
+#define A_MOTION      0x9DA          /* action controller: the motion its last action started (u16, main+0x27DA60) */
 #define FN_HIT_OBJECT 0x77CAA0ull    /* (objects, w1 kind 1..0xFFF, x, y, z, by, w6 hit type) -> the object anchored at the cell: its
                                         vfunc 0x1F8(obj, type, by); a tree's (main+0x7A97F0) shakes for type 2 and drops its fruit */
 #define HIT_HEADBUTT  2
@@ -650,6 +652,7 @@ static int combo(uint32_t now, uint32_t before, uint32_t dir) {
 }
 
 /* Which of the player's input the game does not get (pad_block), told to the host only when it changes. */
+/* sticks: bit 0 the left stick, bit 1 the right (1.7.8: the emote list leaves the right stick, the camera, to the game) */
 static void block(uint32_t buttons, int sticks) {
     static uint32_t cur_buttons;
     static int cur_sticks;
@@ -659,14 +662,18 @@ static void block(uint32_t buttons, int sticks) {
     MtPad m;
     memset(&m, 0, sizeof m);
     m.buttons = buttons;
-    if (sticks) m.lx = m.ly = m.rx = m.ry = 1;
+    if (sticks & 1) m.lx = m.ly = 1;
+    if (sticks & 2) m.rx = m.ry = 1;
     H->pad_block(M, 0, buttons || sticks ? &m : NULL);
 }
 
+static uint16_t g_emo_act;   /* the emote playing (emote_tick ends a looping one), 0 none */
+static uint64_t g_emo_at, g_emo_rec, g_emo_old;   /* emote_tick: the motion record seen last, the one before the emote */
 #ifdef PAP_SWITCH
 /* No message box on a Switch, so no list: the cheat and ZL + D-pad Left / Right pick the Pokemon. */
 static int g_menu, g_prev_key_menu;
 static void menu_open(void) {}
+static void emote_menu_open(void) {}
 static void menu_tick(const MtPad *pad, uint32_t was, int key_menu) { (void)pad, (void)was, (void)key_menu; }
 #else
 /* ---------------------------------------------------------------- the menu
@@ -675,40 +682,97 @@ static void menu_tick(const MtPad *pad, uint32_t was, int key_menu) { (void)pad,
  * then the experimental forms); turning back is ZL + L3, so the player's own character is not one of them (1.7.1). It opens
  * on the Pokemon picked last (the one you are, or the one ZL + L3 turns you into). */
 #define MENU_LINES 9
-#define MENU_ENTRIES FORM_COUNT
+#define MENU_ENTRIES menu_count()
 enum { NAV_UP = 1, NAV_DOWN = 2, NAV_LEFT = 4, NAV_RIGHT = 8, NAV_OK = 16, NAV_BACK = 32, NAV_PREV = 64, NAV_NEXT = 128 };
 static int g_menu;   /* 0 closed, 1 open, 2 closed but waiting for the buttons to be let go */
 static int g_menu_at, g_prev_key_menu;
 static uint32_t g_nav_was;
 static uint64_t g_nav_repeat, g_menu_shown;
 
-static const char *menu_name(int i) { return FORMS[i].name; }
+/* 1.7.7: a second list, the emotes (g_menu_kind 1): residents' emote actions the form has, played on the player (animation only),
+   numbered as in the sweep of 2026-11-30 (re/live/emotesweep_full.txt, form 3). Looping ones end after one pass (emote_tick). */
+static int request_action(uint64_t P, uint16_t id);
+static uint16_t action_now(uint64_t P);
+static int action_free(uint16_t a);
+static int form_can(uint16_t set, uint16_t act);
+static uint16_t player_motion_set(uint64_t P);
+static const uint16_t EMOTE_ACTS[] = {101, 145, 341, 695, 696, 697, 864, 865, 877, 882, 884, 885, 889, 890, 903, 904, 909, 964, 996, 998,
+    1000, 1001, 1002, 1004, 1005, 1006, 1009, 1010, 1011, 1013, 1015, 1016, 1017, 1018, 1021, 1026, 1029, 1032, 1033, 1034, 1035, 1047,
+    1048, 1049, 1052, 1062, 1064, 1065, 1078, 1082, 1086, 1093};
+#define EMOTE_COUNT ((int)(sizeof EMOTE_ACTS / sizeof EMOTE_ACTS[0]))
+static int g_menu_kind, g_emo_n;
+static uint8_t g_emo_idx[EMOTE_COUNT];   /* the emotes the form has: indexes into EMOTE_ACTS */
+static char g_menu_label[32];
+static int menu_count(void) { return g_menu_kind ? g_emo_n : FORM_COUNT; }
+static const char *menu_name(int i) {
+    if (!g_menu_kind) return FORMS[i].name;
+    snprintf(g_menu_label, sizeof g_menu_label, "Emote %d", g_emo_idx[i] + 1);
+    return g_menu_label;
+}
 static int any_key(const char *a, const char *b) {
     if (!MT_HOST_HAS(H, key_down) || !H->key_down) return 0;
     return H->key_down(M, a) || (b && H->key_down(M, b));
 }
 static void menu_show(void) {
     char t[640];
-    int n = snprintf(t, sizeof t, "Play as Pokemon  (%d / %d)\n", g_menu_at + 1, MENU_ENTRIES);
+    int n = snprintf(t, sizeof t, g_menu_kind ? "Emotes  (%d / %d)\n" : "Play as Pokemon  (%d / %d)\n", g_menu_at + 1, MENU_ENTRIES);
     int first = g_menu_at - MENU_LINES / 2;
     if (first > MENU_ENTRIES - MENU_LINES) first = MENU_ENTRIES - MENU_LINES;
     if (first < 0) first = 0;
     for (int i = first; i < first + MENU_LINES && i < MENU_ENTRIES && n < (int)sizeof t; i++)
         n += snprintf(t + n, sizeof t - (size_t)n, i == g_menu_at ? ">  %s  <\n" : "    %s\n", menu_name(i));
     if (n < (int)sizeof t)
-        snprintf(t + n, sizeof t - (size_t)n, "Up/Down: move   Left/Right: 10   L/R: letter   A/Enter: choose   B/Esc: close");
+        snprintf(t + n, sizeof t - (size_t)n, g_menu_kind ? "Up/Down: move   Left/Right: 10   A/Enter: play   B/Esc: close"
+                                                          : "Up/Down: move   Left/Right: 10   L/R: letter   A/Enter: choose   B/Esc: close");
     if (MT_HOST_HAS(H, notify) && H->notify) H->notify(M, t, 2.0);
     g_menu_shown = now_ms();
 }
 static void menu_open(void) {
+    g_menu_kind = 0;
     uint16_t cur = atomic_load(&g_form) ? atomic_load(&g_form) : selected();
     g_menu_at = 0;
     for (int i = 0; i < FORM_COUNT; i++)
         if (FORMS[i].id == cur) g_menu_at = i;
     g_menu = 1;
     g_nav_was = ~0u;   /* what is held now does not count as a press */
-    block(0xFFFF, 1);
+    block(0xFFFF, 3);
     menu_show();
+}
+static int g_emo_last;
+static void emote_menu_open(void) {   /* D-pad Down while transformed */
+    uint16_t form = atomic_load(&g_form), set = player_motion_set(player());
+    g_emo_n = 0;
+    for (int k = 0; k < EMOTE_COUNT; k++)
+        if (form_can(set, EMOTE_ACTS[k])) g_emo_idx[g_emo_n++] = (uint8_t)k;
+    mt_logf(H, M, MT_LOG_INFO, "emote list: %s, motion set %u: %d emotes", form_name(form), set, g_emo_n);
+    if (!g_emo_n) {
+        say("Play as Pokemon: %s has no emotes this mod knows", form_name(form));
+        return;
+    }
+    g_menu_kind = 1;
+    g_menu_at = g_emo_last < g_emo_n ? g_emo_last : 0;
+    g_menu = 1;
+    g_nav_was = ~0u;
+    block(0xFFFF, 1);   /* the right stick (the camera) stays the game's */
+    menu_show();
+}
+static void emote_play(int i) {
+    uint64_t P = player();
+    uint16_t act = EMOTE_ACTS[g_emo_idx[i]], a = P ? action_now(P) : 0;
+    if (!P) return;
+    g_emo_last = i;
+    if (g_emo_act && a == g_emo_act) {   /* another emote still playing: end it first */
+        MtCall c;
+        memset(&c, 0, sizeof c);
+        c.x[0] = r64(P + P_ACTIONS), c.x[1] = 1;
+        H->call_guest(MAIN + FN_END_ACTION, &c);
+        a = action_now(P);
+    }
+    int ok = action_free(a) ? request_action(P, act) : 0;
+    g_emo_act = ok > 0 ? act : 0, g_emo_at = now_ms(), g_emo_rec = 0;
+    { uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0; g_emo_old = E ? r64(E + E_MOTION) : 0; }
+    mt_logf(H, M, MT_LOG_INFO, "emote %d (action %u) as %s: %s", g_emo_idx[i] + 1, act, form_name(atomic_load(&g_form)),
+            ok > 0 ? "playing" : !action_free(a) ? "busy" : "refused");
 }
 static void menu_close(const char *text) {
     g_menu = 2;
@@ -758,6 +822,11 @@ static void menu_tick(const MtPad *pad, uint32_t was, int key_menu) {
         menu_close("Play as Pokemon: closed");
         return;
     }
+    if ((pressed & NAV_OK) && g_menu_kind) {   /* play it; the list stays open to try the next */
+        emote_play(g_menu_at);
+        menu_show();
+        return;
+    }
     if (pressed & NAV_OK) {
         atomic_store(&g_selected, FORMS[g_menu_at].id);
         want(FORMS[g_menu_at].id, 0);
@@ -769,8 +838,8 @@ static void menu_tick(const MtPad *pad, uint32_t was, int key_menu) {
     if (pressed & NAV_DOWN) at++;
     if (pressed & NAV_LEFT) at = at == 0 ? -1 : at < 10 ? 0 : at - 10;
     if (pressed & NAV_RIGHT) at = at == MENU_ENTRIES - 1 ? MENU_ENTRIES : at + 10 > MENU_ENTRIES - 1 ? MENU_ENTRIES - 1 : at + 10;
-    if (pressed & NAV_PREV) at = menu_letter(-1);
-    if (pressed & NAV_NEXT) at = menu_letter(1);
+    if ((pressed & NAV_PREV) && !g_menu_kind) at = menu_letter(-1);
+    if ((pressed & NAV_NEXT) && !g_menu_kind) at = menu_letter(1);
     at = (at + MENU_ENTRIES) % MENU_ENTRIES;   /* off one end: to the other */
     if (at != g_menu_at) {
         g_menu_at = at;
@@ -794,6 +863,25 @@ CAVE2_FN static int item_in_hand(uint64_t P) {
     if (!P) return 0;
     rd(P + P_HAND_MODE, &mode, 4), r16(P + P_HAND_ITEM, &item), rd(P + P_PREVIEW, &preview, 1);
     return mode == 2 || item != 0xFFFF || preview;
+}
+
+/* 1.7.7.1: D-pad Down / Up are the game's in its menus. The game runs its field button handlers (main+0x312A98..0x312B20) only
+   while the three bytes at P+0xA9EA are 0 (crafting sets +0xA9EA, a talk +0xA9EA and +0xA9EC); the main menu and the bag set
+   P+0x53A8 to 1. Found live 2026-11-30 (re/live/fieldgate.py). */
+#define P_FIELD_BUSY  0xA9EA
+/* The Start menu sets none of those: the game's own "a menu is open" query FUN_A86D5C(pad 0) (called by the field button handler
+   main+0x31618C) is: obj = [[main+0x3483FB8]]; open if [[obj+0x10F8]+8] != 0 or [obj+0x1240] != 0. Found live 2026-11-30
+   (re/live/menuq.py: true exactly while the Start menu or the bag is open). */
+#define MENU_MGR_PTR  0x3483FB8ull
+static int game_menu_open(void) {
+    uint64_t o = r64(r64(MAIN + MENU_MGR_PTR)), x = o ? r64(o + 0x10F8) : 0;
+    return o && ((x && r64(x + 8)) || r64(o + 0x1240));
+}
+static int in_field(uint64_t P) {
+    uint8_t busy[3] = {1, 1, 1};
+    uint32_t mode = 1;
+    if (!P || !rd(P + P_FIELD_BUSY, busy, 3) || !rd(P + P_HAND_MODE, &mode, 4)) return 0;
+    return mode != 1 && !busy[0] && !busy[1] && !busy[2] && !game_menu_open();
 }
 
 static void buttons(uint64_t P) {
@@ -822,12 +910,17 @@ static void buttons(uint64_t P) {
        interacting on, ZR is this mod's alone (flying, the ability): with isDitto 0 the game would start its human ZR action. */
     uint32_t hide = (b & MT_PAD_ZL) ? MT_PAD_LSTICK | MT_PAD_RSTICK : 0;
     if (atomic_load(&g_interact) && atomic_load(&g_form) && (atomic_load(&g_abilities) || atomic_load(&g_fly))) hide |= MT_PAD_ZR;
-    block(hide, 0);
     int transformed = atomic_load(&g_form) || g_want > 0;
+    /* While transformed, D-pad Down opens the mod's emote list instead of the game's emote wheel (whose human emotes a Pokemon
+       cannot play), except with ZL (the ability; with an item in hand the game's lowering) or an item in hand (1.7.7). */
+    int emote_btn = atomic_load(&g_form) && !(b & MT_PAD_ZL) && !item_in_hand(P) && in_field(P);
+    if (emote_btn) hide |= MT_PAD_DOWN;
+    block(hide, 0);
     /* With something in hand to place, ZL + D-pad Left / Right rotate it and ZL + D-pad Down lowers it (the game's own), so
        they are not the picking or the ability then (1.7.1) */
     int holding = item_in_hand(P), pick = atomic_load(&g_cycle) && !holding;
     if (key_menu || combo(b, was, MT_PAD_RSTICK)) menu_open();
+    else if (emote_btn && (b & MT_PAD_DOWN) && !(was & MT_PAD_DOWN)) emote_menu_open();
     else if (combo(b, was, MT_PAD_LSTICK)) want(transformed ? 0 : selected(), 0);   /* ZL + L3: there and back */
     else if (key_on) want(selected(), 0);
     else if (key_off) want(0, 0);
@@ -1164,17 +1257,96 @@ CAVE2_FN static int swim_starts(uint64_t rec, uint64_t recs, uint32_t count, uin
 #define SWIM_TOP_CMS   240.0f
 #define SWIM_UNDER_CM  10.0f     /* deeper than this under the surface: ZR rises instead of taking off or the ability */
 #define P_WATER        0x245E    /* bit 1: the feet in water */
-static float g_sw_vy, g_sw_rest, g_sw_last_y;
-static int g_sw_in;
-static uint64_t g_sw_us, g_sw_still_since;
+/* 1.7.3: swimming that starts under water. Turning into a swimmer under water (from a Pokemon that cannot swim, standing on the
+   bottom, or from Ditto) puts the player straight into the swim idle where it is, and the game does not float it up from there
+   (recorded live 2026-11-28, re/live/swimrec2_out.txt: form 356 at the bottom, y 2500 for 45 s). The surface used to be the
+   height where the swim started, so ZR never rose and ZL met the floor. Now the surface is known only when the swim starts near
+   where the feet went into the water (g_sw_top, seen as it happened), or it is kept from a swim before a transform in the water;
+   otherwise ZR rises until the player stops rising or comes out of the water, and that is the surface. */
+#define SWIM_NEAR_TOP_CM 200.0f  /* a swim starting this close under the height where the feet went in starts at the surface */
+#define SWIM_FIND_CM   3000.0f   /* no idea of the surface: ZR may rise this far while looking for it */
+#define SWIM_STALL_MS  300       /* rising this long by less than SWIM_STALL_CM: the game holds the player there (the surface) */
+#define SWIM_STALL_CM  3.0f
+/* 1.7.5: a flyer turned into under water (Cramorant, the default) is put into its hover there, and ZL in the hover in water is the
+   "flown down into the water" case: 1.7.3 took the height there for the surface, so under water ZR never rose again (and at the
+   bottom ZL could not go lower). Now that case keeps a known surface, takes the height only close under where the feet went in,
+   and otherwise looks for the surface as a swim started under water does. And the surface follows the player down when it stays
+   still (the game's own surface hold settling) only in a swim that started at the surface, by up to SWIM_SETTLE_CM: started under
+   water, the game does not float the player, so it stays wherever it stops. */
+#define SWIM_SETTLE_CM 150.0f
+/* 1.7.6: the water itself. 1.7.3-1.7.5 only guessed where the surface is, and a wrong guess was a ceiling under water: Link Play test
+   2026-11-29 (1.7.4, video + log): Cramorant hovering on the bottom, ZL there took 5574 for the surface, the transform into Crawdaunt
+   kept it, and Crawdaunt rose 3 m from 5263 and stopped far under the real surface, ZR then giving "Crawdaunt has no ability". A
+   stall under a roof or a feet-in-water flag cleared next to an underwater house (the host's "came out of the water" at 4945, then
+   swimming at 5122) could do the same. Now the world's blocks say where the water ends: the cells above the player (main+0x20C6C0's
+   layout: [WORLD]+0x6000030 u16 chunk map 64 x 64, slot > 0xFF none; [WORLD]+0x6000018 the cells, 0x20000 3-byte cells per slot,
+   index y << 10 | (z & 31) << 5 | (x & 31), block id = low 11 bits, a liquid's fill level (31 full) in bits 11-15). Going up from
+   the player's cell to the first air cell, the top of the highest liquid cell is the water's top (blocks and objects in between, a
+   roof, a decoration, are passed). Real islands (test saves): the sea is seawater 389 under a surface layer 349 at fill 18, lakes
+   383 / 389 at fill 31, air above. More than SWIM_BAND_CM under that top, ZR always rises and no surface is taken there; within the
+   band the game's hold (swimmers float about 80-150 cm under the top) is still found by the rules above. The cells unreadable (or
+   no liquid in them): the old guesses. */
+#define W_CHUNKS      0x6000030ull
+#define W_CELLS       0x6000018ull
+#define SWIM_BAND_CM  250.0f     /* deeper than this under the water's top: under water for sure */
+#define WATER_SCAN    48         /* cells looked at above the player */
+static float g_sw_vy, g_sw_rest, g_sw_last_y, g_sw_top, g_sw_rise_y, g_sw_water;
+static int g_sw_in, g_sw_known, g_sw_top_ok, g_sw_dry, g_sw_at_top, g_sw_deep, g_sw_rising;
+static uint32_t g_sw_pad;   /* ZL / ZR as last seen in the water (a new press is logged) */
+static uint64_t g_sw_us, g_sw_still_since, g_sw_rise_since, g_sw_pad_logged, g_sw_deep_at;
+static void swim_forget(void) { g_sw_in = g_sw_known = g_sw_top_ok = g_sw_dry = g_sw_at_top = g_sw_deep = g_sw_rising = 0, g_sw_vy = 0, g_sw_pad = 0; }   /* swim_tick does not watch */
+static int water_id(uint16_t id) { return id == 283 || id == 349 || id == 383 || id == 384 || id == 388 || id == 389; }   /* not lava 386 */
+/* The top of the water over a position (cm), 0 when the cells hold no liquid there or cannot be read */
+CAVE2_FN static float water_top(float px, float py, float pz) {
+    uint64_t world = r64(MAIN + WORLD), map = world ? r64(world + W_CHUNKS) : 0, cells = world ? r64(world + W_CELLS) : 0;
+    float fx = (px + 102400.0f) / 100.0f, fz = (pz + 102400.0f) / 100.0f, fy = py / 100.0f, top = 0.0f;
+    if (!map || !cells || fx < 0.0f || fx >= 2048.0f || fz < 0.0f || fz >= 2048.0f || fy < 0.0f || fy >= 128.0f) return 0.0f;
+    int x = (int)fx, z = (int)fz, y0 = (int)fy;
+    uint16_t slot = 0xFFFF;
+    if (!r16(map + 2ull * (uint64_t)((x >> 5) + (z >> 5) * 64), &slot) || slot > 0xFF) return 0.0f;
+    uint64_t col = cells + (uint64_t)slot * 0x60000ull + 3ull * (uint64_t)(((z & 31) << 5) | (x & 31));
+    for (int y = y0; y < 128 && y < y0 + WATER_SCAN; y++) {
+        uint8_t c[3] = {0};
+        if (!rd(col + 3ull * ((uint64_t)y << 10), c, 3)) return 0.0f;
+        uint32_t v = (uint32_t)c[0] | (uint32_t)c[1] << 8, lvl = (v >> 11) & 0x1F;
+        uint16_t id = (uint16_t)(v & 0x7FF);
+        if (water_id(id)) top = (float)y * 100.0f + (float)(lvl ? lvl : 31) * 100.0f / 31.0f;
+        else if (!id) break;   /* air: over the water */
+    }
+    return top;
+}
 static int swim_under(void) {   /* swimming below the surface: ZR is the rise there */
     uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0;
     float y = 0;
     uint8_t kind = 0;
     return g_sw_in && E && motion_kind(r64(E + E_MOTION), &kind) && kind == INFO_SWIMMING && rd(E + E_Y, &y, 4) &&
-           y < g_sw_rest - SWIM_UNDER_CM;
+           (g_sw_deep || y < g_sw_rest - SWIM_UNDER_CM);
 }
-CAVE2_FN static void swim_tick(uint64_t P) {
+static int water_deep(void) { return g_sw_deep && now_ms() - g_sw_deep_at < 300; }   /* deep under water just now, in any motion */
+CAVE2_FN static void swim_found(float y, const char *how) {
+    g_sw_rest = y, g_sw_known = 1, g_sw_rise_since = 0;
+    mt_logf(H, M, MT_LOG_INFO, "swimming: the surface is at %.0f (%s)", y, how);
+}
+/* A swim starts at y (walked or fallen in, turned into a swimmer, or flown down into the water): where is the surface? */
+CAVE2_FN static void swim_begin(float y, int wet, uint64_t now, const char *how) {
+    float w = g_sw_water;   /* the water's top here (swim_tick), 0 unknown */
+    g_sw_in = 1, g_sw_last_y = y, g_sw_still_since = now, g_sw_vy = 0, g_sw_rise_since = 0, g_sw_rising = 0;
+    if (g_sw_known && (wet || w > 0.0f)) {   /* kept from a swim before a transform in the water */
+        g_sw_at_top = y >= g_sw_rest - 30.0f;
+        mt_logf(H, M, MT_LOG_INFO, "%s at %.0f: the surface is still %.0f", how, y, g_sw_rest);
+    } else if (g_sw_top_ok && y > g_sw_top - SWIM_NEAR_TOP_CM && (w <= 0.0f || y >= w - SWIM_BAND_CM)) {   /* close under where the feet went in */
+        g_sw_rest = y, g_sw_known = 1, g_sw_at_top = 1;
+        mt_logf(H, M, MT_LOG_INFO, "%s at %.0f: the surface", how, y);
+    } else if (w > 0.0f) {   /* under water, and the water's top is known: ZR rises up to the game's hold under it */
+        g_sw_known = 0, g_sw_at_top = 0, g_sw_rest = w;
+        mt_logf(H, M, MT_LOG_INFO, "%s under water at %.0f (the water's top is at %.0f): ZR rises to the surface", how, y, w);
+    } else {
+        g_sw_known = 0, g_sw_at_top = 0, g_sw_rest = g_sw_top_ok ? g_sw_top : y + SWIM_FIND_CM;
+        mt_logf(H, M, MT_LOG_INFO, "%s under water at %.0f (%s): ZR rises to find the surface", how, y,
+                g_sw_top_ok ? "the water came in higher up" : "where it came in is not known");
+    }
+}
+static void swim_tick(uint64_t P) {   /* cave 1 since 1.7.7 (cave 2 full) */
     uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0, set = E ? r64(E + E_MSET) : 0;
     uint64_t recs = set ? r64(set + 0xC8) : 0, cur = E ? r64(E + E_MOTION) : 0, slow, fast, us = now_us(), now = now_ms();
     uint32_t count = 0, b = g_prev_buttons;
@@ -1184,9 +1356,31 @@ CAVE2_FN static void swim_tick(uint64_t P) {
     g_sw_us = us;
     if (set != g_ss_set) g_ss_set = set, g_ss_idle = g_ss_slow = g_ss_fast = 0, g_ss_scanned = 0;   /* another form (or a reused set) */
     if (!recs || !cur || !rd(set + 0xD0, &count, 4) || !motion_kind(cur, &kind) || !rd(E + E_Y, &y, 4)) return;
+    int wet = rd(P + P_WATER, &water, 1) && (water & 2);
+    float px = 0, pz = 0, w;
+    rd(E + E_Y - 4, &px, 4), rd(E + E_Y + 4, &pz, 4);
+    w = g_sw_water = water_top(px, y, pz);   /* the water's top over the player, from the world's cells */
+    g_sw_deep = w > 0.0f && y < w - SWIM_BAND_CM;
+    if (g_sw_deep) g_sw_deep_at = now;
+    if (!wet && !g_sw_deep) {
+        g_sw_dry = 1, g_sw_top_ok = 0;
+        if (kind != INFO_SWIMMING) g_sw_known = 0;
+    } else if (wet && g_sw_dry) g_sw_dry = 0, g_sw_top_ok = 1, g_sw_top = y;   /* the feet just went in: the water is up to about here */
     int zl = (b & MT_PAD_ZL) != 0, zr = (b & MT_PAD_ZR) != 0;
     int combo = (b & (MT_PAD_LEFT | MT_PAD_UP | MT_PAD_RIGHT | MT_PAD_DOWN | MT_PAD_LSTICK | MT_PAD_RSTICK)) != 0;
-    if (kind == INFO_FLYING && zl && !zr && !combo && rd(P + P_WATER, &water, 1) && (water & 2)) {   /* flown down into the water */
+    uint32_t pad = b & (MT_PAD_ZL | MT_PAD_ZR), pressed = pad & ~g_sw_pad;
+    g_sw_pad = wet || w > 0.0f ? pad : 0;
+    if ((wet || w > 0.0f) && pressed && !combo && now - g_sw_pad_logged >= 2000) {   /* what ZL / ZR meet in the water (for a log of a miss) */
+        g_sw_pad_logged = now;
+        mt_logf(H, M, MT_LOG_INFO, "in the water: %s at %.0f, motion kind 0x%02x, %s, surface %.0f (%s), the water's top %.0f%s",
+                pressed & MT_PAD_ZR ? "ZR" : "ZL", y, kind, g_sw_in ? "swimming" : "not swimming", g_sw_rest,
+                g_sw_known ? "known" : "looking for it", w, g_sw_deep ? " (deep: ZR rises)" : "");
+    }
+    if (g_sw_known && w > 0.0f && (g_sw_rest < w - SWIM_BAND_CM || g_sw_rest > w + 20.0f)) {   /* not this water's surface */
+        mt_logf(H, M, MT_LOG_INFO, "swimming at %.0f: %.0f is not the surface of this water (its top is at %.0f): looking again", y, g_sw_rest, w);
+        g_sw_known = 0, g_sw_at_top = 0, g_sw_rest = w, g_sw_rise_since = 0;
+    }
+    if (kind == INFO_FLYING && zl && !zr && !combo && (wet || g_sw_deep)) {   /* flown down into the water (or ZL in the hover under water) */
         if (!g_ss_idle && !g_ss_scanned) {   /* once per form: the species' swim idle, if it swims */
             g_ss_scanned = 1;
             for (uint32_t i = 0; i < count && i < 400 && !g_ss_idle; i++) {
@@ -1196,32 +1390,49 @@ CAVE2_FN static void swim_tick(uint64_t P) {
         }
         if (g_ss_idle) {
             w64(E + E_MOTION, g_ss_idle);
-            g_sw_in = 1, g_sw_rest = y, g_sw_last_y = y, g_sw_still_since = now, g_sw_vy = 0;
-            mt_logf(H, M, MT_LOG_INFO, "flew into the water at %.0f: swimming", y);
+            swim_begin(y, wet, now, "flew into the water, swimming");
         }
         return;
     }
-    if (kind != INFO_SWIMMING) {
-        g_sw_in = 0, g_sw_vy = 0;
+    if (kind != INFO_SWIMMING) {   /* out of the swim; a known surface stays known while the feet stay in (a transform) */
+        /* 1.7.6: rising near the water's top, and the game took the player out of the swim (the host's Feebas, Link Play test
+           2026-11-29: the swim restarted 11 times at 5755-5765 while ZR rose, so the stall was never seen): its surface hold */
+        if (g_sw_in && g_sw_rising && !g_sw_known && !g_sw_deep && zr && !zl && !combo && (wet || w > 0.0f))
+            swim_found(g_sw_last_y, "the game ended the swim there");
+        g_sw_in = 0, g_sw_vy = 0, g_sw_rising = 0;
         return;
     }
-    if (!g_sw_in) g_sw_in = 1, g_sw_rest = y, g_sw_last_y = y, g_sw_still_since = now, g_sw_vy = 0;   /* into the water */
+    if (!g_sw_in) swim_begin(y, wet, now, "swimming");   /* into the water */
     /* fast swim: a slow start with the stick far out */
     if (cur != g_ss_idle && cur != g_ss_slow && cur != g_ss_fast) {
         if (swim_starts(cur, recs, count, &slow, &fast)) g_ss_idle = cur, g_ss_slow = slow, g_ss_fast = fast;
     } else if (cur == g_ss_slow && g_ss_fast && stick_far(FLY_FAST_STICK)) w64(E + E_MOTION, g_ss_fast);
     /* diving and rising */
-    int dir = combo ? 0 : zl && !zr ? -1 : zr && !zl && y < g_sw_rest - SWIM_UNDER_CM ? 1 : 0;
+    if (!g_sw_known && !wet && !g_sw_deep) swim_found(y, "came out of the water");
+    int dir = combo ? 0 : zl && !zr ? -1 : zr && !zl && (g_sw_deep || y < g_sw_rest - SWIM_UNDER_CM) ? 1 : 0;
     float was = g_sw_vy, top = SWIM_TOP_CMS;
     if (dir) g_sw_vy = approach(g_sw_vy * dir < 0 ? 0 : g_sw_vy, dir * top, top / FLY_RAMP_S * dt);
     else g_sw_vy = approach(g_sw_vy, 0, top / FLY_BRAKE_S * dt);
-    if (dir > 0 && y + g_sw_vy * dt >= g_sw_rest) g_sw_vy = 0;   /* no rising out of the water: the game holds the surface */
+    if (dir > 0 && y + g_sw_vy * dt >= g_sw_rest) {   /* no rising out of the water: the game holds the surface */
+        g_sw_vy = 0;
+        if (!g_sw_known) swim_found(y, "as high as the water goes");
+    }
+    if (!g_sw_known && !g_sw_deep && dir > 0 && g_sw_vy >= top / 4) {   /* looking for the surface: rising, but held? */
+        if (!g_sw_rise_since || y > g_sw_rise_y + SWIM_STALL_CM) g_sw_rise_since = now, g_sw_rise_y = y;
+        else if (now - g_sw_rise_since >= SWIM_STALL_MS) swim_found(y, "rising stopped there"), g_sw_vy = 0;
+    } else g_sw_rise_since = 0;
     if (g_sw_vy != 0.0f || was != 0.0f) wf(E + E_VY, g_sw_vy / g_fly_unit);
-    /* the surface: where the player stays once nothing moves it for half a second */
+    g_sw_rising = dir > 0 && g_sw_vy > 0.0f;
+    /* the surface: where the player stays once nothing moves it for half a second (not while it is not known: that is the bottom,
+       unless it is close under where the water came in) */
     float d = y - g_sw_last_y;
     if (d < 0) d = -d;
     if (dir || g_sw_vy != 0.0f || d >= 1.0f) g_sw_still_since = now, g_sw_last_y = y;
-    else if (now - g_sw_still_since >= 500 && y > g_sw_rest - 300.0f) g_sw_rest = y;
+    else if (now - g_sw_still_since >= 500) {
+        if (g_sw_known && (y > g_sw_rest || (g_sw_at_top && y > g_sw_rest - SWIM_SETTLE_CM))) g_sw_rest = y;
+        else if (!g_sw_known && !g_sw_deep && g_sw_top_ok && y > g_sw_top - SWIM_NEAR_TOP_CM)
+            swim_found(y, "settled close under where the water came in"), g_sw_at_top = 1;
+    }
 }
 
 static void fly(uint64_t P) {
@@ -1623,7 +1834,7 @@ static void abilities(uint64_t P) {
     }
     if (!press || now < g_ab_ready_at) return;
     if (press == PRESS_ZR && atomic_load(&g_fly) && can_fly()) return;   /* a flying Pokemon's ZR flies */
-    if (press == PRESS_ZR && swim_under()) return;   /* under water ZR rises */
+    if (press == PRESS_ZR && (swim_under() || water_deep())) return;   /* under water ZR rises (deep in the water: never the ability) */
     ability_start(P, now);
 }
 
@@ -1655,6 +1866,14 @@ static void test_slot(uint64_t P) {
         result = 1;
         break;
     case 3: result = request_action(P, arg); break;
+    case 9: {   /* end the action playing (a looping emote) */
+        uint64_t ctl = r64(P + P_ACTIONS);
+        MtCall ec;
+        memset(&ec, 0, sizeof ec);
+        ec.x[0] = ctl, ec.x[1] = 1;
+        result = ctl && H->call_guest(MAIN + FN_END_ACTION, &ec) == MT_OK;
+        break;
+    }
     case 4: result = have ? t.dir : -1; break;
     case 5:
         result = atomic_load(&g_form) ? 1 : 0;
@@ -1716,6 +1935,8 @@ static void trace(uint64_t P) {
 #define REMOTE_MAX 4
 #define REMOTE_GONE_MS  5000   /* a character not updated for this long has left: its slot is free again */
 #define REMOTE_TRIES       5   /* requests for one form that did not take, before waiting for the next form */
+#define HB_IDS            12   /* stand-in motions kept per player (standins) */
+#define HB_DIAG_MAX       40   /* motion changes of a transformed player near a fruit tree logged by the host, per form */
 typedef struct {
     _Atomic uint64_t ch;          /* the other player's character (0 = free slot) */
     _Atomic int shown;            /* in one of this mod's forms (read by h_probe on any thread) */
@@ -1727,6 +1948,18 @@ typedef struct {
     int tries;
     uint64_t last_request;
     Holds holds;                  /* as g_holds: its update and model setup only */
+    uint64_t hb_at;               /* 1.7.3, the host: when to hit the fruit tree for its headbutt (0: none due) */
+    int hb_was;                   /* its last update was in action 917 */
+    uint16_t act;                 /* its action as last logged (transformed only) */
+    /* 1.7.4: its headbutt as this game sees it (remote_headbutt) */
+    uint64_t ent;                 /* its entity (+0x10 = the character), found in [ENTITY_TABLE] */
+    uint64_t hb_settle;           /* its form last changed (or was asked for) then: its stand-in now is that change */
+    uint32_t mot;                 /* its entity's motion at its last update */
+    /* 1.7.5: its stand-in motions, read from its motion set (standins) */
+    uint64_t sid_set;             /* the motion set they were read from (0: not read) */
+    uint16_t sid[HB_IDS];
+    int nsid, hb_in;              /* how many; its motion was a stand-in at its last update */
+    int diag;                     /* motion changes logged near a fruit tree (HB_DIAG_MAX) */
 } Remote;
 static Remote g_remote[REMOTE_MAX];
 
@@ -1734,6 +1967,14 @@ static int online(void) {
     uint64_t gm = r64(MAIN + GAME_MGR);
     uint8_t f = 0;
     return gm && rd(gm + 0x90, &f, 1) && (f & 1);   /* GameMgr.online, bit 0 */
+}
+/* GameMgr+0x90 bit 1: this game hosts the session (main+0xA40BC); bit 2: it joined someone's (main+0x376C4). A guest's game leaves
+   world changes to the host: a fruit tree shaken there drops no fruit (main+0x7A82A0 spawns them only when not a guest). */
+CAVE2_FN static int session_role(void) {   /* 0 alone, 1 host, 2 guest */
+    uint64_t gm = r64(MAIN + GAME_MGR);
+    uint8_t f = 0;
+    if (!gm || !rd(gm + 0x90, &f, 1) || !(f & 1)) return 0;
+    return f & 4 ? 2 : f & 2 ? 1 : 0;
 }
 static int remote_slot(uint64_t ch) {
     for (int i = 0; ch && i < REMOTE_MAX; i++)
@@ -1746,6 +1987,9 @@ static void remote_free(int i) {
     Remote *R = &g_remote[i];
     atomic_store(&R->shown, 0);
     R->id = 0, R->asked = R->waiting = 0, R->tries = 0, R->last_request = 0;
+    R->hb_at = 0, R->hb_was = 0, R->act = 0;
+    R->ent = 0, R->hb_settle = 0, R->mot = 0;
+    R->sid_set = 0, R->nsid = R->hb_in = 0, R->diag = 0;
     memset(&R->holds, 0, sizeof R->holds);
     atomic_store(&R->ch, 0);
 }
@@ -1810,6 +2054,7 @@ static void remote_model(MtHookCtx *c, uint64_t ch, uint16_t res) {
 /* Another player's update (h_player_tick): show the form that player wants when it is one of this mod's, once its animations are
    loaded, or turn them back from one. One request at a time, REQUEST_GAP_MS apart, as for the player; a form that does not take
    is tried REMOTE_TRIES times. */
+CAVE2_FN static void remote_headbutt(uint64_t ch, Remote *R, uint16_t cur);   /* below */
 static void remote_tick(uint64_t ch) {
     uint16_t id = 0;
     if (!online() || !r16(ch + P_ID, &id)) return;
@@ -1839,6 +2084,7 @@ static void remote_tick(uint64_t ch) {
 
     uint16_t cur = v[0], want = v[1], pending = v[2];
     atomic_store(&R->shown, mod_form(cur) || mod_form(want));
+    remote_headbutt(ch, R, cur);   /* its headbutt while transformed, and the host's hit for it */
     holds_tick(&R->holds, cur, want, b[0] ? pending : 0, now);
     if (want != R->asked) R->tries = 0;
     if (want == cur || b[0] || (pending >= 1 && pending <= FORM_MAX)) return;   /* nothing to do, or a change under way */
@@ -1924,37 +2170,201 @@ CAVE2_FN static uint64_t object_at(int x, int y, int z) {
     }
     return best != head && r64(best + 0x20) == key ? r64(best + 0x28) : 0;
 }
+/* The fruit tree a headbutt of this character reaches: the prompt reaches a tree up to two cells away (in game: tree at (964, 33, 920),
+   the cell in front (964, 33, 921)), so the mod looks for the fruit tree itself: within two cells of the character, the one nearest
+   the cell in front. 1 found (*b = its cell), 0 none, -1 where the character stands and faces could not be read. */
+CAVE2_FN static int tree_near(uint64_t ch, Target *t, int *b) {
+    static const int8_t DX[4] = {0, 1, 0, -1}, DZ[4] = {1, 0, -1, 0};
+    memset(t, 0, sizeof *t);
+    if (!target_front(ch, t)) return -1;
+    int cx = t->x - DX[t->dir], cz = t->z - DZ[t->dir], best = 1 << 30;
+    for (int dx = -2; dx <= 2; dx++)
+        for (int dz = -2; dz <= 2; dz++)
+            for (int dy = -1; dy <= 1; dy++) {
+                int x = cx + dx, y = t->y + dy, z = cz + dz;
+                if (r64(object_at(x, y, z)) != MAIN + TREE_VT) continue;
+                int d = (x - t->x) * (x - t->x) + (z - t->z) * (z - t->z);
+                if (d < best) best = d, b[0] = x, b[1] = y, b[2] = z;
+            }
+    return best != 1 << 30;
+}
+/* The hit itself, for the player (who = 0) or, by the host, for another player (who = their character id). */
+CAVE2_FN static void headbutt_hit(uint64_t ch, uint16_t who) {
+    const char *by_whom = who ? " (another player's)" : "";
+    if (who) mt_logf(H, M, MT_LOG_INFO, "headbutt: player id 0x%x, transformed, headbutts: the host hits for it", who);
+    Target t;
+    int b[3] = {0}, found = tree_near(ch, &t, b), bx = b[0], by = b[1], bz = b[2];
+    if (found < 0) {
+        mt_logf(H, M, MT_LOG_INFO, "headbutt%s: where the player stands and faces could not be read", by_whom);
+        return;
+    }
+    if (!found) {
+        mt_logf(H, M, MT_LOG_INFO, "headbutt%s: no fruit tree near (%d, %d, %d)", by_whom, t.x, t.y, t.z);
+        return;
+    }
+    int r = hit_at((int16_t)bx, (int16_t)by, (int16_t)bz, HIT_HEADBUTT);
+    mt_logf(H, M, MT_LOG_INFO, "headbutt%s: the tree at (%d, %d, %d) %s (cell in front (%d, %d, %d))", by_whom, bx, by, bz,
+            r > 0 ? "shakes" : r == 0 ? "did not shake (no fruit, or shaken a moment ago)" : "could not be hit", t.x, t.y, t.z);
+}
+/* 1.7.5: the stand-in, as the game picks it (main+0x6D0858, the motion player under main+0x27B1E0 / 0x7196C0). A motion record's
+   info (+8) holds the global motion id it plays (+0x36, as actions ask for them: 1..1999) and the species' own index it plays it
+   with (+0x24; +0x3A a variant). A motion the species has not got (a Pokemon asked for the transform's 467 or the headbutt's 796)
+   plays the species' record for global 0x2FF instead (0x2FE when the asked motion's flags +0xB bit 5 say so; 0x4A6 / 0x4A7 for a
+   player in some state), by its +0x24 index. That index is the record's own id (+0), the id the game sends the other games
+   (main+0x26F530, flags bit 6: main+0x71C2F0 = the current record's +0) and plays there (main+0x271360 -> 0x71B590 -> vfunc 0x180).
+   Cramorant 242, form 356 188, 214 154, 297 108, 106 156 (recorded). 1.7.4 compared that with the motion id the transform asked
+   for (action controller +0x9DA: 467 for every form), so the host never saw a headbutt (Link Play test 2026-11-29). */
+static const uint16_t HB_GLOBALS[] = {0x2FF, 0x2FE, 0x4A6, 0x4A7, 796};
+CAVE2_FN static int hb_global(uint16_t g) {
+    for (unsigned k = 0; k < sizeof HB_GLOBALS / sizeof HB_GLOBALS[0]; k++)
+        if (g == HB_GLOBALS[k]) return 1;
+    return 0;
+}
+CAVE2_FN static uint16_t motion_global(uint64_t rec) {   /* the global motion id a record plays (0: unknown) */
+    uint64_t info = rec ? r64(rec + 8) : 0;
+    uint16_t g = 0;
+    if (info) r16(info + 0x36, &g);
+    return g;
+}
+CAVE2_FN static int standins(uint64_t E, uint16_t *ids, int max) {   /* the stand-in motion ids of an entity's motion set */
+    uint64_t set = E ? r64(E + E_MSET) : 0, recs = set ? r64(set + 0xC8) : 0;
+    uint32_t count = 0;
+    int n = 0;
+    if (!recs || !rd(set + 0xD0, &count, 4)) return 0;
+    if (count > 2000) count = 2000;
+    for (uint32_t i = 0; i < count && n < max; i++) {
+        uint64_t r = r64(recs + 8ull * i), info = r ? r64(r + 8) : 0;
+        uint16_t g = 0, v[3] = {0};
+        uint32_t own = 0;
+        if (!info || !r16(info + 0x36, &g) || !hb_global(g)) continue;
+        rd(r, &own, 4), r16(info + 0x24, &v[1]), r16(info + 0x3A, &v[2]);
+        v[0] = (uint16_t)(own < 2000 ? own : 0);
+        for (int k = 0; k < 3 && n < max; k++) {
+            int dup = v[k] < 1 || v[k] >= 2000;
+            for (int j = 0; j < n && !dup; j++) dup = ids[j] == v[k];
+            if (!dup) ids[n++] = v[k];
+        }
+    }
+    return n;
+}
+/* 1.7.6: what the host's copy of a remote plays is not the guest's record. The sender (main+0x26F530) sends the guest's record id
+   (main+0x71C2F0: the species' LOCAL index), and the receiver hands it to the entity's play call as a GLOBAL id. Seen in the 1.7.4
+   host log (Link Play test 2026-11-29): both times the guest's mod put its Cramorant into the swim idle (local 9: its "flew into the
+   water" lines at 113.9 s and 349.2 s), the host's copy showed record 8 (global 9 there; the hover asked for global 8 plays local 7
+   too). So the guest's headbutt stand-in, local 242, plays in the host's game as global 242: that record when the set has one (its
+   global id is then 242), else the 0x2FF stand-in again (record 242). 1.7.5 matched only the second case. */
+CAVE2_FN static int is_standin(uint32_t mot, uint64_t rec, const uint16_t *ids, int n) {
+    uint16_t g = rec ? motion_global(rec) : 0;
+    for (int k = 0; k < n; k++)
+        if (mot == ids[k] || (g && g == ids[k])) return 1;
+    return hb_global(g);
+}
+
+/* 1.7.3, Link Play: a guest's game drops no fruit itself (the fruit is the host's to drop, main+0x7A82A0), so a hit made there
+   only shook the tree on the guest's screen. The guest's game leaves the hit to the host (remote_headbutt). */
 CAVE2_FN static void headbutt(uint64_t P) {
-    uint16_t a = action_now(P), cur = 0;
-    uint64_t now = now_ms();
+    uint16_t a = action_now(P), cur = 0, m = 0;
+    uint64_t now = now_ms(), ctl;
     int is = a == ACT_HEADBUTT && r16(P + P_FORM_NOW, &cur) && mod_form(cur);
     if (is && !g_hb_was) g_hb_at = now + HEADBUTT_HIT_MS;
     g_hb_was = is;
     if (!g_hb_at || now < g_hb_at) return;
     g_hb_at = 0;
     if (!is) return;   /* ended early, or the player turned human (the game's own headbutt then) */
-    Target t;
-    memset(&t, 0, sizeof t);
-    if (!target_front(P, &t)) return;
-    /* The prompt reaches a tree up to two cells away (in game: tree at (964, 33, 920), the cell in front (964, 33, 921)), so the mod
-       looks for the fruit tree itself: within two cells of the player, the one nearest the cell in front. */
-    static const int8_t DX[4] = {0, 1, 0, -1}, DZ[4] = {1, 0, -1, 0};
-    int cx = t.x - DX[t.dir], cz = t.z - DZ[t.dir], best = 1 << 30, bx = 0, by = 0, bz = 0;
-    for (int dx = -2; dx <= 2; dx++)
-        for (int dz = -2; dz <= 2; dz++)
-            for (int dy = -1; dy <= 1; dy++) {
-                int x = cx + dx, y = t.y + dy, z = cz + dz;
-                if (r64(object_at(x, y, z)) != MAIN + TREE_VT) continue;
-                int d = (x - t.x) * (x - t.x) + (z - t.z) * (z - t.z);
-                if (d < best) best = d, bx = x, by = y, bz = z;
+    if (session_role() == 2) {
+        uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0, rec = E ? r64(E + E_MOTION) : 0;
+        uint32_t mot = 0;
+        uint16_t ids[HB_IDS];
+        int n = standins(E, ids, HB_IDS);
+        if ((ctl = r64(P + P_ACTIONS)) != 0) r16(ctl + A_MOTION, &m);
+        if (rec) rd(rec, &mot, 4);
+        uint64_t set = E ? r64(E + E_MSET) : 0, recs = set ? r64(set + 0xC8) : 0;
+        uint32_t count = 0, there = 0;   /* the record the host's copy plays: the one whose global id is this record id */
+        if (recs && rd(set + 0xD0, &count, 4))
+            for (uint32_t i = 0; i < count && i < 2000 && !there; i++) {
+                uint64_t r = r64(recs + 8ull * i);
+                if (r && motion_global(r) == mot) rd(r, &there, 4);
             }
-    if (best == 1 << 30) {
-        mt_logf(H, M, MT_LOG_INFO, "headbutt: no fruit tree near (%d, %d, %d)", t.x, t.y, t.z);
+        mt_logf(H, M, MT_LOG_INFO, "headbutt: in someone else's world the host's game shakes the tree (and drops the fruit) "
+                "when it sees this headbutt's motion %u (global %u, asked for %u; %s); the host plays it as global %u: record %u%s", mot,
+                motion_global(rec), m, is_standin(mot, rec, ids, n) ? "a stand-in, as the host expects" : "NOT a stand-in: the host will miss it",
+                mot, there ? there : mot, there ? "" : " (none: the stand-in again)");
         return;
     }
-    int r = hit_at((int16_t)bx, (int16_t)by, (int16_t)bz, HIT_HEADBUTT);
-    mt_logf(H, M, MT_LOG_INFO, "headbutt: the tree at (%d, %d, %d) %s (cell in front (%d, %d, %d))", bx, by, bz,
-            r > 0 ? "shakes" : r == 0 ? "did not shake (no fruit, or shaken a moment ago)" : "could not be hit", t.x, t.y, t.z);
+    headbutt_hit(P, 0);
+}
+
+/* 1.7.4: another player's headbutt, as this game sees it. A player's character in someone else's game copies that player's
+   MOTIONS, not their actions: the remote state receiver (main+0x271360, flags bit 6) plays the motion id it was sent on the
+   character's entity (main+0x71B590: [ENTITY_TABLE] entity, its vfunc 0x20, then vfunc 0x180), while the character's action
+   controller only plays what this game itself starts on it. 1.7.3 waited for action 917 there, which never came (Link Play test
+   2026-11-28: the guest headbutted twice, no fruit fell). A human's headbutt motion hits the tree in the host's game as well;
+   a transformed player's headbutt plays the form's stand-in motion (standins: Cramorant 242), which hits nothing. 1.7.5: each
+   game reads a transformed player's stand-ins from that character's motion set, and once the form has been in place HB_SETTLE_MS
+   (its transform plays the stand-in too), its motion turning into a stand-in is a headbutt: HEADBUTT_HIT_MS later the host hits
+   the fruit tree in front of that player, if there is one. Any other action without a motion of its own looks the same, so it
+   can shake a tree only when that player stands facing one. Action 917, should it ever show here, counts too. The host logs
+   that player's motion changes near a fruit tree (HB_DIAG_MAX per form), to see what arrives should it still miss. */
+#define HB_SETTLE_MS 2500
+CAVE2_FN static uint32_t remote_motion(uint64_t ch, Remote *R) {
+    uint64_t t = r64(MAIN + ENTITY_TABLE), rec;
+    uint32_t id = 0;
+    if (!t) return 0;
+    if (!R->ent || r64(R->ent + 0x10) != ch) {
+        R->ent = 0;
+        for (int i = 1; i < 0x4B && !R->ent; i++) {
+            uint64_t e = r64(t + 0x58 + 8ull * i);
+            if (e && r64(e + 0x10) == ch) R->ent = e;
+        }
+    }
+    rec = R->ent ? r64(R->ent + E_MOTION) : 0;
+    if (rec) rd(rec, &id, 4);   /* the motion record's id */
+    return id;
+}
+CAVE2_FN static void remote_headbutt(uint64_t ch, Remote *R, uint16_t cur) {
+    if (!mod_form(cur)) {   /* human (or the game's own forms): the game's own headbutt */
+        R->act = 0, R->hb_at = 0, R->hb_was = 0, R->mot = 0, R->sid_set = 0, R->nsid = R->hb_in = 0, R->diag = 0;
+        return;
+    }
+    uint64_t now = now_ms();
+    uint16_t a = action_now(ch), was = R->act;
+    if (a != was) mt_logf(H, M, MT_LOG_INFO, "remote player id 0x%x (%s) action %u", R->id, form_name(cur), a);
+    R->act = a;
+    uint32_t mot = remote_motion(ch, R), last = R->mot;
+    uint64_t rec = R->ent ? r64(R->ent + E_MOTION) : 0, set = R->ent ? r64(R->ent + E_MSET) : 0;
+    R->mot = mot;
+    if (set != R->sid_set) {   /* another form (another motion set): its stand-ins, from the set */
+        R->sid_set = set, R->hb_settle = now, R->diag = 0;
+        R->nsid = standins(R->ent, R->sid, HB_IDS);
+        uint16_t *s = R->sid;
+        mt_logf(H, M, MT_LOG_INFO, "remote player id 0x%x (%s): %d stand-in motion(s) (what its headbutt plays): %u %u %u %u", R->id,
+                form_name(cur), R->nsid, R->nsid > 0 ? s[0] : 0, R->nsid > 1 ? s[1] : 0, R->nsid > 2 ? s[2] : 0, R->nsid > 3 ? s[3] : 0);
+    }
+    if (R->last_request > R->hb_settle) R->hb_settle = R->last_request;
+    if (a == ACT_TRANSFORM && was != ACT_TRANSFORM) R->hb_settle = now;   /* its transform here plays the stand-in too */
+    int in = is_standin(mot, rec, R->sid, R->nsid), settled = now - R->hb_settle >= HB_SETTLE_MS, role = session_role();
+    int was_in = R->hb_in;
+    R->hb_in = in;
+    if (role == 1 && settled && mot != last && R->diag < HB_DIAG_MAX) {   /* what arrives near a fruit tree (diagnostics) */
+        Target t;
+        int b[3];
+        if (tree_near(ch, &t, b) > 0) {
+            R->diag++;
+            mt_logf(H, M, MT_LOG_INFO, "remote player id 0x%x (%s) near the fruit tree at (%d, %d, %d): motion %u (global %u)%s",
+                    R->id, form_name(cur), b[0], b[1], b[2], mot, motion_global(rec), in ? ": a stand-in" : "");
+        }
+    }
+    if (in && !was_in && settled) {
+        mt_logf(H, M, MT_LOG_INFO, "remote player id 0x%x (%s) plays its stand-in motion %u: a headbutt, or another action with no "
+                "motion of its own%s", R->id, form_name(cur), mot, role == 1 ? " (the host hits a fruit tree in front of it, if any)" : "");
+        if (!R->hb_at) R->hb_at = now + HEADBUTT_HIT_MS;
+    }
+    int hb = a == ACT_HEADBUTT;
+    if (hb && !R->hb_was && !R->hb_at) R->hb_at = now + HEADBUTT_HIT_MS;
+    R->hb_was = hb;
+    if (!R->hb_at || now < R->hb_at) return;
+    R->hb_at = 0;
+    if (role == 1) headbutt_hit(ch, R->id);
 }
 
 /* 1.7.2: the transform action left playing. A form change plays action 946 (motion 467) for about 0.2 s. Sometimes it never ends:
@@ -1962,7 +2372,6 @@ CAVE2_FN static void headbutt(uint64_t P) {
    946 from the transform until the player landed 12 s later). While it is listed as playing the game refuses every new action,
    so a block taken out of the bag in the air could not be placed (opening the bag on the ground happens to end it). Once the
    mod's form is in place and 946 has played for TRANSFORM_STUCK_MS, it is ended with the game's own cancel. */
-#define ACT_TRANSFORM     946
 #define TRANSFORM_STUCK_MS 1000
 static uint64_t g_transform_since;
 CAVE2_FN static void transform_tick(uint64_t P) {
@@ -2031,6 +2440,239 @@ CAVE2_FN static void gift_tick(uint64_t P) {
     g_gift_was_food = food;
 }
 
+/* ---------------------------------------------------------------- residents following (1.7.7)
+ * As a human, D-pad Up facing a resident plays the beckon motion (global 250) and the resident follows; held, the stop motion (251)
+ * sends every follower back. Neither is an action: the motions carry timeline events. Event 46 ('.'): the player's update
+ * (main+0x2D9BA0 -> 0x2DA9C0 -> FUN_3FC460) sees motion kind 46 (player vfunc 0x228) on the frame after another kind (vfunc 0x230),
+ * picks the nearest resident in a box in front that follows no one, and asks the follow manager [main+0x35659F8] (main+0x404E34 ->
+ * 0x657A20 -> add 0x658FC0; the resident's +0x35F0 = leader id, +0x35FC = 1). Event 47 ('/'): player vfunc 0x220 = FUN_2DF220
+ * (player, 47) lets every follower in range go (main+0x659588). A Pokemon's motion set has neither motion, so a transformed player's
+ * D-pad Up did nothing (found live 2026-11-30: watchpoints on the follower list, guest frame chains).
+ * vfunc 0x228 returns the byte P+0x59EC when it is 1..100 (main+0x2DF548), so: a tap of D-pad Up (released before FOLLOW_HOLD_MS)
+ * sets it to 46 for FOLLOW_KIND_MS and the game's own code picks and calls the resident (CONFIRMED live 2026-11-30, Azurill);
+ * D-pad Up held FOLLOW_HOLD_MS calls FUN_2DF220(player, 47). Not with ZL held (the mod's combos) or an item in hand. Each also
+ * starts a resident's emote action on the player when it is free (ACT_FOLLOW_ANIM / ACT_STOP_ANIM), as the human's beckon shows.
+ * Link Play (static, 2026-11-30): on a guest, request 0x657A20 and remove 0x659588 send a message (vt main+0x3483140; +0x34 leader,
+ * +0x36 follower, +0x38 1 add / 0 remove) that the host's handler main+0x5519BC (only on the host) turns into the same calls; the
+ * host's online add 0x6587E0 / remove 0x658560 check the leader is a player (vfuncs 0x1E0, 0x3F0, slot 0x4A8 <= 3), never its
+ * form. The mod only stands in for the two motion events, on the local player, so a guest goes through the game's own path. */
+#define FN_FOLLOW_EVENT  0x2DF220ull   /* player vfunc 0x220 (player, w1 event): 47 = every follower in range goes back */
+#define P_KIND_OVERRIDE  0x59EC        /* u8: motion kind vfunc 0x228 returns when 1..100 */
+#define KIND_FOLLOW      46
+#define EVENT_STOP       47
+#define FOLLOW_MGR       0x35659F8ull  /* the follow manager: +0x148 follower ids, +0x150 count */
+#define ACT_FOLLOW_ANIM  882           /* resident actions, animation only on the player (picked by the user 2026-11-30): */
+#define ACT_STOP_ANIM    1022          /* 882 plays global motion 750 (~2 s), 1022 global 803 (~1.7 s); 885 and 888 loop: never use */
+#define FOLLOW_HOLD_MS   500
+#define FOLLOW_KIND_MS   120
+static uint64_t g_fo_down, g_fo_kind_at, g_fo_check_at;
+static int g_fo_done, g_fo_followers;
+/* How many residents follow someone (-1: unknown). The manager keeps a list {ids, count} at +8 + 0x28 * k: k 0..3 one per player
+   slot (Link Play, FUN_2DF220 picks it by the leader's vfunc 0x4A8), k 8 (+0x148) offline. */
+static int followers(void) {
+    uint64_t mgr = r64(MAIN + FOLLOW_MGR);
+    int count = 0, lists = 0;
+    if (!mgr) return -1;
+    for (int k = 0; k <= 8; k++) {
+        if (k > 3 && k < 8) continue;
+        uint64_t ids = r64(mgr + 8 + 0x28 * (uint64_t)k), n = r64(mgr + 0x10 + 0x28 * (uint64_t)k);
+        if (!ids || n > 64) continue;
+        lists++;
+        for (uint64_t i = 0; i < n; i++) {
+            uint16_t id = 0;
+            if (r16(ids + i * 2, &id) && !(id & 0x800) && (unsigned)((id >> 12) - 1) < 4) count++;
+        }
+    }
+    return lists ? count : -1;
+}
+static void follow_tick(uint64_t P) {
+    uint64_t now = now_ms();
+    if (g_fo_kind_at && now - g_fo_kind_at >= FOLLOW_KIND_MS) {   /* the follow kind shown long enough: take it back */
+        uint8_t k = 0;
+        if (rd(P + P_KIND_OVERRIDE, &k, 1) && k == KIND_FOLLOW) w8(P + P_KIND_OVERRIDE, 0);
+        g_fo_kind_at = 0, g_fo_check_at = now;
+    }
+    if (g_fo_check_at && now - g_fo_check_at >= 1500) {   /* a guest's request goes to the host: give it time to answer */
+        int n = followers();
+        g_fo_check_at = 0;
+        if (n > g_fo_followers) mt_logf(H, M, MT_LOG_INFO, "follow: a resident follows (%d following now)", n);
+        else mt_logf(H, M, MT_LOG_INFO, "follow: no resident started following (%d following; none in front, or the most already)", n);
+    }
+    uint32_t b = g_prev_buttons, talk = TALK_IDLE;
+    uint8_t slot = 0;
+    uint64_t t = r64(MAIN + TALK_PTR);
+    if (t && rd(P + P_TALK_SLOT, &slot, 1)) rd(t + (uint64_t)slot * TALK_SIZE + 8, &talk, 4);
+    int up = (b & MT_PAD_UP) && !(b & MT_PAD_ZL) && !g_menu && talk == TALK_IDLE && !item_in_hand(P) && in_field(P);
+    if (up) {
+        if (!g_fo_down) g_fo_down = now, g_fo_done = 0;
+        if (!g_fo_done && now - g_fo_down >= FOLLOW_HOLD_MS) {
+            int before = followers();
+            g_fo_done = 1;
+            call(FN_FOLLOW_EVENT, P, EVENT_STOP, 0);
+            int anim = action_free(action_now(P)) ? request_action(P, ACT_STOP_ANIM) : 0;
+            mt_logf(H, M, MT_LOG_INFO, "follow: D-pad Up held: followers sent back (%d following before, %d now)%s", before, followers(),
+                    anim > 0 ? "" : " (no animation: busy)");
+        }
+        return;
+    }
+    if (g_fo_down && !g_fo_done && now - g_fo_down < FOLLOW_HOLD_MS && !g_fo_kind_at) {   /* a tap: show the follow kind */
+        uint8_t k = 0xFF;
+        g_fo_followers = followers();
+        if (rd(P + P_KIND_OVERRIDE, &k, 1) && k == 0) {
+            w8(P + P_KIND_OVERRIDE, KIND_FOLLOW);
+            g_fo_kind_at = now;
+            int anim = action_free(action_now(P)) ? request_action(P, ACT_FOLLOW_ANIM) : 0;
+            mt_logf(H, M, MT_LOG_INFO, "follow: D-pad Up: calling the resident in front (%d following)%s", g_fo_followers,
+                    anim > 0 ? "" : " (no animation: busy)");
+        } else mt_logf(H, M, MT_LOG_INFO, "follow: D-pad Up: the motion kind override is in use (%u): not calling", k);
+    }
+    g_fo_down = 0;
+}
+/* ---------------------------------------------------------------- emotes while transformed (1.7.7)
+ * D-pad Down opens the game's emote wheel; a pick calls FUN_2DEE70(player, emote id, ...) (from the wheel main+0xFB5594), which looks
+ * the emote up and starts its action (record +0xC: the human's emotes are actions 500..552, one human motion each, e.g. Celebrate
+ * 500 = global 210) through player vfunc 0x338 at main+0x2DF01C. A Pokemon has none of those motions, so the action starter refused
+ * and nothing played (found live 2026-11-30: watchpoint on the action controller's +0x984). Hook point main+0x2DF014 `ldr x8, [x19]`
+ * (x19 = the character, w1 = the action, w22 = the emote id): for the local transformed player, the human emote action becomes a
+ * residents' emote action (animation only) whose first motion the form has: the emote's own one from EMOTES, else the first of
+ * EMOTE_FALLBACK the form has. An action's motions: action table [[main+0x35618F0]+0x820]+0x10 -> +0x10 records, record +8 -> entries
+ * 0x24 apart, u16 global motion first. */
+#define EMOTE_ACT_LO     500
+#define EMOTE_ACT_HI     599
+#define FN_HAS_MOTION    0x71BA40ull   /* bool (u16 form, u32 global motion) */
+typedef struct { uint16_t human, pokemon; } EmoteMap;
+static const EmoteMap EMOTES[] = {
+    {500, 882},    /* Celebrate */
+};
+static const uint16_t EMOTE_FALLBACK[] = {882, 1002, 1022, 697};
+static uint16_t action_motion(uint16_t a) {   /* the first global motion an action plays (0: none) */
+    uint64_t dat = r64(MAIN + 0x35618F0), tbl = dat ? r64(r64(dat + 0x820) + 0x10) : 0, recs = tbl ? r64(tbl + 0x10) : 0;
+    uint64_t rec = recs && a && a < 1100 ? r64(recs + 8ull * a) : 0, d = rec ? r64(rec + 8) : 0;
+    uint16_t m = 0;
+    if (d) r16(d, &m);
+    return m < 2000 ? m : 0;
+}
+/* 1.7.7.1: FUN_71BA40 takes the motion set's number (0..74), not the Pokemon's id: the action starter FUN_27DA60 passes u16
+   [character+0x18B0]+0x18 (when [..]+0x22 bit 1 and character+0x245E bit 7 are set). 1.7.7 passed the form id, so every Pokemon
+   numbered 75 and up (Cramorant 292) had no emotes and ids under 75 checked some other set. Unknown set: every emote is offered
+   and the game decides. */
+#define P_MOTION_SET     0x18B0
+static uint16_t player_motion_set(uint64_t P) {
+    uint64_t s = P ? r64(P + P_MOTION_SET) : 0;
+    uint16_t f = 0xFFFF;
+    if (s) r16(s + 0x18, &f);
+    return f < 0x4B ? f : 0xFFFF;
+}
+static int form_can(uint16_t set, uint16_t act) {
+    uint16_t m = action_motion(act);
+    if (!m) return 0;
+    return set == 0xFFFF || (call(FN_HAS_MOTION, set, m, 0) & 1);
+}
+static int h_emote(MtHookCtx *c, void *u) {
+    (void)u;
+    uint64_t P = player();
+    uint16_t form = atomic_load(&g_form), human = (uint16_t)H->reg_get(c, 1), id = (uint16_t)(H->reg_get(c, 22) & 0xFF), pick = 0;
+    if (!P || H->reg_get(c, 19) != P || !form || human < EMOTE_ACT_LO || human > EMOTE_ACT_HI) return MT_CONTINUE;
+    uint16_t set = player_motion_set(P);
+    for (unsigned k = 0; k < sizeof EMOTES / sizeof EMOTES[0] && !pick; k++)
+        if (EMOTES[k].human == human && form_can(set, EMOTES[k].pokemon)) pick = EMOTES[k].pokemon;
+    for (unsigned k = 0; k < sizeof EMOTE_FALLBACK / sizeof EMOTE_FALLBACK[0] && !pick; k++)
+        if (form_can(set, EMOTE_FALLBACK[k])) pick = EMOTE_FALLBACK[k];
+    mt_logf(H, M, MT_LOG_INFO, "emote: wheel emote %u (human action %u) as %s: %s%u", id, human, form_name(form),
+            pick ? "Pokemon action " : "none it has, left as ", pick ? pick : human);
+    if (pick) H->reg_set(c, 1, pick);
+    return MT_CONTINUE;
+}
+
+/* ---------------------------------------------------------------- another player's motions (1.7.7)
+ * A player's special motions reach the other games as the motion RECORD id it plays (sender main+0x26F530: main+0x71C2F0 = the
+ * current record's +0), and the receiver main+0x271360 hands it to FUN_71B590(s0, u16 *character id, w1 wanted form, w2 motion, w3,
+ * w4), which plays it on that character's entity as a GLOBAL motion id (entity vfunc 0x180). A human's records are numbered as the
+ * globals, so it never shows; a Pokemon's are not (form 3: emote 882 = global 750 = record 61; global 61 is not in its set, so the
+ * other games played the stand-in, record 157, for every emote, follow and stop animation). Hook point: FUN_71B590's entry: for
+ * another player (id 0x1xxx, not the local one), w2 = that record's global id in the character's own motion set (records indexed by
+ * id, checked: index == +0 for all 160 of form 3; else looked up). A human's record N plays global N: no change there. */
+static uint16_t record_global(uint64_t E, uint32_t id) {   /* the global motion of the entity's record with this id (0: none) */
+    uint64_t set = E ? r64(E + E_MSET) : 0, recs = set ? r64(set + 0xC8) : 0, rec = 0;
+    uint32_t count = 0, own = 0;
+    uint16_t g = 0;
+    if (!recs || !rd(set + 0xD0, &count, 4) || count > 2000) return 0;
+    if (id < count && (rec = r64(recs + 8ull * id)) && rd(rec, &own, 4) && own == id) {
+    } else {
+        rec = 0;
+        for (uint32_t i = 0; i < count && !rec; i++) {
+            uint64_t r = r64(recs + 8ull * i);
+            if (r && rd(r, &own, 4) && own == id) rec = r;
+        }
+    }
+    uint64_t info = rec ? r64(rec + 8) : 0;
+    if (info) r16(info + 0x36, &g);
+    return g < 2000 ? g : 0;
+}
+static int h_remote_motion(MtHookCtx *c, void *u) {
+    (void)u;
+    uint64_t P = player(), ents = r64(MAIN + ENTITY_TABLE), idp = H->reg_get(c, 0);
+    uint32_t mot = (uint32_t)H->reg_get(c, 2);
+    uint16_t id = 0, oid = 0, g;
+    if (!ents || !idp || !r16(idp, &id) || id >> 12 != 1 || (id & 0x800) || mot - 1 >= 1999) return MT_CONTINUE;
+    if (P && r16(P + P_ID, &oid) && oid == id) return MT_CONTINUE;
+    for (int i = 0; i < 0x4B; i++) {
+        uint64_t e = r64(ents + 0x58 + 8ull * i), o = e ? r64(e + 0x10) : 0;
+        if (!o || o == P || !r16(o + P_ID, &oid) || oid != id) continue;
+        g = record_global(e, mot);
+        if (g && g != mot) H->reg_set(c, 2, g);
+        return MT_CONTINUE;
+    }
+    return MT_CONTINUE;
+}
+
+/* 1.7.8: an emote plays once. A looping one (sleeping, dancing) ends the first time its motion starts over: the player entity's
+   motion record (E+0x228) is the same and its frame time (float E+0x1F0, 0..length) went back. Found live 2026-11-30
+   (re/live/animtime.py: action 101 wraps E+0x1F0 95 -> 0 every 1.6 s). EMOTE_LOOP_MS is the backstop. */
+#define EMOTE_LOOP_MS 10000
+#define E_FRAME       0x1F0
+static float g_emo_frame;
+static void emote_end(uint64_t P) {
+    MtCall c;
+    memset(&c, 0, sizeof c);
+    c.x[0] = r64(P + P_ACTIONS), c.x[1] = 1;
+    H->call_guest(MAIN + FN_END_ACTION, &c);
+    g_emo_act = 0, g_emo_rec = 0;
+}
+static void emote_tick(uint64_t P) {
+    uint16_t a = action_now(P);
+    if (!g_emo_act) return;
+    if (a != g_emo_act) {
+        g_emo_act = 0, g_emo_rec = 0;
+        return;
+    }
+    uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0, rec = E ? r64(E + E_MOTION) : 0;
+    float f = 0.0f;
+    if (E) rd(E + E_FRAME, &f, 4);
+    int wrapped = rec && rec != g_emo_old && rec == g_emo_rec && f + 0.5f < g_emo_frame;
+    g_emo_rec = rec, g_emo_frame = f;
+    /* A step of the emote the form has no motion for (record info +0x36, its global id, 0) shows no model: end it there. Seen in
+       the sweep of 2026-11-30 for actions 889, 890, 903, 904, 998, 1026, 1032, 1034, 1065, 1093. */
+    uint64_t info = rec && rec != g_emo_old ? r64(rec + 8) : 0;
+    uint16_t glob = 1;
+    if (info) r16(info + 0x36, &glob);
+    if (info && !glob) {
+        mt_logf(H, M, MT_LOG_INFO, "emote: action %u reached a motion %s lacks: ended", g_emo_act, form_name(atomic_load(&g_form)));
+        emote_end(P);
+    } else if (wrapped) {
+        mt_logf(H, M, MT_LOG_INFO, "emote: action %u started over: ended after one pass", g_emo_act);
+        emote_end(P);
+    } else if (now_ms() - g_emo_at >= EMOTE_LOOP_MS) emote_end(P);
+}
+
+static void follow_forget(uint64_t P) {
+    if (g_fo_kind_at && P) {
+        uint8_t k = 0;
+        if (rd(P + P_KIND_OVERRIDE, &k, 1) && k == KIND_FOLLOW) w8(P + P_KIND_OVERRIDE, 0);
+    }
+    g_fo_down = g_fo_kind_at = g_fo_check_at = 0;
+}
+
 static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of the player's update: x0 = the character */
     (void)u;
     uint64_t P = player(), ch = H->reg_get(c, 0);
@@ -2046,6 +2688,7 @@ static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of th
     interact_tick(P);
     drown_tick(P);
     if (!g_menu && atomic_load(&g_form)) swim_tick(P);
+    else if (!atomic_load(&g_form)) swim_forget();
     uint16_t cur = 0;
     r16(P + P_FORM_NOW, &cur);
     holds_tick(&g_holds, cur, atomic_load(&g_form), g_load, now_ms());
@@ -2057,6 +2700,8 @@ static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of th
     else g_ab_phase = 0, g_ab_action = 0;
     if (atomic_load(&g_form)) headbutt(P);
     else g_hb_at = 0, g_hb_was = 0;
+    if (atomic_load(&g_form)) follow_tick(P), emote_tick(P);
+    else follow_forget(P);
     return MT_CONTINUE;
 }
 
@@ -2201,6 +2846,7 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
         {"motion_reset", h_motion_reset}, {"face", h_face}, {"chair_use", h_chair_use}, {"bed_use", h_bed_use},
         {"attach", h_attach},           {"air_menu", h_air_menu}, {"drown", h_drown},
         {"can_dive", h_can_dive},       {"flag_get", h_flag_get}, {"place_motion", h_place_motion},
+        {"emote", h_emote},             {"remote_motion", h_remote_motion},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
         int rc = H->hook(M, hooks[i].point, hooks[i].fn, NULL);
@@ -2245,4 +2891,6 @@ PAP_POINT(drown, h_drown)
 PAP_POINT(can_dive, h_can_dive)
 PAP_POINT(flag_get, h_flag_get)
 PAP_POINT(place_motion, h_place_motion)
+PAP_POINT(emote, h_emote)
+PAP_POINT(remote_motion, h_remote_motion)
 #endif

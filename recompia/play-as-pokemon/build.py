@@ -18,7 +18,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.7.2'
+VERSION = '1.7.8'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability (the in-game specialty lists; the game's own table for it is not found yet). A Pokemon in none of
@@ -57,6 +57,8 @@ HOOKS = [
     ('can_dive', 0x69E1E0, 0xD503237F, 'can this character dive (entry; Dive, function flag 0x94): yes for a Pokemon (no drowning bubbles, the underwater camera)'),
     ('drown', 0x2DD384, 0xD503237F, 'the drowning check (entry, each frame in water without Surf): never for a Pokemon (no drowning motion: stuck)'),
     ('place_motion', 0x27E540, 0x510006C8, 'sub w8, w22, #1 in the action starter (w22 = the motion picked, w28 = the action): placing as a Pokemon uses a motion the form has'),
+    ('emote', 0x2DF014, 0xF9400268, 'ldr x8, [x19] before the emote wheel starts its emote (w1 = the human emote action, w22 = the emote id): a Pokemon emote while transformed'),
+    ('remote_motion', 0x71B590, 0xD503237F, 'plays another player motion (entry; w2 = the record id its game sent): the global id of that record, so a transformed player emotes and poses show right'),
 ]
 
 DESCRIPTION = (
