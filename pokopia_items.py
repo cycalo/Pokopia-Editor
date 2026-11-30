@@ -4,6 +4,7 @@ The game's item table has no category field that anyone has decoded, so categori
 ordered keyword rules on the English name, plus whether the item can be placed on an island
 (data/map_parts.bin). They are for browsing only and never touch a save.
 """
+import os
 import re
 import pokopia_save as ps
 import pokopia_extras as px
@@ -147,6 +148,22 @@ def browsable_ids():
 def placeable(item_id):
     """(width, height, depth) in blocks if the item can be placed on an island, else None."""
     return meta().placeable.get(item_id)
+
+
+_PAINT = None
+
+
+def dyeable(item_id):
+    """True if the game lets you dye the item (the dye symbol in the bag): flagged in data/item_paint.bin
+    (tools/extract_item_paint.py) and placeable, which drops the few foods the game table also flags."""
+    global _PAINT
+    if _PAINT is None:
+        try:
+            with open(os.path.join(ps.HERE, 'data', 'item_paint.bin'), 'rb') as f:
+                _PAINT = f.read()
+        except OSError:
+            _PAINT = b''
+    return 0 < item_id < len(_PAINT) and bool(_PAINT[item_id]) and placeable(item_id) is not None
 
 
 def has_icon(item_id):

@@ -23,6 +23,19 @@ DATA_SIZE = 0x470CED
 NAME_OFS, NAME_SIZE, NAME_COUNT = 0x46E0E5, 25, 9
 INV_OFS, INV_COUNT, INV_MAIN, ITEM_SIZE = 0x46ECEA, 130, 120, 5
 ITEM_MASK = 0x1FFF
+# Paint on a bag item (own finding, 2026-11-30, from the game's item-key code at main+0x695C80 and main+0x679680):
+# the slot's u32 is item id (13 bits) | paint (8 bits) << 13 | part 2 colour (5 bits) << 21 | part 3 colour << 26.
+# 0 = the item's own colour. Paint 1-18 is a colour, 32 and up a pattern (LINKDATA entry 48); parts 2 and 3 take
+# colours only. The colour numbers come from LINKDATA entry 990, which gives each paint balloon the colour it applies.
+PAINT_SHIFT, PART2_SHIFT, PART3_SHIFT = 13, 21, 26
+PAINT_BITS = 0xFF << PAINT_SHIFT | 0x1F << PART2_SHIFT | 0x1F << PART3_SHIFT
+PAINT_COLORS = {   # number: (name as on the paint balloon, swatch)
+    1: ('white', '#f2f2ee'), 2: ('red', '#e0302c'), 3: ('blue', '#2f5fe0'), 4: ('yellow', '#f2c81e'),
+    5: ('green', '#3aa83c'), 6: ('aquamarine', '#2fc4a2'), 7: ('orange', '#f2802a'), 8: ('purple', '#8a4ad8'),
+    9: ('brown', '#8a5530'), 10: ('cyan', '#30c0e8'), 11: ('rose', '#d8345a'), 12: ('lime', '#9cd832'),
+    13: ('beige', '#e0c896'), 14: ('plum', '#7a2a5c'), 15: ('navy', '#1e2e78'), 16: ('black', '#222226'),
+    17: ('gray', '#8c8c94'), 18: ('pink', '#f48ac8'),
+}
 VIL_COUNT, VIL_SIZE = 1050, 374
 HOME_OFS, HOME_SIZE = 0x79824, 21
 ABIL_OFS = 0x405047
@@ -464,6 +477,38 @@ def name_of(lst, i, prefix):
     return f'{prefix} {i}'
 
 
+def paint_bits(paint=0, part2=0, part3=0):
+    """Slot bits for a paint. The game accepts paint 0-181 and part colours 0-29 (its item-key sort treats
+    anything else as no paint); the editor offers the 18 colours and keeps whatever else a slot already has."""
+    if not (0 <= paint <= 181 and 0 <= part2 <= 29 and 0 <= part3 <= 29):
+        raise ValueError(f'Paint out of range: {paint}, {part2}, {part3}')
+    return paint << PAINT_SHIFT | part2 << PART2_SHIFT | part3 << PART3_SHIFT
+
+
+def unpack_paint(raw):
+    return (raw >> PAINT_SHIFT) & 0xFF, (raw >> PART2_SHIFT) & 0x1F, (raw >> PART3_SHIFT) & 0x1F
+
+
+def paint_name(v):
+    if not v:
+        return 'own colour'
+    if v in PAINT_COLORS:
+        return PAINT_COLORS[v][0]
+    return f'pattern {v}' if v >= 32 else f'colour {v}'
+
+
+def describe_paint(paint):
+    """'red', 'red / white / blue', or '' for an unpainted item."""
+    parts = list(paint)
+    while parts and not parts[-1]:
+        parts.pop()
+    if not parts:
+        return ''
+    if len(parts) == 1:
+        return paint_name(parts[0])
+    return ' / '.join(paint_name(v) if v else 'own' for v in parts)
+
+
 def item_name(i):
     return name_of(ITEM_NAMES, i, 'Item') if i else '(empty)'
 
@@ -626,7 +671,8 @@ class CommonSave:
         rawv = struct.unpack_from('<I', self.data, ofs)[0]
         return rawv & ITEM_MASK, self.data[ofs + 4], rawv
 
-    def set_slot(self, i, item_id, count):
+    def set_slot(self, i, item_id, count, paint=None):
+        """paint = (paint, part 2, part 3) to set, or None to keep the slot's paint when the item stays the same."""
         if not 0 <= i < INV_COUNT:
             raise ValueError('Slot out of range')
         if not 0 <= item_id <= ITEM_MASK:
@@ -641,7 +687,18 @@ class CommonSave:
         if cur_id != item_id:
             rawv = 0  # variant/placement bits belong to the old item
         rawv = (rawv & ~ITEM_MASK) | item_id
+        if paint is not None:
+            rawv = (rawv & ~PAINT_BITS) | paint_bits(*paint)
         struct.pack_into('<IB', self.data, ofs, rawv, count)
+
+    def get_paint(self, i):
+        """(paint, part 2, part 3) of a slot; 0 = the item's own colour."""
+        return unpack_paint(self.get_slot(i)[2])
+
+    def set_paint(self, i, paint, part2=0, part3=0):
+        item_id, count, _ = self.get_slot(i)
+        if item_id:
+            self.set_slot(i, item_id, count, (paint, part2, part3))
 
     def filled_slots(self):
         return [i for i in range(INV_COUNT) if self.get_slot(i)[0]]
@@ -652,14 +709,14 @@ class CommonSave:
                 return i
         return None
 
-    def add_item(self, item_id, count):
+    def add_item(self, item_id, count, paint=None):
         """Put an item in the first empty main slot. Returns the slot."""
         if item_id == 0 or count == 0:
             raise ValueError('Pick an item and a count above 0')
         i = self.first_empty()
         if i is None:
             raise ValueError('No empty slot in the main bag')
-        self.set_slot(i, item_id, count)
+        self.set_slot(i, item_id, count, paint)
         return i
 
     def set_count(self, i, count):
@@ -688,18 +745,26 @@ class CommonSave:
         self.data[INV_OFS:INV_OFS + INV_MAIN * ITEM_SIZE] = b''.join(recs)
 
     def export_bag(self):
-        return [dict(slot=i, id=self.get_slot(i)[0], count=self.get_slot(i)[1], name=item_name(self.get_slot(i)[0]))
-                for i in self.filled_slots()]
+        out = []
+        for i in self.filled_slots():
+            item_id, count, raw = self.get_slot(i)
+            e = dict(slot=i, id=item_id, count=count, name=item_name(item_id))
+            if raw & PAINT_BITS:
+                e['paint'] = list(unpack_paint(raw))
+            out.append(e)
+        return out
 
     def import_bag(self, entries, clear=True):
-        entries = [(int(e['slot']), int(e['id']), int(e['count'])) for e in entries]
-        for slot, item_id, count in entries:  # validate everything before touching data
+        entries = [(int(e['slot']), int(e['id']), int(e['count']), tuple(int(v) for v in e.get('paint', (0, 0, 0))))
+                   for e in entries]
+        for slot, item_id, count, paint in entries:  # validate everything before touching data
             if not (0 <= slot < INV_COUNT and 0 < item_id <= ITEM_MASK and 0 < count <= 255):
                 raise ValueError(f'Bad preset entry: slot {slot}, item {item_id}, count {count}')
+            paint_bits(*paint)
         if clear:
             self.data[INV_OFS:INV_OFS + INV_COUNT * ITEM_SIZE] = bytes(INV_COUNT * ITEM_SIZE)
-        for slot, item_id, count in entries:
-            self.set_slot(slot, item_id, count)
+        for slot, item_id, count, paint in entries:
+            self.set_slot(slot, item_id, count, paint)
 
     # ---------- villagers ----------
     def villager_present(self, i):
@@ -1139,10 +1204,14 @@ def describe_changes(a, b, limit=400):
     if pa is not None and pb is not None and int(pa) != int(pb):
         out.append(f'Play time: {fmt_playtime(pa)} -> {fmt_playtime(pb)}')
     for i in range(INV_COUNT):
-        (ia, ca, _), (ib, cb, _) = a.get_slot(i), b.get_slot(i)
-        if (ia, ca) != (ib, cb):
-            fa = f'{item_name(ia)} x{ca}' if ia else 'empty'
-            fb = f'{item_name(ib)} x{cb}' if ib else 'empty'
+        (ia, ca, ra), (ib, cb, rb) = a.get_slot(i), b.get_slot(i)
+        if (ia, ca, ra & PAINT_BITS) != (ib, cb, rb & PAINT_BITS):
+            def show(iid, cnt, raw):
+                if not iid:
+                    return 'empty'
+                p = describe_paint(unpack_paint(raw))
+                return f'{item_name(iid)}{f" ({p})" if p else ""} x{cnt}'
+            fa, fb = show(ia, ca, ra), show(ib, cb, rb)
             out.append(f'Bag slot {i}: {fa} -> {fb}')
     va, vb = set(a.villagers()), set(b.villagers())
     for i in sorted(vb - va):
