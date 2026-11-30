@@ -5,3 +5,4 @@ __pycache__/
 test_saves/
 settings.json
 bag_preset.json
+blueprints/

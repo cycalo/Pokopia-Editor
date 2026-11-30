@@ -44,7 +44,7 @@ If your save isn't found, click **Open → Browse for a folder**.
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades and set your Life Coins |
-| 🗺️ | **Island Map** | Edit your islands: move, place and delete objects, paint paths, raise or flatten the ground, and build any of 252 habitats in one click. Export as PNG |
+| 🗺️ | **Island Map** | Edit your islands: move, place, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. Work one layer at a time for caves and floating islands, save builds as blueprints to reuse in any save, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Export as PNG |
 | 📷 | **Photos** | Browse your in-game album and export full-size photos |
 | 🛟 | **Backups** | Make, compare, restore and delete backups |
 | 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range |
@@ -151,6 +151,16 @@ More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-st
 | `Ctrl+S` | Save | | `Ctrl+Y` | Redo |
 | `Ctrl+F` | Search | | `F5` | Reload |
 | `Ctrl+1`–`9` | Switch page | | | |
+
+On the Island Map:
+
+| Keys | Action | | Keys | Action |
+|---|---|---|---|---|
+| `V` `P` `T` `B` `H` `S` `I` | Select, Place, Habitat, Paint, Height, Paste and blueprints, Pick | | `L` | One layer at a time on or off |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy, cut, paste (works across islands) | | `Page Up` / `Page Down` | Layer up or down (raise or lower a paste) |
+| `Shift`-drag | Box-select a build (with its walls and floors) | | `Alt` + wheel | Layer up or down |
+| `Shift`-click | Paint a straight line | | `[` `]` | Brush size |
+| `R` | Turn | | `Esc` | Stop, or clear the selection |
 
 ---
 

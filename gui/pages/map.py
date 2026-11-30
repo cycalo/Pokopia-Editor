@@ -1,20 +1,26 @@
 """Island map editor: textured terrain, placed objects, habitats, homes and the separate areas of each island file.
 
-Tools: select / move objects, place objects, make habitats, paint ground blocks, ground height, pick.
+Tools: select / move / copy objects, place objects, make habitats, paint ground blocks (brushes, boxes, bucket fill),
+ground height, blueprints (paste copies and saved builds), pick. The height bar above the map hides everything above
+a height (look inside) or shows one layer at a time, where painting puts blocks at exactly that height (caves,
+floating islands). Residents' home pins can be dragged onto another habitat.
 Edits go into the island's own undo journal and the app's shared history; Save writes the island file
 (after the usual automatic backup of the whole save folder).
 """
 import math
 import os
+import sys
 from collections import Counter, OrderedDict
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal, QPoint
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap,
                            QPolygonF, QCursor)
-from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView,
-                               QGridLayout, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollArea, QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsItem, QGraphicsScene,
+                               QGraphicsView, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListView, QListWidget,
+                               QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox,
+                               QStackedWidget, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
+import pokopia_blueprint as pbp
 import pokopia_extras as px
 import pokopia_island as pi
 import pokopia_items as pit
@@ -27,12 +33,23 @@ DETAIL_ZOOM = 3.0     # textured tiles from this many screen pixels per block
 HIRES_ZOOM = 9.0      # 16-pixel textures from here, 8-pixel below
 ICON_ZOOM = 5.0       # objects drawn one by one from here
 LABEL_ZOOM = 9.0      # habitat names from here
+ARROW_ZOOM = 10.0     # facing arrows on objects from here
+EDGE_ZOOM = 6.0       # outlines between full and empty cells in the one-layer view from here
 MIN_ZOOM, MAX_ZOOM = 0.2, 64.0
 TOOLS = [('select', 'Select and move', 'V'), ('place', 'Place objects', 'P'), ('habitat', 'Make a habitat', 'T'),
-         ('paint', 'Paint ground', 'B'), ('height', 'Ground height', 'H'), ('pick', 'Pick', 'I')]
+         ('paint', 'Paint ground', 'B'), ('height', 'Ground height', 'H'), ('stamp', 'Paste and blueprints', 'S'),
+         ('pick', 'Pick', 'I')]
 HEIGHT_MODES = [('raise', 'Raise', 'Each click or stroke adds one layer of ground'),
                 ('lower', 'Lower', 'Each click or stroke takes one layer away'),
                 ('flatten', 'Flatten', 'Raise or lower everything you brush to one height')]
+SHAPES = [('round', 'Round brush'), ('square', 'Square brush'), ('diamond', 'Diamond brush'),
+          ('box', 'Box: drag a rectangle, it is applied when you let go'),
+          ('fill', 'Bucket fill: one click changes the whole connected patch of that block')]
+VIEW_MODES = [('all', 'All heights', 'See everything (L switches to one layer)'),
+              ('below', 'Look inside', 'Hide everything above the height on the right, to see inside buildings '
+                                        'and caves'),
+              ('layer', 'One layer', 'Show one height at a time: blocks at that height are bright, empty space is '
+                                     'dark. Painting puts blocks at exactly that height (L)')]
 ROT_NAMES = ['0°', '90°', '180°', '270°']
 ZONE_GLYPH = {'island': 'map', 'center': 'home', 'dream': 'star', 'plot': 'pin'}
 
@@ -125,8 +142,116 @@ def tool_icon(kind, color, size=22):
         p.setBrush(c)
         p.drawRoundedRect(QRectF(-s * .13, -s * .42, s * .26, s * .3), 4, 4)
         p.restore()
+    elif kind == 'stamp':
+        # a blueprint sheet: grid lines and a folded corner
+        sheet = QPainterPath()
+        sheet.moveTo(s * .16, s * .12)
+        sheet.lineTo(s * .64, s * .12)
+        sheet.lineTo(s * .84, s * .32)
+        sheet.lineTo(s * .84, s * .88)
+        sheet.lineTo(s * .16, s * .88)
+        sheet.closeSubpath()
+        p.setBrush(QColor(c.red(), c.green(), c.blue(), 60))
+        p.drawPath(sheet)
+        p.setBrush(Qt.NoBrush)
+        p.drawLine(QPointF(s * .64, s * .12), QPointF(s * .64, s * .32))
+        p.drawLine(QPointF(s * .64, s * .32), QPointF(s * .84, s * .32))
+        p.setPen(QPen(c, 1.1))
+        for f in (.46, .66):
+            p.drawLine(QPointF(s * .16, s * f), QPointF(s * .84, s * f))
+        for f in (.38, .6):
+            p.drawLine(QPointF(s * f, s * .32), QPointF(s * f, s * .88))
     p.end()
     return pm
+
+
+def shape_icon(kind, color, size=18):
+    """Brush shape icons for the paint and height panels."""
+    r = 2.0
+    pm = QPixmap(int(size * r), int(size * r))
+    pm.setDevicePixelRatio(r)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    c = QColor(color)
+    s = size
+    p.setPen(QPen(c, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(QColor(c.red(), c.green(), c.blue(), 110))
+    if kind == 'round':
+        p.drawEllipse(QRectF(s * .16, s * .16, s * .68, s * .68))
+    elif kind == 'square':
+        p.drawRect(QRectF(s * .18, s * .18, s * .64, s * .64))
+    elif kind == 'diamond':
+        p.drawPolygon(QPolygonF([QPointF(s * .5, s * .1), QPointF(s * .9, s * .5), QPointF(s * .5, s * .9),
+                                 QPointF(s * .1, s * .5)]))
+    elif kind == 'box':
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(c, 1.4, Qt.DashLine))
+        p.drawRect(QRectF(s * .14, s * .22, s * .72, s * .56))
+        p.setPen(QPen(c, 1.5))
+        p.setBrush(c)
+        p.drawEllipse(QPointF(s * .14, s * .22), s * .07, s * .07)
+        p.drawEllipse(QPointF(s * .86, s * .78), s * .07, s * .07)
+    elif kind == 'fill':
+        # a tipped bucket with a drop
+        p.save()
+        p.translate(s * .44, s * .5)
+        p.rotate(-30)
+        p.drawPolygon(QPolygonF([QPointF(-s * .26, -s * .2), QPointF(s * .26, -s * .2), QPointF(s * .2, s * .28),
+                                 QPointF(-s * .2, s * .28)]))
+        p.restore()
+        p.setBrush(c)
+        path = QPainterPath()
+        path.moveTo(s * .82, s * .52)
+        path.cubicTo(s * .74, s * .66, s * .72, s * .76, s * .82, s * .8)
+        path.cubicTo(s * .92, s * .76, s * .9, s * .66, s * .82, s * .52)
+        p.drawPath(path)
+    p.end()
+    return pm
+
+
+def paint_qcolor(v):
+    c = pi.PAINT_COLORS.get(v)
+    return QColor(c[1]) if c else None
+
+
+def swatch_icon(v, size=14):
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    r = QRectF(1, 1, size - 2, size - 2)
+    if v in pi.PAINT_COLORS:
+        p.setBrush(paint_qcolor(v))
+        p.setPen(QPen(QColor(0, 0, 0, 90), 1))
+        p.drawEllipse(r)
+    else:
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(T.P['muted']), 1.2))
+        p.drawEllipse(r)
+        p.drawLine(r.topRight() + QPointF(-2.5, 2.5), r.bottomLeft() + QPointF(2.5, -2.5))
+    p.end()
+    return QIcon(pm)
+
+
+def draw_arrow(p, rect, d, size=None, fill=QColor(255, 255, 255, 235), edge=QColor(10, 14, 20, 200)):
+    """A small triangle inside an object's footprint, pointing the way it faces."""
+    fx, fz = pi.FRONT[d & 3]
+    c = rect.center()
+    ext = rect.width() / 2 if fx else rect.height() / 2
+    side = rect.height() if fx else rect.width()
+    L = size or max(0.22, min(0.55, min(ext, side / 2) * 0.62))
+    tip = QPointF(c.x() + fx * (ext - 0.06), c.y() + fz * (ext - 0.06))
+    base = QPointF(tip.x() - fx * L, tip.y() - fz * L)
+    half = L * 0.62
+    poly = QPolygonF([tip, QPointF(base.x() - fz * half, base.y() + fx * half),
+                      QPointF(base.x() + fz * half, base.y() - fx * half)])
+    pen = QPen(edge, 1.0)
+    pen.setCosmetic(True)
+    p.setPen(pen)
+    p.setBrush(fill)
+    p.drawPolygon(poly)
 
 
 # ------------------------------------------------------------------------------------------------ scene items
@@ -209,6 +334,11 @@ class TerrainItem(QGraphicsItem):
             if missing and not self.pending:
                 self.pending = True
                 QTimer.singleShot(15, self._more)
+        layer = self.page.view_mode == 'layer' and getattr(v, 'layer_pm', None) is not None
+        if layer:
+            # one-layer view: empty cells at the chosen height are veiled, the deeper the darker
+            p.setRenderHint(QPainter.SmoothPixmapTransform, s < 1.0)
+            p.drawPixmap(r, v.layer_pm, r)
         if o['objects'] and s < ICON_ZOOM:
             p.setRenderHint(QPainter.SmoothPixmapTransform, s < 1.6)
             p.setOpacity(0.92)
@@ -223,6 +353,36 @@ class TerrainItem(QGraphicsItem):
             p.setOpacity(0.7)
             p.drawPixmap(r, v.heights_pm(), r)
             p.setOpacity(1.0)
+        if layer and s >= EDGE_ZOOM:
+            self.layer_edges(p, isl, r, self.page.view_y)
+
+    def layer_edges(self, p, isl, r, y):
+        """Crisp outline where cells holding something at height y meet empty ones."""
+        W, H = isl.width, isl.height
+        x0, z0 = max(0, int(r.left())), max(0, int(r.top()))
+        x1, z1 = min(W, int(r.right()) + 2), min(H, int(r.bottom()) + 2)
+        if (x1 - x0) * (z1 - z0) > 90000:
+            return
+        top = isl.top_h
+        path = QPainterPath()
+        for z in range(z0, z1):
+            row = z * W
+            for x in range(x0, x1):
+                t = top[row + x]
+                if t == pi.NO_DATA:
+                    continue
+                full = t >= y
+                if x + 1 < W and top[row + x + 1] != pi.NO_DATA and (top[row + x + 1] >= y) != full:
+                    path.moveTo(x + 1, z)
+                    path.lineTo(x + 1, z + 1)
+                if z + 1 < H and top[row + W + x] != pi.NO_DATA and (top[row + W + x] >= y) != full:
+                    path.moveTo(x, z + 1)
+                    path.lineTo(x + 1, z + 1)
+        pen = QPen(QColor(255, 255, 255, 225), 1.8)
+        pen.setCosmetic(True)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
 
     def _more(self):
         self.pending = False
@@ -265,13 +425,14 @@ class ObjectsItem(QGraphicsItem):
         if not v or s < ICON_ZOOM or not page.opts['objects']:
             return
         isl = v.isl
-        from gui.maprender import look
-        L = look()
+        from gui.maprender import object_rgb
         r = opt.exposedRect
         fences = self.fence_map(isl)
         styles = self.styles
         assets = page.app.assets
         icons = page.opts['icons']
+        arrows = page.opts['arrows'] and s >= ARROW_ZOOM
+        layer_y = page.view_y if page.view_mode == 'layer' else None
         X0, Z0 = isl.x0, isl.z0
         objs = sorted((o for o in isl.objects_in(r.left() + X0 - 1, r.top() + Z0 - 1, r.right() + X0 + 1, r.bottom() + Z0 + 1)
                        if o.y <= isl.cut), key=lambda o: (o.y + o.h, o.w * o.dp))
@@ -291,63 +452,92 @@ class ObjectsItem(QGraphicsItem):
                 p.drawRect(rect.adjusted(0.05, 0.05, -0.05, -0.05))
                 continue
             st = styles.get(o.handle, 'item')
-            col = QColor(*L.item_color(o.item)) if o.item else QColor(160, 152, 140)
-            if st == 'fence':
-                cx, cz = o.x - X0 + 0.5, o.z - Z0 + 0.5
-                pen = QPen(col.darker(130), 0.32, Qt.SolidLine, Qt.RoundCap)
-                p.setPen(pen)
-                for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    if fences.get((o.x + dx, o.z + dz, o.y)) == o.item:
-                        p.drawLine(QPointF(cx, cz), QPointF(cx + dx * 0.5, cz + dz * 0.5))
-                pen = QPen(col.lighter(115), 0.18, Qt.SolidLine, Qt.RoundCap)
-                p.setPen(pen)
-                for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    if fences.get((o.x + dx, o.z + dz, o.y)) == o.item:
-                        p.drawLine(QPointF(cx, cz), QPointF(cx + dx * 0.5, cz + dz * 0.5))
-                p.setPen(Qt.NoPen)
-                p.setBrush(col.darker(140))
-                p.drawRoundedRect(QRectF(cx - 0.2, cz - 0.2, 0.4, 0.4), 0.08, 0.08)
-                continue
-            if st in ('roof', 'struct'):
-                p.setPen(thin)
-                p.setBrush(col if st == 'roof' else QColor(176, 166, 150, 230))
-                p.drawRect(rect)
-                if st == 'roof' and s >= 10:
-                    p.setPen(QPen(col.darker(125), 0))
-                    for k in range(1, int(rect.height() * 3)):
-                        yy = rect.top() + k / 3
-                        p.drawLine(QPointF(rect.left(), yy), QPointF(rect.right(), yy))
-                continue
-            if st == 'flat':
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor(col.red(), col.green(), col.blue(), 215))
-                p.drawRect(rect.adjusted(0.04, 0.04, -0.04, -0.04))
-                if icons and o.item and min(rect.width(), rect.height()) * s >= 18:
-                    pm = assets.item(o.item, max(16, min(96, int(min(rect.width(), rect.height()) * s))))
-                    p.setOpacity(0.85)
-                    p.drawPixmap(rect.adjusted(0.08, 0.08, -0.08, -0.08), pm, QRectF(0, 0, pm.width(), pm.height()))
-                    p.setOpacity(1.0)
-                continue
-            # items, plants and big objects
-            side = min(rect.width(), rect.height())
-            if st == 'big':
-                p.setPen(QPen(QColor(255, 255, 255, 120), 0))
-                p.setBrush(QColor(col.red(), col.green(), col.blue(), 120))
-                p.drawRoundedRect(rect.adjusted(0.1, 0.1, -0.1, -0.1), 0.4, 0.4)
-                side = min(max(rect.width(), rect.height()) * 0.8, side * 1.6)
-            scale = 0.82 if st == 'plant' else 1.04
-            size = side * scale
-            if not icons or not o.item or size * s < 7:
-                p.setPen(Qt.NoPen)
-                p.setBrush(col)
-                p.drawRoundedRect(rect.adjusted(0.12, 0.12, -0.12, -0.12), 0.2, 0.2)
-                continue
-            c = rect.center()
+            # one-layer view: objects that do not reach the chosen height are dimmed
+            p.setOpacity(1.0 if layer_y is None or o.covers_y(layer_y) else 0.38)
+            self.draw_object(p, o, rect, st, s, QColor(*object_rgb(o)), fences, assets, icons, thin, shadow, X0, Z0)
+            if arrows and st not in ('fence', 'plant', 'flat') and min(rect.width(), rect.height()) * s >= 9 \
+                    and self.faces(o):
+                draw_arrow(p, rect, o.dir)
+            paint = o.extra & 0xFF
+            if paint and o.item and s >= ICON_ZOOM * 2 and pi.dyeable(o.item):
+                # painted: a dot in the corner (patterns show as a ring)
+                pc = paint_qcolor(paint)
+                d = min(0.34, rect.width() * 0.3)
+                p.setPen(QPen(QColor(255, 255, 255, 220), 0))
+                p.setBrush(pc if pc else Qt.NoBrush)
+                p.drawEllipse(QRectF(rect.right() - d - 0.06, rect.top() + 0.06, d, d))
+        p.setOpacity(1.0)
+
+    _faces = {}
+
+    @classmethod
+    def faces(cls, o):
+        """Arrows only on things whose facing matters (furniture, lights, doors, buildings), not on grass, stones
+        and other scatter, which the game turns at random. Selected and hovered objects always show one."""
+        v = cls._faces.get(o.item)
+        if v is None:
+            v = cls._faces[o.item] = bool(o.item) and pit.category(o.item) in ('furniture', 'lighting', 'kits',
+                                                                               'building')
+        return v
+
+    def draw_object(self, p, o, rect, st, s, col, fences, assets, icons, thin, shadow, X0, Z0):
+        """One object in its style: fence posts joined to their neighbours, roof tiles, flat paths, icons."""
+        if st == 'fence':
+            cx, cz = o.x - X0 + 0.5, o.z - Z0 + 0.5
+            pen = QPen(col.darker(130), 0.32, Qt.SolidLine, Qt.RoundCap)
+            p.setPen(pen)
+            for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if fences.get((o.x + dx, o.z + dz, o.y)) == o.item:
+                    p.drawLine(QPointF(cx, cz), QPointF(cx + dx * 0.5, cz + dz * 0.5))
+            pen = QPen(col.lighter(115), 0.18, Qt.SolidLine, Qt.RoundCap)
+            p.setPen(pen)
+            for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if fences.get((o.x + dx, o.z + dz, o.y)) == o.item:
+                    p.drawLine(QPointF(cx, cz), QPointF(cx + dx * 0.5, cz + dz * 0.5))
             p.setPen(Qt.NoPen)
-            p.setBrush(shadow)
-            p.drawEllipse(QPointF(c.x() + size * 0.06, c.y() + size * 0.30), size * 0.38, size * 0.16)
-            pm = assets.item(o.item, max(16, min(128, int(size * s))))
-            p.drawPixmap(QRectF(c.x() - size / 2, c.y() - size / 2, size, size), pm, QRectF(0, 0, pm.width(), pm.height()))
+            p.setBrush(col.darker(140))
+            p.drawRoundedRect(QRectF(cx - 0.2, cz - 0.2, 0.4, 0.4), 0.08, 0.08)
+            return
+        if st in ('roof', 'struct'):
+            p.setPen(thin)
+            p.setBrush(col if st == 'roof' else QColor(176, 166, 150, 230))
+            p.drawRect(rect)
+            if st == 'roof' and s >= 10:
+                p.setPen(QPen(col.darker(125), 0))
+                for k in range(1, int(rect.height() * 3)):
+                    yy = rect.top() + k / 3
+                    p.drawLine(QPointF(rect.left(), yy), QPointF(rect.right(), yy))
+            return
+        if st == 'flat':
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), 215))
+            p.drawRect(rect.adjusted(0.04, 0.04, -0.04, -0.04))
+            if icons and o.item and min(rect.width(), rect.height()) * s >= 18:
+                pm = assets.item(o.item, max(16, min(96, int(min(rect.width(), rect.height()) * s))))
+                p.setOpacity(0.85)
+                p.drawPixmap(rect.adjusted(0.08, 0.08, -0.08, -0.08), pm, QRectF(0, 0, pm.width(), pm.height()))
+                p.setOpacity(1.0)
+            return
+        # items, plants and big objects
+        side = min(rect.width(), rect.height())
+        if st == 'big':
+            p.setPen(QPen(QColor(255, 255, 255, 120), 0))
+            p.setBrush(QColor(col.red(), col.green(), col.blue(), 120))
+            p.drawRoundedRect(rect.adjusted(0.1, 0.1, -0.1, -0.1), 0.4, 0.4)
+            side = min(max(rect.width(), rect.height()) * 0.8, side * 1.6)
+        scale = 0.82 if st == 'plant' else 1.04
+        size = side * scale
+        if not icons or not o.item or size * s < 7:
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawRoundedRect(rect.adjusted(0.12, 0.12, -0.12, -0.12), 0.2, 0.2)
+            return
+        c = rect.center()
+        p.setPen(Qt.NoPen)
+        p.setBrush(shadow)
+        p.drawEllipse(QPointF(c.x() + size * 0.06, c.y() + size * 0.30), size * 0.38, size * 0.16)
+        pm = assets.item(o.item, max(16, min(128, int(size * s))))
+        p.drawPixmap(QRectF(c.x() - size / 2, c.y() - size / 2, size, size), pm, QRectF(0, 0, pm.width(), pm.height()))
 
 
 class HabitatsItem(QGraphicsItem):
@@ -444,6 +634,10 @@ class OverlayItem(QGraphicsItem):
         v = self.page.view_data
         return QRectF(-64, -64, v.isl.width + 128, v.isl.height + 128) if v else QRectF()
 
+    def mapped(self, pt):
+        """Scene point to device pixels (for labels drawn after resetTransform)."""
+        return self._tr.map(pt)
+
     def paint(self, p, opt, widget=None):
         page = self.page
         v = page.view_data
@@ -453,6 +647,16 @@ class OverlayItem(QGraphicsItem):
         X0, Z0 = isl.x0, isl.z0
         p.setRenderHint(QPainter.Antialiasing)
         acc = QColor(T.P['accent'])
+        self._tr = p.worldTransform()
+        s = self._tr.m11()
+        # the area of a box selection (copies take the blocks inside it too)
+        if page.sel_box and page.tool == 'select' and not (page.drag and page.drag.get('kind') == 'box'):
+            bx0, bz0, bx1, bz1 = page.sel_box
+            pen = QPen(acc, 1.4, Qt.DashLine)
+            pen.setCosmetic(True)
+            p.setPen(pen)
+            p.setBrush(QColor(acc.red(), acc.green(), acc.blue(), 22))
+            p.drawRect(QRectF(bx0 - X0, bz0 - Z0, bx1 - bx0 + 1, bz1 - bz0 + 1))
         # selection
         for hnd in page.selection:
             o = isl.by_handle.get(hnd)
@@ -470,6 +674,8 @@ class OverlayItem(QGraphicsItem):
             p.setPen(pen)
             p.setBrush(QColor(c.red(), c.green(), c.blue(), 55))
             p.drawRoundedRect(rect, 0.15, 0.15)
+            if page.opts['arrows'] and s >= 3 and min(rect.width(), rect.height()) * s >= 7:
+                draw_arrow(p, rect, o.dir, fill=QColor(255, 255, 255, 245), edge=c.darker(160))
         # hover
         if page.hover_obj is not None and page.tool in ('select', 'pick') and not page.drag:
             o = isl.by_handle.get(page.hover_obj)
@@ -479,7 +685,10 @@ class OverlayItem(QGraphicsItem):
                 pen.setCosmetic(True)
                 p.setPen(pen)
                 p.setBrush(QColor(255, 255, 255, 28))
-                p.drawRoundedRect(QRectF(x0 - X0, z0 - Z0, x1 - x0 + 1, z1 - z0 + 1), 0.15, 0.15)
+                rect = QRectF(x0 - X0, z0 - Z0, x1 - x0 + 1, z1 - z0 + 1)
+                p.drawRoundedRect(rect, 0.15, 0.15)
+                if page.opts['arrows'] and min(rect.width(), rect.height()) * s >= 7:
+                    draw_arrow(p, rect, o.dir)
         # placement ghost
         g = page.ghost
         if g and page.tool == 'place':
@@ -509,19 +718,69 @@ class OverlayItem(QGraphicsItem):
             p.drawLine(QPointF(fx - X0 + 0.5, fz - Z0 + 0.5), QPointF(fx - X0 + 0.5 - (ax - fx) * 0.45, fz - Z0 + 0.5 - (az - fz) * 0.45))
         # brush
         b = page.brush_at
+        shape = page.shape()
         if b and page.tool in ('paint', 'height'):
-            cells = page.brush_cells(*b)
-            path = QPainterPath()
-            for wx, wz in cells:
-                path.addRect(QRectF(wx - X0, wz - Z0, 1, 1))
+            col = acc if page.tool == 'paint' else QColor(T.P['sky'] if page.height_mode != 'flatten' else T.P['gold'])
+            if page.tool == 'paint' and page.view_mode == 'layer' and page.erasing():
+                col = QColor(T.P['danger'])
             pen = QPen(QColor(255, 255, 255, 230), 1.5)
             pen.setCosmetic(True)
-            p.setPen(pen)
-            col = acc if page.tool == 'paint' else QColor(T.P['sky'] if page.height_mode != 'flatten' else T.P['gold'])
-            p.setBrush(QColor(col.red(), col.green(), col.blue(), 70))
-            p.drawPath(path.simplified())
-            if page.tool == 'height':
+            rect_drag = page.drag and page.drag.get('kind') == 'rect'
+            if rect_drag:
+                (ax, az), (cx, cz) = page.drag['a'], page.drag['b']
+                rx0, rx1 = sorted((ax, cx))
+                rz0, rz1 = sorted((az, cz))
+                if page.drag.get('erase'):
+                    col = QColor(T.P['danger'])
+                p.setPen(pen)
+                p.setBrush(QColor(col.red(), col.green(), col.blue(), 80))
+                rect = QRectF(rx0 - X0, rz0 - Z0, rx1 - rx0 + 1, rz1 - rz0 + 1)
+                p.drawRect(rect)
+                p.save()
+                p.resetTransform()
+                _draw_tag(p, self.mapped(rect.bottomRight()), f'{rx1 - rx0 + 1} × {rz1 - rz0 + 1}')
+                p.restore()
+            elif shape == 'fill' and page.tool == 'paint':
+                fp = page.fill_preview
+                if fp and fp.get('img') is not None:
+                    p.setRenderHint(QPainter.SmoothPixmapTransform, False)
+                    fx0, fz0 = fp['origin']
+                    p.setOpacity(0.55)
+                    p.drawImage(QRectF(fx0 - X0, fz0 - Z0, fp['img'].width(), fp['img'].height()), fp['img'])
+                    p.setOpacity(1.0)
+                p.setPen(pen)
+                p.setBrush(QColor(col.red(), col.green(), col.blue(), 120))
+                p.drawRect(QRectF(b[0] - X0, b[1] - Z0, 1, 1))
+                if fp:
+                    p.save()
+                    p.resetTransform()
+                    n = len(fp['cells'])
+                    if not fp['complete']:
+                        _draw_tag(p, self.mapped(QPointF(b[0] - X0 + 0.5, b[1] - Z0 + 0.5)),
+                                  f'Too big: over {n - 1:,} blocks', T.P['danger'])
+                    else:
+                        _draw_tag(p, self.mapped(QPointF(b[0] - X0 + 0.5, b[1] - Z0 + 0.5)),
+                                  f'{"Remove" if page.erasing() else "Fill"} {n:,} block{"s" if n != 1 else ""}')
+                    p.restore()
+            else:
+                cells = page.brush_cells(*b)
+                path = QPainterPath()
+                for wx, wz in cells:
+                    path.addRect(QRectF(wx - X0, wz - Z0, 1, 1))
+                p.setPen(pen)
+                p.setBrush(QColor(col.red(), col.green(), col.blue(), 70))
+                p.drawPath(path.simplified())
+            if page.tool == 'height' and not rect_drag:
                 self.height_labels(p, isl, b)
+            elif page.tool == 'paint' and page.view_mode == 'layer' and not rect_drag and shape != 'fill':
+                st = isl.layer_state(b[0], page.view_y, b[1])
+                if st:
+                    p.save()
+                    p.resetTransform()
+                    what = ('empty' if st[0] == 'empty' else 'object' if st[0] == 'object' else pi.block_name(st[1]))
+                    _draw_tag(p, self.mapped(QPointF(b[0] - X0 + 0.5, b[1] - Z0 + 0.5)),
+                              f'Y {page.view_y}: {what}')
+                    p.restore()
         if page.tool == 'habitat' and page.stamp_ghost:
             ok, parts = page.stamp_ghost
             c = acc if ok else QColor(T.P['danger'])
@@ -547,6 +806,90 @@ class OverlayItem(QGraphicsItem):
                     p.setOpacity(0.9 if ok else 0.5)
                     p.drawPixmap(QRectF(cc.x() - side / 2, cc.y() - side / 2, side, side), pm, QRectF(0, 0, pm.width(), pm.height()))
                     p.setOpacity(1.0)
+        # blueprint / paste ghost
+        pl = page.paste_plan
+        if page.tool == 'stamp' and pl is not None and page.brush_at:
+            ok = pl.problem is None
+            c = acc if ok else QColor(T.P['danger'])
+            img = page.paste_image()
+            p.setRenderHint(QPainter.SmoothPixmapTransform, False)
+            if img is not None:
+                p.setOpacity(0.8 if ok else 0.5)
+                p.drawImage(QRectF(pl.x0 - X0, pl.z0 - Z0, pl.w, pl.d), img)
+                p.setOpacity(1.0)
+            pen = QPen(c, 1.8, Qt.DashLine)
+            pen.setCosmetic(True)
+            p.setPen(pen)
+            p.setBrush(QColor(c.red(), c.green(), c.blue(), 30))
+            p.drawRect(QRectF(pl.x0 - X0, pl.z0 - Z0, pl.w, pl.d))
+            opn = QPen(c, 1.2)
+            opn.setCosmetic(True)
+            icons = s * 1.0 >= 4 and len(pl.objects) <= 400
+            for var, x, y, z, d, _, _ in pl.objects:
+                item, w, h, dp = pi.part_size(var)
+                bx0, bz0, bx1, bz1 = pi.box_of(x, z, d, w, dp)
+                rect = QRectF(bx0 - X0, bz0 - Z0, bx1 - bx0 + 1, bz1 - bz0 + 1)
+                p.setPen(opn)
+                p.setBrush(QColor(c.red(), c.green(), c.blue(), 50))
+                p.drawRect(rect)
+                if icons and item:
+                    pm = page.app.assets.item(item, 48)
+                    side = min(rect.width(), rect.height()) * 0.92
+                    cc = rect.center()
+                    p.setOpacity(0.9 if ok else 0.5)
+                    p.drawPixmap(QRectF(cc.x() - side / 2, cc.y() - side / 2, side, side), pm,
+                                 QRectF(0, 0, pm.width(), pm.height()))
+                    p.setOpacity(1.0)
+                if page.opts['arrows'] and s >= ARROW_ZOOM and min(rect.width(), rect.height()) * s >= 9:
+                    draw_arrow(p, rect, d)
+            if ok and pl.clear:
+                xpen = QPen(QColor(T.P['danger']), 1.6)
+                xpen.setCosmetic(True)
+                p.setPen(xpen)
+                for h in pl.clear:
+                    o = isl.by_handle.get(h)
+                    if o:
+                        cx, cz = o.x - X0, o.z - Z0
+                        p.drawLine(QPointF(cx + 0.2, cz + 0.2), QPointF(cx + 0.8, cz + 0.8))
+                        p.drawLine(QPointF(cx + 0.8, cz + 0.2), QPointF(cx + 0.2, cz + 0.8))
+            p.save()
+            p.resetTransform()
+            lift = f' (+{page.paste_lift})' if page.paste_lift > 0 else f' ({page.paste_lift})' if page.paste_lift else ''
+            text = f'Y {pl.y0}{lift}' + (f'  ·  {pl.problem}' if pl.problem else
+                                         f'  ·  clears {len(pl.clear)} plant{"s" if len(pl.clear) != 1 else ""} '
+                                         f'or stone{"s" if len(pl.clear) != 1 else ""}' if pl.clear else '')
+            _draw_tag(p, self.mapped(QPointF(page.brush_at[0] - X0 + 0.5, page.brush_at[1] - Z0 + 0.5)), text,
+                      '#ffffff' if ok else T.P['danger'])
+            p.restore()
+        # dragging a resident's home pin onto a habitat
+        hd = page.home_drag
+        if hd:
+            tgt, why = hd.get('target'), hd.get('why')
+            col = QColor(T.P['danger']) if why else QColor(T.P['gold']) if hd.get('swap') is not None else QColor(T.P['accent'])
+            if tgt is not None:
+                rect = QRectF(tgt.min[0] - X0, tgt.min[2] - Z0, tgt.max[0] - tgt.min[0] + 1, tgt.max[2] - tgt.min[2] + 1)
+                pen = QPen(col, 2.4)
+                pen.setCosmetic(True)
+                p.setPen(pen)
+                p.setBrush(QColor(col.red(), col.green(), col.blue(), 70))
+                p.drawRoundedRect(rect, 0.5, 0.5)
+            a, bpt = hd['from'], hd['pos']
+            pen = QPen(QColor(255, 255, 255, 200), 1.6, Qt.DashLine)
+            pen.setCosmetic(True)
+            p.setPen(pen)
+            p.drawLine(a, bpt)
+            p.save()
+            p.resetTransform()
+            pt = self.mapped(bpt)
+            pm = page.app.assets.villager(hd['index'], 36, circle=True)
+            p.setOpacity(0.9)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor('#ffffff'))
+            p.drawEllipse(pt, 20, 20)
+            p.drawPixmap(QRectF(pt.x() - 18, pt.y() - 18, 36, 36), pm, QRectF(0, 0, pm.width(), pm.height()))
+            p.setOpacity(1.0)
+            _draw_tag(p, pt + QPointF(6, 0), hd.get('text', ''), T.P['danger'] if why else '#ffffff')
+            p.restore()
         # box selection
         if page.drag and page.drag.get('kind') == 'box':
             a, bpt = page.drag['a'], page.drag['b']
@@ -686,7 +1029,9 @@ class HomeMarker(QGraphicsItem):
         self.setCursor(Qt.PointingHandCursor)
         self.setZValue(5)
         self.hover = False
-        self.setToolTip(f'{name}\'s home — click to open {name} on the Residents page')
+        self.press = None
+        self.setToolTip(f'{name}\'s home — click to open {name} on the Residents page, '
+                        f'drag onto another habitat to move {name} there')
 
     def boundingRect(self):
         return QRectF(-90, -self.R * 2 - 16, 180, self.R * 2 + 44)
@@ -745,13 +1090,27 @@ class HomeMarker(QGraphicsItem):
         self.update()
 
     def mousePressEvent(self, e):
-        if self.page.tool not in ('select', 'pick'):
+        if self.page.tool not in ('select', 'pick') or e.button() != Qt.LeftButton:
             e.ignore()
             return
+        self.press = e.screenPos()
         e.accept()
 
+    def mouseMoveEvent(self, e):
+        if self.press is None:
+            return
+        if self.page.home_drag is None:
+            if (e.screenPos() - self.press).manhattanLength() < 8:
+                return
+            self.page.start_home_drag(self.index, self.pos())
+        self.page.drag_home(e.scenePos())
+
     def mouseReleaseEvent(self, e):
-        self.page.open_resident(self.index)
+        self.press = None
+        if self.page.home_drag is not None:
+            self.page.drop_home(e.scenePos())
+        else:
+            self.page.open_resident(self.index)
 
 
 # ------------------------------------------------------------------------------------------------ the view
@@ -796,7 +1155,14 @@ class MapView(QGraphicsView):
         self.zoomed.emit(self.zoom())
 
     def wheelEvent(self, e):
-        steps = e.angleDelta().y() / 120
+        d = e.angleDelta()
+        if e.modifiers() & Qt.AltModifier and self.page.view_mode != 'all':
+            # Alt turns the wheel into the height of the layer (Qt reports it on the x axis with Alt held)
+            n = d.y() or d.x()
+            if n:
+                self.page.step_layer(1 if n > 0 else -1)
+            return
+        steps = d.y() / 120
         self.set_zoom(self.zoom() * (1.2 ** steps), e.position().toPoint())
 
     def scene_pt(self, e):
@@ -908,6 +1274,97 @@ class MapView(QGraphicsView):
         super().scrollContentsBy(dx, dy)
         if hasattr(self.page, 'minimap'):
             self.page.minimap.update()
+
+
+class HeightBar(QFrame):
+    """Floating bar above the map: all heights / look inside / one layer, and the height (Y) they use."""
+
+    def __init__(self, page):
+        super().__init__(page.view)
+        self.page = page
+        self.setObjectName('HeightBar')
+        self.setStyleSheet(f'QFrame#HeightBar {{ background: rgba(10,16,24,0.88); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; }}'
+                           f'QToolButton {{ border: none; border-radius: 9px; padding: 5px 10px; background: transparent; color: #e9eff5; font-weight: 600; }}'
+                           f'QToolButton:hover {{ background: rgba(255,255,255,0.08); }}'
+                           f'QToolButton:checked {{ background: {T.P["accent"]}; color: {T.P["onaccent"]}; }}'
+                           f'QToolButton:disabled {{ color: rgba(233,239,245,0.3); }}'
+                           f'QToolButton#YButton {{ background: rgba(255,255,255,0.07); color: #ffffff; border: 1px solid rgba(255,255,255,0.14); font-weight: 700; }}'
+                           f'QToolButton#YButton:hover {{ border-color: {T.P["accent"]}; }}'
+                           f'QToolButton#YButton:disabled {{ color: rgba(233,239,245,0.3); border-color: rgba(255,255,255,0.06); }}'
+                           f'QLabel {{ color: rgba(233,239,245,0.55); }}')
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(6, 5, 6, 5)
+        lay.setSpacing(3)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.mode_btns = {}
+        for key, text, tip in VIEW_MODES:
+            b = QToolButton()
+            b.setText(text)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=key: page.set_view(k))
+            self.group.addButton(b)
+            self.mode_btns[key] = b
+            lay.addWidget(b)
+        sep = QFrame()
+        sep.setFixedSize(1, 20)
+        sep.setStyleSheet('background: rgba(255,255,255,0.14);')
+        lay.addSpacing(4)
+        lay.addWidget(sep)
+        lay.addSpacing(4)
+        self.down = QToolButton()
+        self.down.setText('▼')
+        self.down.setToolTip('One layer down (Page Down, or Alt + mouse wheel)')
+        self.down.setAutoRepeat(True)
+        self.down.clicked.connect(lambda: page.step_layer(-1))
+        self.spin = YButton(page)
+        self.up = QToolButton()
+        self.up.setText('▲')
+        self.up.setToolTip('One layer up (Page Up, or Alt + mouse wheel)')
+        self.up.setAutoRepeat(True)
+        self.up.clicked.connect(lambda: page.step_layer(1))
+        self.roof = QToolButton()
+        self.roof.setIcon(T.glyph_icon(T.G['pin'], '#e9eff5', 16))
+        self.roof.setToolTip('Click a roof or ceiling on the map: everything from that height up is hidden')
+        self.roof.clicked.connect(page.start_pick_cut)
+        for w in (self.down, self.spin, self.up, self.roof):
+            lay.addWidget(w)
+        self._quiet = False
+        self.sync()
+
+    def sync(self):
+        page = self.page
+        self.mode_btns[page.view_mode].setChecked(True)
+        on = page.view_mode != 'all'
+        for w in (self.down, self.spin, self.up):
+            w.setEnabled(on)
+        self.spin.setText(f'Y {page.view_y}' if page.view_y else 'Y –')
+        self.adjustSize()
+
+
+class YButton(QToolButton):
+    """The height on the height bar: scroll over it to change it, click to type one."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.page = page
+        self.setObjectName('YButton')
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumWidth(66)
+        self.setToolTip('The height to look at. Scroll over it to change it, or click to type a number')
+        self.clicked.connect(self.ask)
+
+    def wheelEvent(self, e):
+        n = e.angleDelta().y()
+        if n and self.isEnabled():
+            self.page.step_layer(1 if n > 0 else -1)
+
+    def ask(self):
+        y, ok = QInputDialog.getInt(self, 'Height', 'Look at height Y (1-126):', self.page.view_y or 40, 1, 126)
+        if ok:
+            self.page.set_view(y=y)
 
 
 class ToolBox(QFrame):
@@ -1050,6 +1507,77 @@ class IconGrid(QListWidget):
                            f'QListWidget::item:selected {{ background: {T.P["sel"]}; border: 1px solid {T.P["accent"]}; }}')
 
 
+class PaintPicker(QWidget):
+    """'Own colour' plus the 18 paint colours as swatches (same look as the Bag page's picker)."""
+    changed = Signal(int)
+    SIZE, GAP = 18, 4
+
+    def __init__(self):
+        super().__init__()
+        self.value, self.hover, self.mixed = 0, None, False
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.per_row = 10
+        self.setFixedHeight(2 * self.SIZE + self.GAP + 4)
+        self.setMinimumWidth(self.per_row * (self.SIZE + self.GAP) + 4)
+
+    def options(self):
+        return [0] + list(pi.PAINT_COLORS)
+
+    def rect_of(self, k):
+        step = self.SIZE + self.GAP
+        return QRectF(2 + (k % self.per_row) * step, 2 + (k // self.per_row) * step, self.SIZE, self.SIZE)
+
+    def at(self, pos):
+        for k, v in enumerate(self.options()):
+            if self.rect_of(k).adjusted(-2, -2, 2, 2).contains(QPointF(pos)):
+                return v
+        return None
+
+    def set_value(self, v, mixed=False):
+        self.value, self.mixed = v, mixed
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for k, v in enumerate(self.options()):
+            r = self.rect_of(k)
+            on = v == self.value and not self.mixed
+            if v:
+                p.setBrush(paint_qcolor(v))
+                p.setPen(QPen(T.c('line2'), 1))
+                p.drawEllipse(r.adjusted(1, 1, -1, -1))
+            else:
+                p.setBrush(T.c('tile'))
+                p.setPen(QPen(T.c('muted'), 1.2))
+                p.drawEllipse(r.adjusted(1, 1, -1, -1))
+                p.drawLine(r.topRight() + QPointF(-4, 4), r.bottomLeft() + QPointF(4, -4))
+            if on or v == self.hover:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(T.c('selline') if on else T.c('line2'), 2))
+                p.drawEllipse(r.adjusted(-1.5, -1.5, 1.5, 1.5))
+
+    def mouseMoveEvent(self, e):
+        v = self.at(e.position().toPoint())
+        if v != self.hover:
+            self.hover = v
+            self.update()
+            if v is not None:
+                QToolTip.showText(e.globalPosition().toPoint(),
+                                  'Own colour (no paint)' if not v else pi.PAINT_COLORS[v][0].capitalize(), self)
+
+    def leaveEvent(self, e):
+        self.hover = None
+        self.update()
+
+    def mousePressEvent(self, e):
+        v = self.at(e.position().toPoint())
+        if v is not None and e.button() == Qt.LeftButton:
+            self.set_value(v)
+            self.changed.emit(v)
+
+
 # ------------------------------------------------------------------------------------------------ the page
 class MapPage(Page):
     title, nav, glyph = 'Island Map', 'Island Map', T.G['map']
@@ -1058,10 +1586,20 @@ class MapPage(Page):
     def build(self):
         self.area, self.pending, self.highlight, self.view_data = None, None, None, None
         self.loading = set()
-        self.opts = dict(textures=True, contours=False, objects=True, icons=True, homes=True, habitats=True,
-                         grid=False, areas=True, minimap=True)
+        self.opts = dict(textures=True, contours=False, objects=True, icons=True, arrows=True, homes=True,
+                         habitats=True, grid=False, areas=True, minimap=True)
         self.tool = 'select'
         self.selection = []
+        self.sel_box = None                 # world rectangle of the last box selection (copies take its blocks too)
+        self.view_mode, self.view_y = 'all', None
+        self.brush_shapes = {'paint': 'round', 'height': 'round'}
+        self.fill_same_height, self.fill_preview = False, None
+        self.last_brush = None              # last cell brushed, for Shift+click lines
+        self.clip = None                    # blueprint copied with Ctrl+C
+        self.paste_bp, self.paste_rot, self.paste_lift, self.paste_level = None, 0, 0, True
+        self.paste_plan, self._paste_img = None, None
+        self.home_drag = None
+        self.paint_part = 0
         self.sel_habitat = None
         self.hover_habitat = None
         self.hover_obj = None
@@ -1134,6 +1672,9 @@ class MapPage(Page):
             b = W.button('', glyph, fn, tip=tip)
             b.setFixedSize(36, 36)
             zb.addWidget(b)
+        self.height_bar = HeightBar(self)
+        self.view_timer = QTimer(self, singleShot=True, interval=70, timeout=self.apply_view)
+        self.fill_timer = QTimer(self, singleShot=True, interval=60, timeout=self.update_fill_preview)
         self.overlay_msg = W.label('', 'h3')
         self.overlay_msg.setParent(self.view)
         self.overlay_msg.setAlignment(Qt.AlignCenter)
@@ -1190,11 +1731,14 @@ class MapPage(Page):
         self.build_block_panel()
         self.build_height_panel()
         self.build_habitat_panel()
+        self.build_stamp_panel()
         sl.addWidget(self.tool_card)
         lc = W.Card('Layers', None, T.G['layers'], padding=12)
         self.layer_rows = {}
         for key, text, note in (('textures', 'Block textures', 'When zoomed in'), ('objects', 'Placed objects', ''),
-                                ('icons', 'Object icons', 'When zoomed in close'), ('habitats', 'Habitats', ''),
+                                ('icons', 'Object icons', 'When zoomed in close'),
+                                ('arrows', 'Facing arrows', 'Which way each object faces, up close'),
+                                ('habitats', 'Habitats', ''),
                                 ('homes', 'Resident homes', ''), ('areas', 'Area names', ''),
                                 ('contours', 'Height lines', 'Every 4 blocks'), ('grid', 'Grid', 'Chunks, or blocks up close'),
                                 ('minimap', 'Mini map', '')):
@@ -1203,23 +1747,8 @@ class MapPage(Page):
             row.toggle.toggled.connect(lambda on, k=key: self.set_opt(k, on))
             lc.body.addWidget(row)
             self.layer_rows[key] = row
-        self.cut_row = W.ToggleRow('Look inside', 'Hide everything above a height')
-        self.cut_row.toggle.toggled.connect(lambda on: self.apply_cut())
-        lc.body.addWidget(self.cut_row)
-        crow = QHBoxLayout()
-        self.cut_slider = QSlider(Qt.Horizontal)
-        self.cut_slider.setRange(2, 126)
-        self.cut_slider.setValue(60)
-        self.cut_lbl = W.label('Y 60', 'small')
-        self.cut_lbl.setFixedWidth(44)
-        self.cut_timer = QTimer(self, singleShot=True, interval=250, timeout=self.apply_cut)
-        self.cut_slider.valueChanged.connect(lambda v: (self.cut_lbl.setText(f'Y {v}'), self.cut_timer.start()))
-        crow.addWidget(self.cut_slider, 1)
-        crow.addWidget(self.cut_lbl)
-        lc.body.addLayout(crow)
-        self.cut_pick = W.button('Click a roof to look under it', T.G['pin'], self.start_pick_cut, small=True,
-                                 tip='Then click a roof or ceiling on the map: everything from that height up is hidden')
-        lc.body.addWidget(self.cut_pick)
+        lc.body.addWidget(W.label('Look inside buildings and caves, or work one layer at a time, with the bar '
+                                  'above the map (L).', 'muted', wrap=True))
         sl.addWidget(lc)
         rc = W.Card('Residents here', None, T.G['people'], padding=12)
         self.res_list = QListWidget()
@@ -1244,6 +1773,7 @@ class MapPage(Page):
         lay.addWidget(side)
         self.terrain = self.objects_item = self.habitats_item = self.grid_item = self.overlay = None
         self.markers, self.zone_labels = [], []
+        self.update_tool_panels()
         self._fit_stack()
         self.update_hint()
 
@@ -1287,14 +1817,59 @@ class MapPage(Page):
                 ('up', 'Up', T.G['chevron'], 'One block higher (Page Up)'),
                 ('down', 'Down', T.G['down'], 'One block lower (Page Down)'),
                 ('ground', 'To ground', T.G['pin'], 'Set down on the ground (G)'),
-                ('delete', 'Delete', T.G['delete'], 'Remove from the island (Delete)'))):
+                ('delete', 'Delete', T.G['delete'], 'Remove from the island (Delete)'),
+                ('copy', 'Copy', T.G['copy'], 'Copy, then paste anywhere with Ctrl+V, on any island (Ctrl+C)'),
+                ('blueprint', 'Save blueprint', T.G['save'],
+                 'Save as a blueprint, to build it again later or in another save'))):
             b = W.button(text, glyph, lambda k=key: self.sel_action(k), danger=key == 'delete', small=True, tip=tip)
             grid.addWidget(b, n // 2, n % 2)
             self.sel_btns[key] = b
         v.addLayout(grid)
+        self.sel_blocks = QCheckBox('Include walls, floors and paths in the box')
+        self.sel_blocks.setChecked(True)
+        self.sel_blocks.setToolTip('Building blocks inside the box selection (walls, floors, roads, also those of '
+                                   'kit houses) and paths or ponds you made are copied with the objects. The '
+                                   'island\'s own ground and water are never copied.')
+        v.addWidget(self.sel_blocks)
+        # paint
+        self.paint_box = QWidget()
+        pv = QVBoxLayout(self.paint_box)
+        pv.setContentsMargins(0, 6, 0, 0)
+        pv.setSpacing(6)
+        prow = QHBoxLayout()
+        prow.addWidget(W.label('COLOUR', 'caps'))
+        prow.addStretch(1)
+        self.paint_parts = QButtonGroup(self)
+        self.paint_parts.setExclusive(True)
+        for k, text, tip in ((0, 'Main', 'The paint: the whole item, or its first part'),
+                             (1, 'Part 2', 'Second part of two-colour furniture (the plate needs this too)'),
+                             (2, 'Part 3', 'Third part, on the few items that have one')):
+            b = W.chip(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=k: self.set_paint_part(k))
+            self.paint_parts.addButton(b, k)
+            prow.addWidget(b)
+        self.paint_parts.button(0).setChecked(True)
+        pv.addLayout(prow)
+        self.paint_picker = PaintPicker()
+        self.paint_picker.changed.connect(self.paint_selection)
+        pv.addWidget(self.paint_picker)
+        self.paint_note = W.label('', 'small', wrap=True)
+        pv.addWidget(self.paint_note)
+        v.addWidget(self.paint_box)
+        # habitat: who lives here
+        self.hab_box = QWidget()
+        hv2 = QVBoxLayout(self.hab_box)
+        hv2.setContentsMargins(0, 4, 0, 0)
+        hv2.setSpacing(6)
+        self.hab_move = W.button('Move a resident in…', T.G['people'], self.habitat_menu, small=True,
+                                 tip='Pick a resident to live in this habitat (experimental: not tested in game yet)')
+        hv2.addWidget(self.hab_move)
+        v.addWidget(self.hab_box)
         self.sel_hint = W.label('Drag a selected object to move it. Arrow keys nudge by one block. '
-                                'Esc clears the selection.', 'muted', wrap=True)
+                                'Ctrl+C copies, Ctrl+V pastes. Esc clears the selection.', 'muted', wrap=True)
         v.addWidget(self.sel_hint)
+        v.addStretch(1)
         self.tool_stack.addWidget(w)
         self.select_panel = w
 
@@ -1328,7 +1903,10 @@ class MapPage(Page):
         self.block_grid = IconGrid(36)
         self.block_grid.currentItemChanged.connect(self.block_chosen)
         v.addWidget(self.block_grid)
-        row = QHBoxLayout()
+        v.addLayout(self.shape_row('paint'))
+        self.brush_row = QWidget()
+        row = QHBoxLayout(self.brush_row)
+        row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(W.label('Brush', 'small'))
         self.brush_slider = QSlider(Qt.Horizontal)
         self.brush_slider.setRange(1, 15)
@@ -1338,7 +1916,29 @@ class MapPage(Page):
         self.brush_lbl = W.label(f'{self.brush}', 'small')
         self.brush_lbl.setFixedWidth(28)
         row.addWidget(self.brush_lbl)
-        v.addLayout(row)
+        v.addWidget(self.brush_row)
+        self.fill_check = QCheckBox('Stop where the ground changes height')
+        self.fill_check.setToolTip('Fill only the flat patch you click, not the slopes and terraces joined to it')
+        self.fill_check.toggled.connect(self.set_fill_same_height)
+        v.addWidget(self.fill_check)
+        self.layer_seg = QWidget()
+        sg = QHBoxLayout(self.layer_seg)
+        sg.setContentsMargins(0, 0, 0, 0)
+        sg.setSpacing(4)
+        self.layer_op = QButtonGroup(self)
+        self.layer_op.setExclusive(True)
+        for k, text, tip in (('put', 'Put blocks', 'Left click puts the block at the layer height'),
+                             ('erase', 'Remove blocks', 'Left click empties the layer (right click always does)')):
+            b = W.chip(text)
+            b.setToolTip(tip)
+            b.setProperty('op', k)
+            self.layer_op.addButton(b)
+            sg.addWidget(b)
+            if k == 'put':
+                b.setChecked(True)
+        self.layer_op.buttonClicked.connect(lambda *_: (self.update_hint(), self.overlay and self.overlay.update()))
+        sg.addStretch(1)
+        v.addWidget(self.layer_seg)
         self.block_info = W.label('', 'small', wrap=True)
         v.addWidget(self.block_info)
         self.block_hint = W.label('', 'muted', wrap=True)
@@ -1379,7 +1979,10 @@ class MapPage(Page):
         self.flat_row = QWidget()
         self.flat_row.setLayout(frow)
         v.addWidget(self.flat_row)
-        row = QHBoxLayout()
+        v.addLayout(self.shape_row('height'))
+        self.hbrush_row = QWidget()
+        row = QHBoxLayout(self.hbrush_row)
+        row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(W.label('Brush', 'small'))
         self.hbrush_slider = QSlider(Qt.Horizontal)
         self.hbrush_slider.setRange(1, 15)
@@ -1389,7 +1992,7 @@ class MapPage(Page):
         self.hbrush_slider.valueChanged.connect(self.set_height_brush)
         row.addWidget(self.hbrush_slider, 1)
         row.addWidget(self.hbrush_lbl)
-        v.addLayout(row)
+        v.addWidget(self.hbrush_row)
         self.heights_check = QCheckBox('Colour the map by height')
         self.heights_check.setChecked(True)
         self.heights_check.toggled.connect(self.set_show_heights)
@@ -1475,6 +2078,53 @@ class MapPage(Page):
                             'R turns it. The game checks habitats again when it loads.', 'muted', wrap=True))
         self.tool_stack.addWidget(w)
         self.habitat_panel = w
+
+    def build_stamp_panel(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(8)
+        self.bp_list = QListWidget()
+        self.bp_list.setIconSize(QSize(44, 44))
+        self.bp_list.setMinimumHeight(250)
+        self.bp_list.setStyleSheet('QListWidget::item { padding: 4px 6px; border-radius: 8px; }'
+                                   f'QListWidget::item:hover {{ background: {T.P["tilehi"]}; }}'
+                                   f'QListWidget::item:selected {{ background: {T.P["sel"]}; color: {T.P["text"]}; }}')
+        self.bp_list.currentItemChanged.connect(self.blueprint_chosen)
+        v.addWidget(self.bp_list)
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        self.bp_btns = {}
+        for n, (key, text, glyph, tip) in enumerate((
+                ('import', 'Import…', T.G['open'], 'Add a blueprint file someone shared with you'),
+                ('folder', 'Open folder', T.G['folder'], 'Show the folder the blueprints are saved in'),
+                ('rename', 'Rename', T.G['edit'], 'Rename the selected blueprint'),
+                ('delete', 'Delete', T.G['delete'], 'Delete the selected blueprint file'))):
+            b = W.button(text, glyph, lambda k=key: self.blueprint_action(k), danger=key == 'delete', small=True,
+                         tip=tip)
+            grid.addWidget(b, n // 2, n % 2)
+            self.bp_btns[key] = b
+        v.addLayout(grid)
+        self.bp_info = W.label('', 'small', wrap=True)
+        v.addWidget(self.bp_info)
+        self.level_check = QCheckBox('Level the ground under it')
+        self.level_check.setChecked(True)
+        self.level_check.setToolTip('Raise or lower the ground under the build to one height first, so it sits '
+                                    'flat. Turn it off to keep the ground as it is.')
+        self.level_check.toggled.connect(self.set_paste_level)
+        v.addWidget(self.level_check)
+        self.clear_check = QCheckBox('Clear small plants and stones in the way')
+        self.clear_check.setChecked(True)
+        self.clear_check.setToolTip('Grass, flowers, stones and sticks under the build are removed (marked with a '
+                                    'cross while you aim). Trees, fences, furniture and buildings always stop it.')
+        self.clear_check.toggled.connect(lambda _: self.replan())
+        v.addWidget(self.clear_check)
+        v.addWidget(W.label('Click the map to build it, as often as you like. R turns it, Page Up / Page Down '
+                            'raise or lower it. Right-click or Esc to stop.\n\nTo make a blueprint: with Select, '
+                            'Shift-drag a box around a build, then Copy (Ctrl+C) or Save blueprint. Blueprints are '
+                            'files, so they work in any save and can be shared.', 'muted', wrap=True))
+        self.tool_stack.addWidget(w)
+        self.stamp_panel = w
 
     def load_recipes(self):
         """Minimum requirements per habitat, from data/habitat_recipes.json (tools/build_habitat_recipes.py)."""
@@ -1733,6 +2383,102 @@ class MapPage(Page):
         self.brush_lbl.setText(str(n))
         getattr(self, 'overlay', None) and self.overlay.update()
 
+    # ---------- brush shapes ----------
+    def shape_row(self, tool):
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        lab = W.label('Shape', 'small')
+        lab.setFixedWidth(44)
+        row.addWidget(lab)
+        grp = QButtonGroup(self)
+        grp.setExclusive(True)
+        btns = {}
+        for key, tip in SHAPES:
+            if tool == 'height' and key == 'fill':
+                continue
+            b = QToolButton()
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            ic = QIcon()
+            ic.addPixmap(shape_icon(key, T.P['text']), QIcon.Normal, QIcon.Off)
+            ic.addPixmap(shape_icon(key, T.P['onaccent']), QIcon.Normal, QIcon.On)
+            b.setIcon(ic)
+            b.setIconSize(QSize(18, 18))
+            b.setFixedSize(36, 30)
+            b.setStyleSheet(f'QToolButton {{ border: 1px solid {T.P["line"]}; border-radius: 8px; background: {T.P["tile"]}; }}'
+                            f'QToolButton:hover {{ background: {T.P["tilehi"]}; }}'
+                            f'QToolButton:checked {{ background: {T.P["accent"]}; border-color: {T.P["accent"]}; }}')
+            b.clicked.connect(lambda _=False, k=key, t=tool: self.set_shape(t, k))
+            grp.addButton(b)
+            row.addWidget(b)
+            btns[key] = b
+        btns[self.brush_shapes[tool]].setChecked(True)
+        row.addStretch(1)
+        setattr(self, f'{tool}_shape_btns', btns)
+        return row
+
+    def shape(self):
+        return self.brush_shapes.get(self.tool, 'round')
+
+    def set_shape(self, tool, key):
+        self.brush_shapes[tool] = key
+        btns = getattr(self, f'{tool}_shape_btns', {})
+        if key in btns:
+            btns[key].setChecked(True)
+        self.fill_preview = None
+        self.update_tool_panels()
+        self.update_hint()
+        if key == 'fill' and self.brush_at:
+            self.fill_timer.start()
+        getattr(self, 'overlay', None) and self.overlay.update()
+
+    def set_fill_same_height(self, on):
+        self.fill_same_height = on
+        self.fill_preview = None
+        if self.brush_at:
+            self.fill_timer.start()
+
+    def layer_erase_mode(self):
+        b = self.layer_op.checkedButton()
+        return bool(b and b.property('op') == 'erase')
+
+    def erasing(self):
+        """True while painting removes blocks (one-layer view: the Remove chip, or a right-button stroke)."""
+        if self.tool != 'paint' or self.view_mode != 'layer':
+            return False
+        d = self.drag
+        if d and d.get('kind') in ('brush', 'rect'):
+            return d.get('mode') == 'erase' or bool(d.get('erase'))
+        return self.layer_erase_mode()
+
+    def update_tool_panels(self):
+        """Show the controls that fit the current shape and view."""
+        ps_ = self.brush_shapes['paint']
+        self.brush_row.setVisible(ps_ in ('round', 'square', 'diamond'))
+        self.fill_check.setVisible(ps_ == 'fill' and self.view_mode != 'layer')
+        self.layer_seg.setVisible(self.view_mode == 'layer')
+        self.hbrush_row.setVisible(self.brush_shapes['height'] in ('round', 'square', 'diamond'))
+        if self.view_mode == 'layer':
+            y = self.view_y
+            hint = {'fill': f'Click to fill the patch of matching cells at Y {y} (empty space too, if it is closed '
+                            'in). Right-click empties it.',
+                    'box': f'Drag a rectangle: every cell in it at Y {y} gets the block. Right-drag empties them.'}.get(
+                ps_, f'Layer Y {y}: click or drag to put blocks at exactly this height, for floating islands, '
+                     'bridges and cave walls. Right-click or right-drag removes blocks, to dig caves. '
+                     'Shift-click draws a straight line.')
+        else:
+            hint = {'fill': 'Click to repaint the whole connected patch of the ground block under the cursor '
+                            '(water stops it). The preview shows what changes.',
+                    'box': 'Drag a rectangle to repaint all of it.'}.get(
+                ps_, 'Click or drag to repaint the ground with this block, for paths, plazas and gardens. '
+                     'Shift-click draws a straight line. The seabed can be painted too.')
+        self.block_hint.setText(hint)
+        if self.tool == 'paint':
+            self.tool_card.title_lbl.setText(f'Build blocks at Y {self.view_y}' if self.view_mode == 'layer'
+                                             else 'Paint ground')
+        self._fit_stack()
+
     # ---------- tools ----------
     def set_tool(self, key):
         if key == 'place' and self.place_var is None and self._place_filled and self.place_grid.count():
@@ -1756,15 +2502,20 @@ class MapPage(Page):
             if not self._place_filled:
                 self.fill_place_grid()
             self.tool_stack.setCurrentWidget(self.place_panel)
+        elif key == 'stamp':
+            self.fill_blueprints()
+            self.tool_stack.setCurrentWidget(self.stamp_panel)
         else:
             if not self._blocks_filled:
                 self.fill_block_grid()
             self.tool_stack.setCurrentWidget(self.block_panel)
-            self.block_hint.setText('Click or drag to repaint the ground with this block, for paths, plazas and '
-                                    'gardens. The seabed can be painted too.')
             self.block_info.setText(f'Block: {pi.block_name(self.paint_block)}')
+        self.update_tool_panels()
         self.view.viewport().setCursor(self.cursor_for_tool())
         self.stamp_ghost = None
+        self.fill_preview = None
+        if key != 'stamp':
+            self.paste_plan = None
         getattr(self, 'terrain', None) and self.terrain.update()
         self.update_hint()
         self.update_inspector()
@@ -1777,27 +2528,71 @@ class MapPage(Page):
         return Qt.ArrowCursor if self.tool == 'select' else Qt.CrossCursor
 
     def update_hint(self):
-        text = {'select': 'Click to select  ·  Shift-drag to box-select  ·  drag empty ground to pan',
+        sh = self.shape()
+        size = '' if sh in ('box', 'fill') else '  ·  [ ] brush size'
+        if self.tool == 'paint' and self.view_mode == 'layer':
+            paint = {'fill': f'Click to fill at Y {self.view_y}  ·  right-click empties',
+                     'box': f'Drag a box at Y {self.view_y}  ·  right-drag empties'}.get(
+                sh, f'Put blocks at Y {self.view_y}  ·  right-click removes  ·  Shift-click: line') + size
+        else:
+            paint = {'fill': 'Click to fill the patch', 'box': 'Drag a box to paint it'}.get(
+                sh, 'Click or drag to paint  ·  Shift-click: line') + size
+        text = {'select': 'Click to select  ·  Shift-drag to box-select  ·  Ctrl+C / Ctrl+V copy and paste  ·  '
+                          'drag a home pin onto a habitat to move in',
                 'place': 'Click to place  ·  R to turn  ·  right-click to stop',
-                'paint': 'Click or drag to paint  ·  [ ] brush size',
-                'height': {'raise': 'Click: one layer higher  ·  right-click: lower  ·  [ ] brush size',
-                           'lower': 'Click: one layer lower  ·  right-click: raise  ·  [ ] brush size',
-                           'flatten': f'Drag to flatten to Y {self.flatten_y}  ·  right-click: copy a height  ·  [ ] brush size'}[self.height_mode],
+                'paint': paint,
+                'height': {'raise': 'Click: one layer higher  ·  right-click: lower',
+                           'lower': 'Click: one layer lower  ·  right-click: raise',
+                           'flatten': f'Drag to flatten to Y {self.flatten_y}  ·  right-click: copy a height'}[self.height_mode]
+                          + (size if sh != 'box' else '  ·  drag a box'),
                 'habitat': 'Pick a habitat, then click where its corner goes  ·  R to turn',
+                'stamp': 'Click to build  ·  R to turn  ·  Page Up / Down: higher or lower  ·  right-click to stop'
+                         if self.paste_bp else 'Pick a blueprint on the right, or copy something with Ctrl+C',
                 'pick': 'Click an object or the ground to copy it into a tool'}[self.tool]
+        if self.view_mode != 'all' and self.tool not in ('stamp',):
+            text += f'  ·  PgUp / PgDn: layer'
         self.hint.setText(text)
         self.hint.adjustSize()
         self.place_floating()
 
     def brush_cells(self, wx, wz):
-        r = ((self.height_brush if self.tool == 'height' else self.brush) - 1) / 2
+        size = self.height_brush if self.tool == 'height' else self.brush
+        sh = self.shape()
         out = []
+        if sh == 'square':
+            lo, hi = -((size - 1) // 2), size // 2
+            return [(wx + dx, wz + dz) for dz in range(lo, hi + 1) for dx in range(lo, hi + 1)]
+        if sh == 'diamond':
+            r = (size - 1) // 2
+            return [(wx + dx, wz + dz) for dz in range(-r, r + 1) for dx in range(-r, r + 1) if abs(dx) + abs(dz) <= r]
+        if sh in ('box', 'fill'):
+            return [(wx, wz)]
+        r = (size - 1) / 2
         n = int(math.ceil(r))
         for dz in range(-n, n + 1):
             for dx in range(-n, n + 1):
                 if dx * dx + dz * dz <= r * r + r * 0.8 + 0.01:
                     out.append((wx + dx, wz + dz))
         return out
+
+    @staticmethod
+    def line_cells(a, b):
+        """Cells on a straight line from a to b (Bresenham)."""
+        (x0, z0), (x1, z1) = a, b
+        dx, dz = abs(x1 - x0), -abs(z1 - z0)
+        sx, sz = (1 if x0 < x1 else -1), (1 if z0 < z1 else -1)
+        err, out = dx + dz, []
+        while True:
+            out.append((x0, z0))
+            if (x0, z0) == (x1, z1) or len(out) > 4096:
+                return out
+            e2 = 2 * err
+            if e2 >= dz:
+                err += dz
+                x0 += sx
+            if e2 <= dx:
+                err += dx
+                z0 += sz
 
     # ---------- floating widgets ----------
     def resizeEvent(self, e):
@@ -1810,6 +2605,10 @@ class MapPage(Page):
         self.zoombox.move(v.width() - self.zoombox.width() - 14, 14)
         self.toolbox.adjustSize()
         self.toolbox.move(14, 14)
+        self.height_bar.adjustSize()
+        self.height_bar.move(max(70, (v.width() - self.height_bar.width()) // 2), 14)
+        self.height_bar.setVisible(self.view_data is not None)
+        self.toolbox.raise_()
         self.scalebar.move(14, v.height() - self.scalebar.height() - 12)
         self.minimap.move(v.width() - self.minimap.width() - 14, v.height() - self.minimap.height() - 14)
         self.minimap.setVisible(self.opts['minimap'] and self.view_data is not None)
@@ -1821,7 +2620,8 @@ class MapPage(Page):
     # ---------- islands ----------
     def save_changed(self):
         self.view_data, self.area = None, None
-        self.selection, self.sel_habitat = [], None
+        self.selection, self.sel_habitat, self.sel_box = [], None, None
+        self.view_mode = 'all'
         for b in self.isl_group.buttons():
             self.isl_group.removeButton(b)
             b.deleteLater()
@@ -1860,7 +2660,7 @@ class MapPage(Page):
         if area in getattr(self, 'isl_buttons', {}):
             self.isl_buttons[area].setChecked(True)
         self.area, self.highlight, self.pending = area, None, None
-        self.selection, self.sel_habitat = [], None
+        self.selection, self.sel_habitat, self.sel_box = [], None, None
         self.ensure()
 
     def focus_home(self, v):
@@ -1945,8 +2745,14 @@ class MapPage(Page):
                 self.zone_labels.append(lab)
         self.message('')
         if fresh:
-            self.cut_row.toggle.set_quiet(v.isl.cut < 127)
-            self.cut_slider.setEnabled(v.isl.cut < 127)
+            # the height view carries over to the island just opened
+            self.fill_preview, self.paste_plan, self._paste_img = None, None, None
+            if v.isl.cut != (127 if self.view_mode == 'all' else self.view_y):
+                self.view_timer.start()
+            elif self.view_mode == 'layer':
+                self.ensure_layer_pm(v)
+            self.height_bar.sync()
+            self.update_tool_panels()
         self.update_markers()
         self.update_side()
         self.update_zones()
@@ -2021,28 +2827,83 @@ class MapPage(Page):
         self.place_floating()
         self.view.viewport().setCursor(Qt.CrossCursor)
 
-    def apply_cut(self):
-        """Re-read the surface below the chosen height and redraw everything."""
+    # ---------- height view: all / look inside / one layer ----------
+    def default_layer(self):
+        """Ground height at the middle of the view (where a new layer view starts)."""
         v = self.view_data
-        on = self.cut_row.toggle.isChecked()
-        self.cut_slider.setEnabled(on)
+        if not v:
+            return 40
+        c = self.view.mapToScene(self.view.viewport().rect().center())
+        col = v.isl.column(int(c.x()) + v.isl.x0, int(c.y()) + v.isl.z0)
+        return col[2] if col else 40
+
+    def set_view(self, mode=None, y=None):
+        """Change the height view. The map follows a moment later (quick repeated steps redraw once)."""
+        if mode is not None:
+            self.view_mode = mode
+        if y is not None:
+            self.view_y = max(1, min(126, int(y)))
+        if self.view_mode != 'all' and self.view_y is None:
+            self.view_y = self.default_layer()
+        self.height_bar.sync()
+        self.fill_preview = None
+        self.update_tool_panels()
+        self.update_hint()
+        self.view_timer.start()
+
+    def step_layer(self, n):
+        if self.view_mode == 'all':
+            self.set_view('layer')
+            return
+        self.set_view(y=(self.view_y or self.default_layer()) + n)
+
+    def toggle_layer(self):
+        self.set_view('all' if self.view_mode == 'layer' else 'layer')
+
+    def apply_view(self):
+        """Re-read the surface for the chosen height and redraw what changed."""
+        v = self.view_data
         if not v:
             return
-        y = self.cut_slider.value() if on else 127
-        if v.isl.cut == y:
-            return
+        isl = v.isl
+        want = 127 if self.view_mode == 'all' else self.view_y
+        cols = isl.set_cut(want)
         from gui.maprender import render_base, render_objects
-        v.isl.set_cut(y)
-        v.base = render_base(v.isl)
-        v.objects = render_objects(v.isl)
-        v.base_pm = QPixmap.fromImage(pil_to_qimage(v.base))
-        v.objects_pm = QPixmap.fromImage(pil_to_qimage(v.objects))
-        v._contour = None
-        v._heights = None
-        self.terrain.drop_tiles()
+        if cols is not None and len(cols) > 20000:
+            cols = None             # most of the island changed: one full redraw is quicker
+        if cols is None:
+            v.base = render_base(isl)
+            v.base_pm = QPixmap.fromImage(pil_to_qimage(v.base))
+            v._contour = None
+            v._heights = None
+            self.terrain.drop_tiles()
+            v.layer_pm = None
+        elif cols:
+            self.redraw_columns(cols)
+        ly = self.view_y if self.view_mode == 'layer' else None
+        if cols is None or cols or getattr(v, 'objects_layer', None) != ly:
+            v.objects = render_objects(isl, ly)
+            v.objects_pm = QPixmap.fromImage(pil_to_qimage(v.objects))
+            v.objects_seen = isl.objects_version
+            v.objects_layer = ly
+        if self.view_mode == 'layer':
+            self.ensure_layer_pm(v)
         for it in (self.terrain, self.objects_item, self.overlay):
-            it.update()
+            it and it.update()
         self.minimap.update()
+        if self.brush_at:
+            self.hover_info(*self.brush_at)
+
+    def ensure_layer_pm(self, v):
+        """The veil over empty cells for the one-layer view at the current height."""
+        if getattr(v, 'layer_pm', None) is not None and getattr(v, 'layer_y', None) == self.view_y \
+                and v.isl.cut == self.view_y:
+            return
+        from gui.maprender import render_layer
+        if v.isl.cut != self.view_y:
+            return
+        v.layer_pm = QPixmap.fromImage(pil_to_qimage(render_layer(v.isl, self.view_y)))
+        v.layer_y = self.view_y
 
     def fly_zone(self, z):
         v = self.view_data
@@ -2054,7 +2915,7 @@ class MapPage(Page):
         zoom = max(MIN_ZOOM, min(vw / (x1 - x0 + 40), vh / (z1 - z0 + 40)))
         self.view.fly_to(QPointF((x0 + x1) / 2 - isl.x0, (z0 + z1) / 2 - isl.z0), zoom, 650)
         self.zone_note.setText(f'{z.title}: {z.note}' + (
-            '\n\nTurn on "Look inside" under Layers (around Y 60) to see the rooms instead of the roof.'
+            '\n\nPick "Look inside" on the bar above the map (around Y 60) to see the rooms instead of the roof.'
             if z.kind == 'center' else ''))
 
     def update_markers(self):
@@ -2107,13 +2968,23 @@ class MapPage(Page):
 
     # ---------- inspector ----------
     def update_inspector(self):
+        self._update_inspector()
+        if self.tool_stack.currentWidget() is self.select_panel:
+            self._fit_stack()
+
+    def _update_inspector(self):
         v = self.view_data
         isl = v.isl if v else None
         sel = [isl.by_handle[h] for h in self.selection if isl and h in isl.by_handle] if isl else []
         self.selection = [o.handle for o in sel]
-        for b in self.sel_btns.values():
-            b.setVisible(bool(sel))
-        self.sel_hint.setVisible(bool(sel))
+        area = self.sel_box is not None and isl is not None
+        for k, b in self.sel_btns.items():
+            b.setVisible(bool(sel) or (area and k in ('copy', 'blueprint')))
+        self.sel_blocks.setVisible(area)
+        self.sel_hint.setVisible(bool(sel) or area)
+        self.hab_box.setVisible(False)
+        self._menu_habitat = None
+        self.update_paint_box(sel)
         if sel:
             if len(sel) == 1:
                 o = sel[0]
@@ -2123,37 +2994,217 @@ class MapPage(Page):
                 col = isl.column(o.x, o.z)
                 above = o.y - (col[2] + 1) if col else 0
                 hab = next((h for h in isl.habitats if h.min[0] <= o.x <= h.max[0] and h.min[2] <= o.z <= h.max[2]), None)
-                self.sel_info.setText(f'X {o.x}   Y {o.y}   Z {o.z}   ·   turned {ROT_NAMES[o.dir]}'
+                self.sel_info.setText(f'X {o.x}   Y {o.y}   Z {o.z}   ·   faces {pi.DIR_NAMES[o.dir]}'
                                       + (f'\n{above} block{"s" if above != 1 else ""} above the ground' if above > 0 else '')
                                       + (f'\nPart of the habitat "{hab.name}"' if hab else ''))
+                if hab and hab.home != (0, 0, 0) and self.c:
+                    # habitats are mostly covered by their own objects: offer the move from here too
+                    self._menu_habitat = hab
+                    self.hab_box.setVisible(True)
+                    i = px.occupant(self.c, self.area, hab.uid)
+                    self.hab_move.setText(f'Swap the {hab.name} resident…' if i is not None
+                                          else f'Move a resident into the {hab.name}…')
             else:
                 cnt = Counter(o.name for o in sel)
                 self.sel_icon.setPixmap(T.glyph_pixmap(T.G['grid'], 26, T.P['accent']))
                 self.sel_name.setText(f'{len(sel)} objects')
                 self.sel_sub.setText(', '.join(f'{n} × {k}' for k, n in cnt.most_common(3)) + ('…' if len(cnt) > 3 else ''))
                 self.sel_info.setText('Moves, turns and deletes apply to all of them.')
+            if area:
+                self.sel_info.setText(self.sel_info.text() + '\n' + self.area_text())
             self.sel_btns['rotate'].setText('Rotate' if len(sel) == 1 else 'Rotate each')
             return
         self.sel_icon.setPixmap(QPixmap())
+        if area:
+            self.sel_icon.setPixmap(T.glyph_pixmap(T.G['grid'], 26, T.P['accent']))
+            x0, z0, x1, z1 = self.sel_box
+            self.sel_name.setText(f'Area {x1 - x0 + 1} × {z1 - z0 + 1}')
+            self.sel_sub.setText('No objects in it')
+            self.sel_info.setText(self.area_text())
+            return
         h = self.sel_habitat
         if h and isl and h in isl.habitats:
             self.sel_icon.setPixmap(T.glyph_pixmap(T.G['home'], 26, T.P['gold']))
             self.sel_name.setText(h.name)
             w, d = h.max[0] - h.min[0] + 1, h.max[2] - h.min[2] + 1
             self.sel_sub.setText(f'Habitat  ·  {w} × {d} blocks')
-            who = [name for i, name, x, y, z in (px.homes_on(self.c, self.area) if self.c else [])
-                   if h.min[0] <= x <= h.max[0] and h.min[2] <= z <= h.max[2]]
-            self.sel_info.setText((f'Home of {", ".join(who)}.\n' if who else '') +
+            who = None
+            if self.c:
+                i = px.occupant(self.c, self.area, h.uid)
+                who = ps.name_of(ps.VILLAGER_NAMES, i, 'Resident') if i is not None else None
+            ok = h.home != (0, 0, 0)
+            self.sel_info.setText((f'Home of {who}.\n' if who else 'Nobody lives here yet.\n' if ok else
+                                   'Not complete yet, so nobody can live here.\n') +
                                   'Habitats form from the objects inside them. Move or remove those objects '
                                   'to change it; the game checks habitats again when it loads.')
+            self.hab_box.setVisible(bool(self.c) and ok)
+            self._menu_habitat = h
+            self.hab_move.setText('Swap in another resident…' if who else 'Move a resident in…')
             return
         self.sel_habitat = None
         self.sel_name.setText('Nothing selected')
         if self.tool == 'pick':
             self.sel_sub.setText('Click an object to place more like it, or the ground to paint with that block.')
         else:
-            self.sel_sub.setText('Click an object or habitat, or Shift-drag a box around several objects.')
+            self.sel_sub.setText('Click an object or habitat, or Shift-drag a box around a build to copy it.')
         self.sel_info.setText('')
+
+    def area_text(self):
+        """What a copy of the box selection would take."""
+        isl = self.isl()
+        if not isl or not self.sel_box:
+            return ''
+        key = (self.area, self.sel_box, isl.objects_version, len(isl.history))
+        if getattr(self, '_sel_cells', None) is None or self._sel_cells[0] != key:
+            n = len(isl.built_cells(*self.sel_box))
+            self._sel_cells = (key, n)
+        n = self._sel_cells[1]
+        return (f'{n:,} built block{"s" if n != 1 else ""} in the box (walls, floors, paths), copied with it.'
+                if n else 'Nothing built in the box besides the objects.')
+
+    # ---------- paint on objects ----------
+    def update_paint_box(self, sel):
+        dye = [o for o in sel if pi.dyeable(o.item)]
+        self.paint_box.setVisible(bool(dye))
+        if not dye:
+            return
+        part = self.paint_part
+        vals = {o.paint[part] for o in dye}
+        cur = next(iter(vals)) if len(vals) == 1 else 0
+        self.paint_picker.set_value(cur if cur in pi.PAINT_COLORS or cur == 0 else -1, mixed=len(vals) > 1)
+        for k in range(3):
+            b = self.paint_parts.button(k)
+            vs = {o.paint[k] for o in dye}
+            v = next(iter(vs)) if len(vs) == 1 else None
+            b.setIcon(swatch_icon(v, 12) if v else QIcon())
+        notes = []
+        if len(vals) > 1:
+            notes.append('Mixed colours.')
+        elif cur and cur not in pi.PAINT_COLORS:
+            notes.append(f'Has {pi.paint_label(cur)}; pick a colour to replace it.')
+        if len(dye) < len(sel):
+            notes.append(f'Applies to {len(dye)} of {len(sel)}: the others cannot be dyed.')
+        notes.append('Not tested in game yet.')
+        self.paint_note.setText(' '.join(notes))
+
+    def set_paint_part(self, k):
+        self.paint_part = k
+        self.update_inspector()
+
+    def paint_selection(self, value):
+        isl = self.isl()
+        if not isl:
+            return
+        dye = [h for h in self.selection if h in isl.by_handle and pi.dyeable(isl.by_handle[h].item)]
+        if not dye:
+            return
+        try:
+            n = isl.set_paint(dye, self.paint_part, value)
+        except pi.EditError as ex:
+            return self.fail(ex)
+        if not n:
+            return
+        what = isl.by_handle[dye[0]].name if len(dye) == 1 else f'{n} objects'
+        part = ('', ' (part 2)', ' (part 3)')[self.paint_part]
+        self.commit(f'Painted {what} {pi.paint_label(value)}{part}' if value else f'Removed the paint{part} from {what}')
+
+    # ---------- residents' homes ----------
+    def habitats_by_area(self):
+        out = {}
+        for a, isl in (self.app.save.islands.items() if self.app.save else ()):
+            out[a] = {h.uid: h for h in isl.habitats}
+        return out
+
+    def habitat_at(self, wx, wz):
+        isl = self.isl()
+        if not isl:
+            return None
+        return next((h for h in isl.habitats if h.min[0] <= wx <= h.max[0] and h.min[2] <= wz <= h.max[2]), None)
+
+    def start_home_drag(self, index, pos):
+        self.home_drag = {'index': index, 'from': QPointF(pos), 'pos': QPointF(pos), 'target': None, 'why': None}
+        self.view.viewport().setCursor(Qt.ClosedHandCursor)
+
+    def drag_home(self, sp):
+        hd = self.home_drag
+        if not hd or not self.view_data:
+            return
+        hd['pos'] = QPointF(sp)
+        wx, wz = self.world(sp)
+        h = self.habitat_at(wx, wz)
+        name = ps.name_of(ps.VILLAGER_NAMES, hd['index'], 'Resident')
+        hd['target'], hd['why'], hd['swap'] = h, None, None
+        if h is None:
+            hd['text'] = f'Drop {name} on a habitat'
+            hd['why'] = 'none'
+        elif h.home == (0, 0, 0):
+            hd['why'] = 'incomplete'
+            hd['text'] = 'Not complete: nobody can live here'
+        else:
+            occ = px.occupant(self.c, self.area, h.uid)
+            if occ == hd['index']:
+                hd['why'] = 'same'
+                hd['text'] = f'{name} already lives here'
+            elif occ is not None:
+                hd['swap'] = occ
+                hd['text'] = f'Swap homes with {ps.name_of(ps.VILLAGER_NAMES, occ, "them")}'
+            else:
+                hd['text'] = f'Move {name} into the {h.name}'
+        self.overlay.update()
+
+    def drop_home(self, sp):
+        self.drag_home(sp)
+        hd, self.home_drag = self.home_drag, None
+        self.view.viewport().setCursor(self.cursor_for_tool())
+        self.overlay.update()
+        if hd and hd.get('target') is not None and not hd.get('why'):
+            self.move_resident(hd['index'], hd['target'])
+
+    def move_resident(self, index, h):
+        name = ps.name_of(ps.VILLAGER_NAMES, index, 'Resident')
+        swapped = []
+
+        def run():
+            swapped.append(px.move_resident(self.c, index, self.area, h, self.habitats_by_area()))
+        if self.app.do(f'Moved {name} into the {h.name}', run) and swapped and swapped[0] is not None:
+            self.app.toast(f'{name} and {ps.name_of(ps.VILLAGER_NAMES, swapped[0], "the other resident")} swapped '
+                           'homes (experimental: check them in game)', 'info')
+        self.update_markers()
+        self.update_side()
+        self.update_inspector()
+
+    def habitat_menu(self):
+        h, c = getattr(self, '_menu_habitat', None) or self.sel_habitat, self.c
+        if not h or not c:
+            return
+        m = QMenu(self)
+        here = px.occupant(c, self.area, h.uid)
+        groups = {'none': [], 'here': [], 'other': []}
+        for i in c.villagers():
+            t, uid, a = px.home_of(c, i)
+            if i == here or t not in (px.HOME_NONE, px.HOME_HABITAT):
+                continue
+            key = 'none' if t == px.HOME_NONE or not uid else 'here' if a == self.area else 'other'
+            groups[key].append((ps.name_of(ps.VILLAGER_NAMES, i, 'Resident'), i, a))
+        mine = self.habitats_by_area().get(self.area, {})
+        for key, title in (('none', 'Without a habitat'), ('here', 'Living on this island'),
+                           ('other', 'Living on other islands')):
+            rows = sorted(groups[key])
+            if not rows:
+                continue
+            m.addSection(title)
+            for name, i, a in rows:
+                extra = ''
+                if key == 'here':
+                    hh = mine.get(px.home_of(c, i)[1])
+                    extra = f'  ·  {hh.name}' if hh else ''
+                elif key == 'other':
+                    extra = f'  ·  {ps.name_of(ps.AREA_NAMES, a, "another island")}'
+                act = m.addAction(QIcon(self.app.assets.villager(i, 22, circle=True)), f'{name}{extra}')
+                act.triggered.connect(lambda _=False, i=i: self.move_resident(i, h))
+        if m.isEmpty():
+            return self.app.toast('No other residents to move here.', 'info')
+        m.exec(QCursor.pos())
 
     # ---------- interaction ----------
     def world(self, sp):
@@ -2176,12 +3227,7 @@ class MapPage(Page):
             if top is None or top < 3:
                 self.app.toast('Nothing to look under there.', 'info')
                 return True
-            self.cut_slider.blockSignals(True)
-            self.cut_slider.setValue(top - 1)
-            self.cut_lbl.setText(f'Y {top - 1}')
-            self.cut_slider.blockSignals(False)
-            self.cut_row.toggle.set_quiet(True)
-            self.apply_cut()
+            self.set_view('below' if self.view_mode == 'all' else self.view_mode, top - 1)
             self.app.toast(f'Showing everything below Y {top}', 'info')
             return True
         if self.tool == 'select':
@@ -2199,6 +3245,7 @@ class MapPage(Page):
                         self.selection.append(o.handle)
                 elif o.handle not in self.selection:
                     self.selection = [o.handle]
+                    self.sel_box = None
                 self.sel_habitat = None
                 if o.handle in self.selection:
                     self.drag = dict(kind='move', start=(wx, wz), dx=0, dz=0, grab=o.handle, bad=None, moved=False)
@@ -2210,9 +3257,10 @@ class MapPage(Page):
             hab = None
             if self.opts['habitats']:
                 hab = next((h for h in isl.habitats if h.min[0] <= wx <= h.max[0] and h.min[2] <= wz <= h.max[2]), None)
-            changed = bool(self.selection) or hab is not self.sel_habitat
+            changed = bool(self.selection) or hab is not self.sel_habitat or self.sel_box is not None
             if not mods & Qt.ControlModifier:
                 self.selection = []
+                self.sel_box = None
             self.sel_habitat = hab
             if changed:
                 self.update_inspector()
@@ -2258,22 +3306,50 @@ class MapPage(Page):
             self.drag = dict(kind='place', done=set(), count=0)
             self.place_here(wx, wz)
             return True
+        if self.tool == 'stamp':
+            if btn == Qt.RightButton:
+                self.set_tool('select')
+                return True
+            if btn == Qt.LeftButton:
+                if not self.paste_bp:
+                    self.app.toast('Pick a blueprint first, or copy something with Ctrl+C.', 'info')
+                else:
+                    self.paste_here(wx, wz)
+                return True
+            return False
         if self.tool in ('paint', 'height'):
             if btn not in (Qt.LeftButton, Qt.RightButton):
                 return False
-            if self.tool == 'paint' and btn != Qt.LeftButton:
+            layer = self.tool == 'paint' and self.view_mode == 'layer'
+            if self.tool == 'paint' and btn != Qt.LeftButton and not layer:
                 return False
-            mode = self.height_mode
-            if self.tool == 'height' and btn == Qt.RightButton:
-                if mode == 'flatten':
-                    col = isl.column(wx, wz)
-                    if col:
-                        self.flat_spin.setValue(col[2])
-                        self.app.toast(f'Flatten height set to Y {col[2]}', 'info')
-                    return True
-                mode = 'lower' if mode == 'raise' else 'raise'
+            if self.tool == 'paint':
+                mode = ('erase' if (btn == Qt.RightButton) != self.layer_erase_mode() else 'put') if layer else 'paint'
+            else:
+                mode = self.height_mode
+                if btn == Qt.RightButton:
+                    if mode == 'flatten':
+                        col = isl.column(wx, wz)
+                        if col:
+                            self.flat_spin.setValue(col[2])
+                            self.app.toast(f'Flatten height set to Y {col[2]}', 'info')
+                        return True
+                    mode = 'lower' if mode == 'raise' else 'raise'
+            sh = self.shape()
+            if sh == 'fill' and self.tool == 'paint':
+                self.fill_here(wx, wz, mode)
+                return True
+            if sh == 'box':
+                self.drag = dict(kind='rect', mode=mode, a=(wx, wz), b=(wx, wz), erase=mode == 'erase')
+                self.overlay.update()
+                return True
             self.drag = dict(kind='brush', mode=mode, done=set(), count=0)
-            self.brush_apply(wx, wz)
+            if mods & Qt.ShiftModifier and self.last_brush and self.last_brush[0] == self.area:
+                for cx, cz in self.line_cells(self.last_brush[1], (wx, wz)):
+                    self.brush_apply(cx, cz)
+            else:
+                self.brush_apply(wx, wz)
+            self.last_brush = (self.area, (wx, wz))
             return True
         return False
 
@@ -2291,10 +3367,26 @@ class MapPage(Page):
                 self.stamp_ghost = self.stamp_parts(wx, wz)
                 self.overlay.update()
             return
+        if self.tool == 'stamp':
+            if (wx, wz) != self.brush_at:
+                self.brush_at = (wx, wz)
+                self.replan()
+            return
         if self.tool in ('paint', 'height'):
+            moved = (wx, wz) != self.brush_at
             self.brush_at = (wx, wz)
             if d and d['kind'] == 'brush':
-                self.brush_apply(wx, wz)
+                # fill in the cells between two mouse events, so a quick stroke leaves no gaps
+                prev = self.last_brush[1] if self.last_brush and self.last_brush[0] == self.area else (wx, wz)
+                for cx, cz in self.line_cells(prev, (wx, wz))[1:] or [(wx, wz)]:
+                    self.brush_apply(cx, cz)
+                self.last_brush = (self.area, (wx, wz))
+            elif d and d['kind'] == 'rect':
+                d['b'] = (wx, wz)
+            elif moved and self.tool == 'paint' and self.shape() == 'fill':
+                fp = self.fill_preview
+                if not (fp and (wx, wz) in fp['set'] and fp['key'] == self.fill_key()):
+                    self.fill_timer.start()
             self.overlay.update()
             return
         if self.tool == 'place':
@@ -2337,8 +3429,33 @@ class MapPage(Page):
             z0, z1 = sorted((a.y(), b.y()))
             hits = [o.handle for o in isl.objects_in(x0 + isl.x0, z0 + isl.z0, x1 + isl.x0, z1 + isl.z0) if o.y <= isl.cut]
             self.selection = list(dict.fromkeys((self.selection if d['add'] else []) + hits))
+            box = (math.floor(x0) + isl.x0, math.floor(z0) + isl.z0, math.floor(x1) + isl.x0, math.floor(z1) + isl.z0)
+            if box[2] - box[0] >= 1 or box[3] - box[1] >= 1:
+                if d['add'] and self.sel_box:
+                    o = self.sel_box
+                    box = (min(o[0], box[0]), min(o[1], box[1]), max(o[2], box[2]), max(o[3], box[3]))
+                self.sel_box = box
+                self._sel_cells = None
             self.sel_habitat = None
             self.update_inspector()
+            self.overlay.update()
+        elif d['kind'] == 'rect':
+            (ax, az), (bx, bz) = d['a'], d['b']
+            x0, x1 = sorted((ax, bx))
+            z0, z1 = sorted((az, bz))
+            cells = [(x, z) for z in range(z0, z1 + 1) for x in range(x0, x1 + 1)]
+            if len(cells) > pi.FILL_LIMIT:
+                self.overlay.update()
+                return self.app.toast(f'That box is too big (over {pi.FILL_LIMIT:,} blocks).', 'err')
+            self.drag = dict(kind='brush', mode=d['mode'], done=set(), count=0)
+            self.view.viewport().setCursor(Qt.WaitCursor)
+            try:
+                self.apply_cells(cells)
+            finally:
+                self.view.viewport().setCursor(self.cursor_for_tool())
+            dd, self.drag = self.drag, None
+            if dd and dd['count']:
+                self.commit(self.stroke_label(dd['mode'], dd['count']))
             self.overlay.update()
         elif d['kind'] == 'move':
             if d['moved'] and (d['dx'] or d['dz']):
@@ -2353,17 +3470,21 @@ class MapPage(Page):
                 self.commit(f'Placed {d["count"]} × {name}' if d['count'] > 1 else f'Placed {name}')
         elif d['kind'] == 'brush':
             if d['count']:
-                bn = pi.block_name(self.paint_block)
-                n = d['count']
-                label = f'Painted {n} blocks of {bn}' if self.tool == 'paint' else {
-                    'raise': f'Raised the ground ({n} blocks)', 'lower': f'Lowered the ground ({n} blocks)',
-                    'flatten': f'Flattened the ground to Y {self.flatten_y} ({n} blocks)'}[d['mode']]
-                self.commit(label)
+                self.commit(self.stroke_label(d['mode'], d['count']))
 
     def key(self, e):
         k = e.key()
         mods = e.modifiers()
+        if mods & Qt.ControlModifier and k in (Qt.Key_C, Qt.Key_X, Qt.Key_V):
+            if k == Qt.Key_V:
+                self.paste_clip()
+            elif self.tool == 'select':
+                self.copy_selection(cut=k == Qt.Key_X)
+            return True
         if not mods & (Qt.ControlModifier | Qt.AltModifier):
+            if k == Qt.Key_L:
+                self.toggle_layer()
+                return True
             for key, _, sc in TOOLS:
                 if k == ord(sc) and not (self.tool == 'select' and self.selection and sc in 'R'):
                     self.set_tool(key)
@@ -2371,6 +3492,19 @@ class MapPage(Page):
         if k == Qt.Key_Escape and self.pick_cut:
             self.pick_cut = False
             self.update_hint()
+            return True
+        if self.tool == 'stamp':
+            if k == Qt.Key_R:
+                self.paste_rot = (self.paste_rot + (3 if mods & Qt.ShiftModifier else 1)) % 4
+                self.replan()
+                return True
+            if k in (Qt.Key_PageUp, Qt.Key_PageDown):
+                self.paste_lift += 1 if k == Qt.Key_PageUp else -1
+                self.replan()
+                return True
+        elif k in (Qt.Key_PageUp, Qt.Key_PageDown) and self.view_mode != 'all' \
+                and not (self.tool == 'select' and self.selection):
+            self.step_layer(1 if k == Qt.Key_PageUp else -1)
             return True
         if self.tool == 'habitat' and k == Qt.Key_R:
             self.stamp_rot = (self.stamp_rot + 1) % 4
@@ -2381,10 +3515,13 @@ class MapPage(Page):
                 self.overlay.update()
             return True
         if k == Qt.Key_Escape:
-            if self.tool != 'select':
+            if self.drag and self.drag.get('kind') == 'rect':
+                self.drag = None
+                self.overlay.update()
+            elif self.tool != 'select':
                 self.set_tool('select')
             else:
-                self.selection, self.sel_habitat = [], None
+                self.selection, self.sel_habitat, self.sel_box = [], None, None
                 self.update_inspector()
                 self.overlay.update()
                 self.habitats_item and self.habitats_item.update()
@@ -2466,7 +3603,7 @@ class MapPage(Page):
         if v.objects_seen != isl.objects_version:
             v.objects_seen = isl.objects_version
             from gui.maprender import render_objects
-            v.objects = render_objects(isl)
+            v.objects = render_objects(isl, self.view_y if self.view_mode == 'layer' else None)
             v.objects_pm = QPixmap.fromImage(pil_to_qimage(v.objects))
             v.refresh_top()
             self.objects_item.update()
@@ -2478,41 +3615,70 @@ class MapPage(Page):
         self.minimap.update()
 
     def redraw_columns(self, cols):
+        """Redraw the map where columns changed: one box per area of the file (the areas lie far apart)."""
         v = self.view_data
         isl = v.isl
-        xs = [x - isl.x0 for x, _ in cols]
-        zs = [z - isl.z0 for _, z in cols]
-        x0, x1 = max(0, min(xs) - 2), min(isl.width, max(xs) + 3)
-        z0, z1 = max(0, min(zs) - 2), min(isl.height, max(zs) + 3)
-        from gui.maprender import render_region
-        img = pil_to_qimage(render_region(isl, x0, z0, x1, z1))
-        p = QPainter(v.base_pm)
-        p.setCompositionMode(QPainter.CompositionMode_Source)
-        p.drawImage(x0, z0, img)
-        p.end()
-        keys = {(tx, tz) for tx in range((x0 - 1) // 32, (x1 + 1) // 32 + 1) for tz in range((z0 - 1) // 32, (z1 + 1) // 32 + 1)}
+        from gui.maprender import render_heights, render_layer_mask, render_region, zone_regions
+        groups = {}
+        regions = zone_regions(isl)
+        for x, z in cols:
+            px_, pz = x - isl.x0, z - isl.z0
+            k = next((i for i, (a, b, c, d) in enumerate(regions) if a <= px_ < c and b <= pz < d), -1)
+            g = groups.get(k)
+            if g is None:
+                groups[k] = [px_, pz, px_, pz]
+            else:
+                g[0], g[1], g[2], g[3] = min(g[0], px_), min(g[1], pz), max(g[2], px_), max(g[3], pz)
+        layer = self.view_mode == 'layer' and getattr(v, 'layer_pm', None) is not None and v.layer_y == isl.cut
+        keys = set()
+        for gx0, gz0, gx1, gz1 in groups.values():
+            x0, x1 = max(0, gx0 - 2), min(isl.width, gx1 + 3)
+            z0, z1 = max(0, gz0 - 2), min(isl.height, gz1 + 3)
+            img = pil_to_qimage(render_region(isl, x0, z0, x1, z1))
+            p = QPainter(v.base_pm)
+            p.setCompositionMode(QPainter.CompositionMode_Source)
+            p.drawImage(x0, z0, img)
+            p.end()
+            keys |= {(tx, tz) for tx in range((x0 - 1) // 32, (x1 + 1) // 32 + 1)
+                     for tz in range((z0 - 1) // 32, (z1 + 1) // 32 + 1)}
+            if layer:
+                lp = QPainter(v.layer_pm)
+                lp.setCompositionMode(QPainter.CompositionMode_Source)
+                lp.drawImage(x0, z0, pil_to_qimage(render_layer_mask(isl, v.layer_y, x0, z0, x1, z1)))
+                lp.end()
+            if getattr(v, '_heights', None) is not None:
+                hp = QPainter(v._heights)
+                hp.setCompositionMode(QPainter.CompositionMode_Source)
+                hp.drawImage(x0, z0, pil_to_qimage(render_heights(isl, x0, z0, x1, z1)))
+                hp.end()
         self.terrain.drop_tiles(keys)
         v._contour = None
-        if getattr(v, '_heights', None) is not None:
-            from gui.maprender import render_heights
-            hp = QPainter(v._heights)
-            hp.setCompositionMode(QPainter.CompositionMode_Source)
-            hp.drawImage(x0, z0, pil_to_qimage(render_heights(isl, x0, z0, x1, z1)))
-            hp.end()
 
     def brush_apply(self, wx, wz):
         d = self.drag
-        isl = self.isl()
-        cells = [c for c in self.brush_cells(wx, wz) if c not in d['done']]
-        if not cells:
+        if not d:
             return
+        cells = [c for c in self.brush_cells(wx, wz) if c not in d['done']]
+        if cells:
+            self.apply_cells(cells)
+
+    def apply_cells(self, cells):
+        """Run the current stroke's operation on some columns (paint, put or remove at the layer, raise, lower,
+        flatten) and redraw them."""
+        d = self.drag
+        isl = self.isl()
         d['done'].update(cells)
+        m = d['mode']
         try:
-            if self.tool == 'paint':
+            if m == 'paint':
                 n = isl.paint(cells, self.paint_block)
-            elif d['mode'] == 'raise':
+            elif m == 'put':
+                n = isl.put_blocks(cells, self.view_y, self.paint_block)
+            elif m == 'erase':
+                n = isl.remove_blocks(cells, self.view_y)
+            elif m == 'raise':
                 n = isl.raise_ground(cells, None)
-            elif d['mode'] == 'lower':
+            elif m == 'lower':
                 n = isl.lower_ground(cells)
             else:
                 n = isl.level_ground(cells, self.flatten_y, None)
@@ -2525,6 +3691,322 @@ class MapPage(Page):
             if cols:
                 self.redraw_columns(cols)
                 self.terrain.update()
+
+    def stroke_label(self, mode, n):
+        bn = pi.block_name(self.paint_block)
+        s = 's' if n != 1 else ''
+        return {'paint': f'Painted {n:,} block{s} of {bn}',
+                'put': f'Put {n:,} block{s} of {bn} at Y {self.view_y}',
+                'erase': f'Removed {n:,} block{s} at Y {self.view_y}',
+                'raise': f'Raised the ground ({n:,} block{s})', 'lower': f'Lowered the ground ({n:,} block{s})',
+                'flatten': f'Flattened the ground to Y {self.flatten_y} ({n:,} block{s})'}[mode]
+
+    # ---------- bucket fill ----------
+    def fill_key(self):
+        return (self.area, self.view_mode == 'layer', self.view_y if self.view_mode == 'layer' else None,
+                self.fill_same_height, self.view_data.isl.cut if self.view_data else None)
+
+    def fill_area(self, wx, wz):
+        isl = self.isl()
+        if self.view_mode == 'layer':
+            return isl.fill_layer(wx, self.view_y, wz)
+        return isl.fill_surface(wx, wz, self.fill_same_height)
+
+    def update_fill_preview(self):
+        """Compute what a bucket fill under the cursor would change, as a tinted image for the overlay."""
+        if self.tool != 'paint' or self.shape() != 'fill' or not self.brush_at or not self.view_data:
+            return
+        wx, wz = self.brush_at
+        cells, complete = self.fill_area(wx, wz)
+        if not cells:
+            self.fill_preview = None
+            self.overlay.update()
+            return
+        xs = [c[0] for c in cells]
+        zs = [c[1] for c in cells]
+        x0, z0 = min(xs), min(zs)
+        w, h = max(xs) - x0 + 1, max(zs) - z0 + 1
+        buf = bytearray(w * h * 4)
+        col = QColor(T.P['danger'] if not complete or self.erasing() else T.P['accent'])
+        px_ = bytes((col.blue(), col.green(), col.red(), 255))
+        for x, z in cells:
+            o = ((z - z0) * w + (x - x0)) * 4
+            buf[o:o + 4] = px_
+        img = QImage(bytes(buf), w, h, w * 4, QImage.Format_ARGB32).copy()
+        self.fill_preview = dict(key=self.fill_key(), cells=cells, set=set(cells), complete=complete, img=img,
+                                 origin=(x0, z0))
+        self.overlay.update()
+
+    def fill_here(self, wx, wz, mode):
+        cells, complete = self.fill_area(wx, wz)
+        if not cells:
+            return
+        if not complete:
+            lim = pi.LAYER_FILL_LIMIT if self.view_mode == 'layer' else pi.FILL_LIMIT
+            return self.app.toast(f'That patch is too big to fill (over {lim:,} blocks). Close it in first, or use '
+                                  'the box.', 'err')
+        self.drag = dict(kind='brush', mode=mode, done=set(), count=0)
+        self.view.viewport().setCursor(Qt.WaitCursor)
+        try:
+            self.apply_cells(cells)
+        finally:
+            self.view.viewport().setCursor(self.cursor_for_tool())
+        d, self.drag = self.drag, None
+        if d and d['count']:
+            self.commit(self.stroke_label(d['mode'], d['count']).replace('Painted', 'Filled', 1))
+        else:
+            self.app.toast('Nothing to change there.', 'info')
+        self.fill_preview = None
+        self.fill_timer.start()
+
+    # ---------- copy, paste and blueprints ----------
+    def capture_selection(self, name=''):
+        isl = self.isl()
+        box = self.sel_box if self.sel_box and self.sel_blocks.isChecked() else None
+        handles = list(self.selection)
+        if self.sel_box and not self.sel_blocks.isChecked() and not handles:
+            raise pi.EditError('The box holds no objects. Tick "Include walls, floors and paths" to copy blocks.')
+        return pbp.capture(isl, handles, box=box, blocks=box is not None, name=name)
+
+    def copy_selection(self, cut=False):
+        if not self.view_data or not (self.selection or self.sel_box):
+            return self.app.toast('Select objects, or Shift-drag a box around a build, first.', 'info')
+        try:
+            bp = self.capture_selection()
+        except pi.EditError as ex:
+            return self.app.toast(str(ex), 'err')
+        self.clip = bp
+        self._paste_img = None
+        if cut and self.selection:
+            self.sel_action('delete', label=f'Cut {bp.describe()}')
+        self.app.toast(f'{"Cut" if cut else "Copied"}: {bp.describe()}. Ctrl+V to paste, on any island.', 'info')
+
+    def paste_clip(self):
+        if not self.clip:
+            return self.app.toast('Nothing copied yet: select something and press Ctrl+C.', 'info')
+        self.paste_bp, self.paste_rot, self.paste_lift, self._paste_img = self.clip, 0, 0, None
+        self.set_tool('stamp')
+        self.replan()
+
+    def save_blueprint(self):
+        if not self.view_data or not (self.selection or self.sel_box):
+            return self.app.toast('Select objects, or Shift-drag a box around a build, first.', 'info')
+        try:
+            bp = self.capture_selection()
+        except pi.EditError as ex:
+            return self.app.toast(str(ex), 'err')
+        name, ok = QInputDialog.getText(self, 'Save blueprint', f'Name for this blueprint ({bp.describe()}):',
+                                        text=bp.name)
+        if not ok or not name.strip():
+            return
+        bp.name = name.strip()
+        try:
+            path = pbp.save_new(bp)
+        except OSError as ex:
+            return self.app.toast(f'Cannot save the blueprint: {ex}', 'err')
+        self.app.toast(f'Blueprint saved: {bp.name}  ({os.path.basename(path)})', 'info')
+        self._bp_cache = None
+
+    def blueprints(self):
+        if getattr(self, '_bp_cache', None) is None:
+            self._bp_cache = pbp.list_saved()
+        return self._bp_cache
+
+    def blueprint_thumb(self, bp, size=44):
+        """Top view of a blueprint: its highest blocks and its objects, scaled into a square tile."""
+        key = (id(bp), size, T.NAME)
+        cache = self.__dict__.setdefault('_thumbs', {})
+        if key in cache:
+            return cache[key]
+        from PIL import Image, ImageDraw
+        from gui.maprender import look, paint_rgb
+        L = look()
+        img = Image.new('RGBA', (bp.w, bp.d), (0, 0, 0, 0))
+        top = {}
+        for x, y, z, c in bp.blocks:
+            if (x, z) not in top or y > top[(x, z)][0]:
+                top[(x, z)] = (y, c)
+        px_ = img.load()
+        for (x, z), (y, c) in top.items():
+            px_[x, z] = L.color(c & pi.ID_MASK) + (255,)
+        dr = ImageDraw.Draw(img)
+        for o in sorted(bp.objects, key=lambda o: o['y']):
+            _, w, h, dp = pi.part_size(o['var'])
+            x0, z0, x1, z1 = pi.box_of(o['x'], o['z'], o['dir'], w, dp)
+            c = (paint_rgb(o['extra'] & 0xFF) if pi.dyeable(o['item']) else None) or \
+                (L.item_color(o['item']) if o['item'] else (176, 166, 150))
+            dr.rectangle((x0, z0, x1, z1), fill=c + (255,))
+        f = (size - 6) / max(bp.w, bp.d)
+        sw, sh = max(1, round(bp.w * f)), max(1, round(bp.d * f))
+        img = img.resize((sw, sh), Image.NEAREST if f >= 1 else Image.BOX)
+        pm = QPixmap(size, size)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(T.P['tile']))
+        p.drawRoundedRect(QRectF(0, 0, size, size), 8, 8)
+        p.drawImage((size - sw) // 2, (size - sh) // 2, pil_to_qimage(img))
+        p.end()
+        cache[key] = pm
+        return pm
+
+    def fill_blueprints(self):
+        self.bp_list.blockSignals(True)
+        self.bp_list.clear()
+        sel = None
+        if self.clip:
+            it = QListWidgetItem(QIcon(self.blueprint_thumb(self.clip)), f'  Copied: {self.clip.name}\n  '
+                                                                          f'{self.clip.describe()}')
+            it.setData(Qt.UserRole, ('clip', None))
+            it.setToolTip(f'What you copied with Ctrl+C, from {self.clip.source}')
+            self.bp_list.addItem(it)
+            if self.paste_bp is self.clip:
+                sel = it
+        saved = self.blueprints()
+        for bp in saved:
+            it = QListWidgetItem(QIcon(self.blueprint_thumb(bp)), f'  {bp.name}\n  {bp.describe()}')
+            it.setData(Qt.UserRole, ('file', bp.path))
+            it.setToolTip(f'{bp.name}\nFrom {bp.source or "?"}' + (f', {bp.created[:10]}' if bp.created else '')
+                          + f'\n{os.path.basename(bp.path)}')
+            self.bp_list.addItem(it)
+            if self.paste_bp is not None and self.paste_bp.path == bp.path and self.paste_bp is not self.clip:
+                sel = it
+        if not self.clip and not saved:
+            it = QListWidgetItem('  No blueprints yet.\n  Copy a build, or save one with the Select tool.')
+            it.setFlags(Qt.NoItemFlags)
+            self.bp_list.addItem(it)
+        if sel:
+            self.bp_list.setCurrentItem(sel)
+        self.bp_list.blockSignals(False)
+        self.update_bp_info()
+
+    def blueprint_chosen(self, it, _=None):
+        if not it or not it.data(Qt.UserRole):
+            return
+        kind, path = it.data(Qt.UserRole)
+        bp = self.clip if kind == 'clip' else next((b for b in self.blueprints() if b.path == path), None)
+        if bp is None:
+            return
+        self.paste_bp, self.paste_rot, self.paste_lift, self._paste_img = bp, 0, 0, None
+        self.update_bp_info()
+        self.update_hint()
+        self.replan()
+
+    def update_bp_info(self):
+        bp = self.paste_bp
+        is_file = bp is not None and bp is not self.clip and bp.path
+        for k in ('rename', 'delete'):
+            self.bp_btns[k].setEnabled(bool(is_file))
+        if not bp:
+            self.bp_info.setText('')
+            return
+        items = ', '.join(f'{n} × {ps.item_name(i)}' for i, n in bp.top_items())
+        self.bp_info.setText(f'{bp.name}: {bp.describe()}' + (f'\n{items}' if items else '')
+                             + (f'\nFrom {bp.source}' if bp.source else ''))
+
+    def blueprint_action(self, key):
+        if key == 'folder':
+            f = pbp.folder()
+            os.makedirs(f, exist_ok=True)
+            if sys.platform == 'win32':
+                os.startfile(f)
+            return
+        if key == 'import':
+            src, _ = QFileDialog.getOpenFileName(self, 'Import blueprint', os.path.expanduser('~'),
+                                                 'Pokopia blueprint (*.json)')
+            if not src:
+                return
+            try:
+                bp = pbp.import_file(src)
+            except (OSError, ValueError, KeyError, TypeError) as ex:
+                return self.app.toast(f'Cannot import: {ex}', 'err')
+            self._bp_cache = None
+            self.fill_blueprints()
+            return self.app.toast(f'Imported blueprint: {bp.name}', 'info')
+        bp = self.paste_bp
+        if not bp or bp is self.clip or not bp.path:
+            return
+        if key == 'rename':
+            name, ok = QInputDialog.getText(self, 'Rename blueprint', 'New name:', text=bp.name)
+            if ok and name.strip():
+                bp.name = name.strip()
+                try:
+                    bp.save(bp.path)
+                except OSError as ex:
+                    return self.app.toast(f'Cannot rename: {ex}', 'err')
+                self._bp_cache = None
+                self.paste_bp = None
+                self.fill_blueprints()
+        elif key == 'delete':
+            if QMessageBox.question(self, 'Delete blueprint', f'Delete the blueprint "{bp.name}"? '
+                                    f'The file {os.path.basename(bp.path)} is removed and cannot be brought back.',
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+            try:
+                os.remove(bp.path)
+            except OSError as ex:
+                return self.app.toast(f'Cannot delete: {ex}', 'err')
+            self._bp_cache = None
+            self.paste_bp, self.paste_plan = None, None
+            self.fill_blueprints()
+            self.overlay and self.overlay.update()
+
+    def set_paste_level(self, on):
+        self.paste_level = on
+        self.replan()
+
+    def replan(self):
+        """Work out where the blueprint lands under the cursor (for the ghost and the next click)."""
+        if self.tool != 'stamp' or not self.paste_bp or not self.brush_at or not self.view_data:
+            self.paste_plan = None
+        else:
+            self.paste_plan = pbp.plan(self.isl(), self.paste_bp, *self.brush_at, self.paste_rot, self.paste_lift,
+                                       self.paste_level, self.clear_check.isChecked())
+        self.overlay and self.overlay.update()
+
+    def paste_image(self):
+        """The blueprint's blocks seen from above, turned like the paste, one pixel per block (cached)."""
+        bp = self.paste_bp
+        if not bp:
+            return None
+        key = (id(bp), self.paste_rot % 4)
+        if self._paste_img and self._paste_img[0] == key:
+            return self._paste_img[1]
+        from gui.maprender import look
+        L = look()
+        w, d, _, blocks = bp.rotated(self.paste_rot)
+        img = QImage(w, d, QImage.Format_ARGB32)
+        img.fill(Qt.transparent)
+        top = {}
+        for x, y, z, c in blocks:
+            if (x, z) not in top or y > top[(x, z)][0]:
+                top[(x, z)] = (y, c)
+        for (x, z), (y, c) in top.items():
+            r, g, b = L.color(c & pi.ID_MASK)
+            img.setPixel(x, z, QColor(r, g, b, 230).rgba())
+        self._paste_img = (key, img)
+        return img
+
+    def paste_here(self, wx, wz):
+        self.brush_at = (wx, wz)
+        self.replan()
+        pl = self.paste_plan
+        if not pl:
+            return
+        if pl.problem:
+            return self.app.toast(f'Cannot build here: {pl.problem}', 'err')
+        isl = self.isl()
+        self.view.viewport().setCursor(Qt.WaitCursor)
+        try:
+            handles, nb = isl.paste(pl)
+        except pi.EditError as ex:
+            return self.fail(ex)
+        finally:
+            self.view.viewport().setCursor(self.cursor_for_tool())
+        cleared = f', cleared {len(pl.clear)} plants and stones' if pl.clear else ''
+        self.commit(f'Built {self.paste_bp.name} ({len(handles)} objects, {nb} blocks{cleared})')
+        self.replan()
 
     def place_here(self, wx, wz):
         d = self.drag
@@ -2553,7 +4035,7 @@ class MapPage(Page):
         if cols:
             self.redraw_columns(cols)
         from gui.maprender import render_objects
-        v.objects = render_objects(isl)
+        v.objects = render_objects(isl, self.view_y if self.view_mode == 'layer' else None)
         v.objects_pm = QPixmap.fromImage(pil_to_qimage(v.objects))
         v.objects_seen = isl.objects_version
         self.terrain.update()
@@ -2602,7 +4084,11 @@ class MapPage(Page):
         what = isl.by_handle[moves[0][0]].name if len(moves) == 1 else f'{len(moves)} objects'
         self.commit(f'{label} {what}')
 
-    def sel_action(self, key):
+    def sel_action(self, key, label=None):
+        if key == 'copy':
+            return self.copy_selection()
+        if key == 'blueprint':
+            return self.save_blueprint()
         isl = self.isl()
         if not isl or not self.selection:
             return
@@ -2615,7 +4101,7 @@ class MapPage(Page):
             except pi.EditError as ex:
                 return self.fail(ex)
             self.selection = []
-            self.commit(f'Removed {what}')
+            self.commit(label or f'Removed {what}')
         elif key == 'rotate':
             why = self.check_move(0, 0, rotate=True)
             if why:
@@ -2681,7 +4167,16 @@ class MapPage(Page):
             what = f'{pi.block_name(tid)} ({th - fh} deep) over {pi.block_name(fid)}'
         else:
             what = pi.block_name(fid)
-        self.i_pos.setText(f'X {wx}   Y {fh}   Z {wz}   ·   {what}')
+        if self.view_mode == 'layer':
+            y = self.view_y
+            st = isl.layer_state(wx, y, wz)
+            if st and st[0] == 'empty':
+                what = f'empty at Y {y}' + (f'  ·  {pi.block_name(tid)} {y - th} below' if th < y else '')
+            elif st:
+                what = f'{"a placed object" if st[0] == "object" else pi.block_name(st[1])} at Y {y}'
+            self.i_pos.setText(f'X {wx}   Z {wz}   ·   {what}')
+        else:
+            self.i_pos.setText(f'X {wx}   Y {fh}   Z {wz}   ·   {what}')
         o = isl.object_at(wx, wz) if self.opts['objects'] else None
         parts = []
         if o:

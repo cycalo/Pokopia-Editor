@@ -286,8 +286,57 @@ def render_region(isl, x0, z0, x1, z1):
     return img
 
 
+def zone_regions(isl):
+    """Image-pixel boxes [x0, x1) x [z0, z1) of the island's areas (the rest of the image is empty space)."""
+    out = []
+    for z in isl.zones:
+        x0, z0, x1, z1 = z.box
+        out.append((max(0, x0 - isl.x0), max(0, z0 - isl.z0), min(isl.width, x1 - isl.x0 + 1),
+                    min(isl.height, z1 - isl.z0 + 1)))
+    return out
+
+
 def render_base(isl):
-    return render_region(isl, 0, 0, isl.width, isl.height)
+    """The whole map at one pixel per block. Only the areas are drawn: an island file spans up to 2048 blocks
+    because the Pokémon Center interior sits far away, and the space between is empty."""
+    img = Image.new('RGBA', (isl.width, isl.height), (0, 0, 0, 0))
+    for x0, z0, x1, z1 in zone_regions(isl):
+        img.paste(render_region(isl, x0, z0, x1, z1), (x0, z0))
+    return img
+
+
+def render_layer_mask(isl, y, x0, z0, x1, z1):
+    """Veil for the one-layer view (the surface must be read with the look-inside height at y): clear where height y
+    holds a block or liquid, dark where it is empty, darker the further down the ground below is."""
+    w, h = x1 - x0, z1 - z0
+    top = Image.frombytes('L', (w, h), bytes(_region_bytes(isl.top_h, isl.width, x0, z0, x1, z1)))
+    a = top.point(lambda v: 0 if v == 255 or v >= y else min(228, 158 + (y - 1 - v) * 10))
+    img = Image.new('RGBA', (w, h), (4, 9, 20, 0))
+    img.putalpha(a)
+    return img
+
+
+def render_layer(isl, y):
+    img = Image.new('RGBA', (isl.width, isl.height), (0, 0, 0, 0))
+    for x0, z0, x1, z1 in zone_regions(isl):
+        img.paste(render_layer_mask(isl, y, x0, z0, x1, z1), (x0, z0))
+    return img
+
+
+def paint_rgb(n):
+    """RGB of paint colour n (1-18), None for no paint or a pattern."""
+    c = pi.PAINT_COLORS.get(n)
+    return tuple(int(c[1][i:i + 2], 16) for i in (1, 3, 5)) if c else None
+
+
+def object_rgb(o):
+    """Colour an object is drawn in: its paint when it has one (dyeable items only: kit roofs carry the same bits
+    for something else), else the average of its icon."""
+    if o.extra & 0xFF and pi.dyeable(o.item):
+        c = paint_rgb(o.extra & 0xFF)
+        if c:
+            return c
+    return look().item_color(o.item) if o.item else (150, 146, 140)
 
 
 # ---------------------------------------------------------------------------------------------------- detail tiles
@@ -404,18 +453,20 @@ def object_style(o):
     return 'item'
 
 
-def render_objects(isl):
-    """RGBA image, one pixel per block: placed objects tinted with their icon colour (for mid zoom)."""
-    L = look()
+def render_objects(isl, layer_y=None):
+    """RGBA image, one pixel per block: placed objects tinted with their icon colour or paint (for mid zoom).
+    With layer_y (one-layer view), objects that do not reach that height are faint."""
     img = Image.new('RGBA', (isl.width, isl.height), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
     for o in sorted(isl.objects, key=lambda o: o.y + o.h):
         if o.y > isl.cut or isl.crosses_cut(o):
             continue
         x0, z0, x1, z1 = o.box
-        c = L.item_color(o.item) if o.item else (150, 146, 140)
+        c = object_rgb(o)
         st = object_style(o)
         a = {'plant': 150, 'flat': 170, 'struct': 215, 'roof': 235}.get(st, 225)
+        if layer_y is not None and not o.covers_y(layer_y):
+            a = a * 2 // 5
         dr.rectangle((x0 - isl.x0, z0 - isl.z0, x1 - isl.x0, z1 - isl.z0), fill=c + (a,))
     return img
 

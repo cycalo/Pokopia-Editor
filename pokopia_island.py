@@ -5,7 +5,12 @@ Island file layout (decompressed, own findings from real saves, 2026-11-18):
 - 0x58771F  i32 count of placed-object records in use (record 0 is an empty dummy).
 - 0x587723  placed-object pool, 0xC8000 x 16 bytes: u32 link, u32 location, u32 state, u32 extra.
             location = variation (12 bits) | flag << 12 | x << 13 | y << 18 | z << 25 | direction << 30 (x, z inside the chunk)
+                       direction: the side the object faces, 0 = south (+z), 1 = east (+x), 2 = north, 3 = west
+                       (sofas and chairs face their tables that way in real saves, 2026-11-30)
             state    = kind (4 bits) | handle << 4 (20 bits) | flags << 24
+            extra    = paint (8 bits) | part 2 colour (5 bits) << 8 | part 3 colour (5 bits) << 13 | other flags above.
+                       The same fields as a bag item's paint (bits 13-30 of a bag slot), shifted down: values seen in
+                       real saves fit them (pattern 127 on a chest, part 2 colour 24 on roofs). Untested in game.
             link     = index of the previous record in the same chunk, 0xFFFFFFFF for the first one.
             The game loads handle h < count from record points[h] when that index is below the count too
             (confirmed in game 2026-11-18: records whose handle was not below the count did not appear).
@@ -57,6 +62,59 @@ FREE_LINK = 0xFFFFFFFF
 NO_DATA = 255
 SEA_LEVEL = 31
 COMPRESS_LEVEL = 9            # smaller than the game's own file; the game reads any zlib stream
+FILL_LIMIT = 100000           # most columns one bucket fill may change
+LAYER_FILL_LIMIT = 60000      # most cells one bucket fill on a single layer may change
+FRONT = ((0, 1), (1, 0), (0, -1), (-1, 0))   # (dx, dz) an object facing each direction looks towards
+DIR_NAMES = ('south', 'east', 'north', 'west')
+
+# paint on placed objects (the "extra" word), same numbering as bag items
+PAINT_MASK = 0xFF | 0x1F << 8 | 0x1F << 13
+PAINT_COLORS = getattr(ps, 'PAINT_COLORS', None) or {   # number: (name on the paint balloon, swatch)
+    1: ('white', '#f2f2ee'), 2: ('red', '#e0302c'), 3: ('blue', '#2f5fe0'), 4: ('yellow', '#f2c81e'),
+    5: ('green', '#3aa83c'), 6: ('aquamarine', '#2fc4a2'), 7: ('orange', '#f2802a'), 8: ('purple', '#8a4ad8'),
+    9: ('brown', '#8a5530'), 10: ('cyan', '#30c0e8'), 11: ('rose', '#d8345a'), 12: ('lime', '#9cd832'),
+    13: ('beige', '#e0c896'), 14: ('plum', '#7a2a5c'), 15: ('navy', '#1e2e78'), 16: ('black', '#222226'),
+    17: ('gray', '#8c8c94'), 18: ('pink', '#f48ac8'),
+}
+
+
+def unpack_paint(extra):
+    """(paint, part 2, part 3) of a placed object's extra word; 0 = the item's own colour."""
+    return extra & 0xFF, extra >> 8 & 0x1F, extra >> 13 & 0x1F
+
+
+def pack_paint(paint, part2, part3):
+    if not (0 <= paint <= 181 and 0 <= part2 <= 29 and 0 <= part3 <= 29):
+        raise EditError(f'Paint out of range: {paint}, {part2}, {part3}')
+    return paint | part2 << 8 | part3 << 13
+
+
+def paint_label(v):
+    if not v:
+        return 'own colour'
+    if v in PAINT_COLORS:
+        return PAINT_COLORS[v][0]
+    return f'pattern {v}' if v >= 32 else f'colour {v}'
+
+
+_DYEABLE = None
+
+
+def dyeable(item):
+    """True if the item takes paint (data/item_paint.bin, tools/extract_item_paint.py). Without that file every item
+    counts as dyeable."""
+    global _DYEABLE
+    if _DYEABLE is None:
+        try:
+            with open(os.path.join(DATA, 'item_paint.bin'), 'rb') as f:
+                _DYEABLE = f.read()
+        except OSError:
+            _DYEABLE = b''
+    if not item:
+        return False
+    if not _DYEABLE:
+        return True
+    return item < len(_DYEABLE) and bool(_DYEABLE[item])
 
 # block kinds (data/blocks.bin)
 K_NONE, K_TERRAIN, K_BUILD, K_LIQUID = 0, 1, 2, 3
@@ -149,6 +207,13 @@ class PlacedObject:
     @property
     def name(self):
         return ps.item_name(self.item) if self.item else f'structure part {self.var}'
+
+    @property
+    def paint(self):
+        return unpack_paint(self.extra)
+
+    def covers_y(self, y):
+        return self.y <= y < self.y + self.h
 
     def cells(self):
         """(wx, wy, wz, u, v, t) for every cell this object occupies."""
@@ -318,11 +383,68 @@ class Island:
                             yield o
 
     def set_cut(self, y):
-        """Look inside: ignore everything above height y (127 = see everything). Rescans the surface."""
+        """Look inside: ignore everything above height y (127 = see everything). Returns the columns whose surface
+        changed, an empty set if nothing did, or None when the whole surface was read again."""
         y = max(1, min(127, int(y)))
-        if y != self.cut:
-            self.cut = y
-            self._scan()
+        if y == self.cut:
+            return set()
+        old, self.cut = self.cut, y
+        if old < y <= old + 8:
+            return self._cut_up(old, y)
+        if y < old <= y + 8:
+            cols = self._cut_down(y)
+            if cols is not None:
+                for wx, wz in cols:
+                    self._scan_column(wx, wz)
+                return cols
+        self._scan()
+        return None
+
+    def _cut_up(self, old, new):
+        """Raise the look-inside height: blocks and liquids in the newly shown layers become the surface where they
+        are (lower layers first, so the highest wins). Returns the columns that changed."""
+        d, CLS, W = self.d, self.cls_table, self.width
+        top_h, top_id, floor_h, floor_id = self.top_h, self.top_id, self.floor_h, self.floor_id
+        out = set()
+        for ci, slot in self.alloc:
+            base = GRID + slot * CHUNK_BYTES
+            ox, oz = (ci & 63) * 32, (ci >> 6) * 32
+            px0, pz0 = ox - self.x0, oz - self.z0
+            for yy in range(old + 1, new + 1):
+                o = base + yy * PLANE
+                pl = d[o:o + PLANE]
+                if pl == ZERO_PLANE:
+                    continue
+                for k in range(1024):
+                    j = k * 3
+                    bid = (pl[j] | pl[j + 1] << 8) & ID_MASK
+                    c = CLS[bid]
+                    if c == C_SOLID:
+                        p = (pz0 + (k >> 5)) * W + px0 + (k & 31)
+                        top_h[p], top_id[p], floor_h[p], floor_id[p] = yy, bid, yy, bid
+                    elif c == C_LIQUID:
+                        p = (pz0 + (k >> 5)) * W + px0 + (k & 31)
+                        top_h[p], top_id[p] = yy, bid
+                        if floor_h[p] == NO_DATA:
+                            floor_h[p], floor_id[p] = 0, bid
+                    else:
+                        continue
+                    out.add((ox + (k & 31), oz + (k >> 5)))
+        return out
+
+    def _cut_down(self, new, most=120000):
+        """Columns whose surface lies above the new look-inside height (None if there are too many: reading
+        everything again is quicker then)."""
+        out = []
+        W = self.width
+        m = self.top_h.translate(bytes(1 if new < v != NO_DATA else 0 for v in range(256)))
+        i = m.find(1)
+        while i >= 0:
+            out.append((self.x0 + i % W, self.z0 + i // W))
+            if len(out) > most:
+                return None
+            i = m.find(1, i + 1)
+        return set(out)
 
     def visible(self, o):
         return o.y <= self.cut
@@ -462,11 +584,14 @@ class Island:
         p = pz * self.width + px_
         self.top_h[p] = self.floor_h[p] = NO_DATA
         self.top_id[p] = self.floor_id[p] = 0
-        if not self.has_chunk(wx, wz):
+        s = self.cmap[(wz >> 5) * 64 + (wx >> 5)]
+        if s == 0xFFFF:
             return
-        CLS, liq = self.cls_table, None
+        d, CLS, liq = self.d, self.cls_table, None
+        o = GRID + s * CHUNK_BYTES + (self.cut * 1024 + (wz & 31) * 32 + (wx & 31)) * 3
         for y in range(self.cut, -1, -1):
-            bid = self.get_cell(wx, y, wz) & ID_MASK
+            bid = (d[o] | d[o + 1] << 8) & ID_MASK
+            o -= PLANE
             c = CLS[bid]
             if c == C_SOLID:
                 if liq:
@@ -782,6 +907,174 @@ class Island:
                 n += k
         return n
 
+    # ------------------------------------------------------------------ single layers (caves, floating islands)
+    def put_blocks(self, cols, y, bid):
+        """Put a block at height y in each column, whatever is there now (air, liquid or another block).
+        Cells taken by placed objects are left alone. Returns the count."""
+        if self.cls(bid) != C_SOLID or bid in (AIR, BEDROCK, OBJECT):
+            raise EditError('Pick a terrain or building block.')
+        if not 1 <= y <= 127:
+            raise EditError('Blocks go between Y 1 and Y 127.')
+        n = 0
+        for wx, wz in cols:
+            c = self.get_cell(wx, y, wz)
+            if c is None or self.cls_table[c & ID_MASK] == C_OBJECT or c & ID_MASK == bid:
+                continue
+            self.set_cell(wx, y, wz, bid | PLAYER)
+            n += 1
+        return n
+
+    def remove_blocks(self, cols, y):
+        """Empty height y in each column (blocks and liquids). Blocks with an object standing on them stay, like the
+        ground tool does; next to water the hole fills with that water. Returns the count."""
+        if y < 1:
+            return 0
+        n = 0
+        for wx, wz in cols:
+            c = self.get_cell(wx, y, wz)
+            if c is None:
+                continue
+            k = self.cls_table[c & ID_MASK]
+            if k == C_AIR or k == C_OBJECT:
+                continue
+            if k == C_SOLID:
+                above = self.get_cell(wx, y + 1, wz)
+                if above is not None and self.cls_table[above & ID_MASK] == C_OBJECT:
+                    continue
+                self.set_cell(wx, y, wz, self._fill_for(wx, y, wz))
+            else:
+                self.set_cell(wx, y, wz, AIR)
+            n += 1
+        return n
+
+    def fill_surface(self, wx, wz, same_height=False, limit=FILL_LIMIT):
+        """Bucket fill area: columns joined to (wx, wz) whose ground is the same block, on the same side of the water
+        line (and at the same height when asked). Returns (columns, complete); complete is False past the limit."""
+        W, H = self.width, self.height
+        px_, pz = wx - self.x0, wz - self.z0
+        if not (0 <= px_ < W and 0 <= pz < H):
+            return [], True
+        th, fh, fid = self.top_h, self.floor_h, self.floor_id
+        p0 = pz * W + px_
+        if th[p0] == NO_DATA:
+            return [], True
+        bid, wet, h0 = fid[p0], th[p0] != fh[p0], fh[p0]
+        seen = bytearray(W * H)
+        seen[p0] = 1
+        stack, out, N = [p0], [], W * H
+        while stack:
+            p = stack.pop()
+            out.append(p)
+            if len(out) > limit:
+                return [(self.x0 + q % W, self.z0 + q // W) for q in out], False
+            x = p % W
+            for q in (p - 1 if x else -1, p + 1 if x < W - 1 else -1, p - W, p + W):
+                if 0 <= q < N and not seen[q]:
+                    seen[q] = 1
+                    if (fid[q] == bid and th[q] != NO_DATA and (th[q] != fh[q]) == wet
+                            and (not same_height or fh[q] == h0)):
+                        stack.append(q)
+        return [(self.x0 + p % W, self.z0 + p // W) for p in out], True
+
+    def fill_layer(self, wx, y, wz, limit=LAYER_FILL_LIMIT):
+        """Bucket fill area on one layer: cells at height y joined to (wx, wz) holding the same block (or air).
+        Returns (columns, complete)."""
+        c = self.get_cell(wx, y, wz)
+        if c is None:
+            return [], True
+        bid = c & ID_MASK
+        if self.cls_table[bid] == C_OBJECT:
+            return [], True
+        seen = {(wx, wz)}
+        stack, out = [(wx, wz)], []
+        get = self.get_cell
+        while stack:
+            x, z = stack.pop()
+            out.append((x, z))
+            if len(out) > limit:
+                return out, False
+            for nb in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+                if nb not in seen:
+                    seen.add(nb)
+                    cc = get(nb[0], y, nb[1])
+                    if cc is not None and cc & ID_MASK == bid:
+                        stack.append(nb)
+        return out, True
+
+    def layer_state(self, wx, y, wz):
+        """('block' | 'liquid' | 'object' | 'empty', block id) at one cell, or None outside the island."""
+        c = self.get_cell(wx, y, wz)
+        if c is None:
+            return None
+        bid = c & ID_MASK
+        k = self.cls_table[bid]
+        return ({C_SOLID: 'block', C_LIQUID: 'liquid', C_OBJECT: 'object'}.get(k, 'empty'), bid)
+
+    def _chunk_rect(self, x0, z0, x1, z1):
+        """(chunk index, slot) for allocated chunks overlapping a world rectangle (inclusive)."""
+        out = []
+        for cz in range(max(0, z0 >> 5), min(63, z1 >> 5) + 1):
+            for cx in range(max(0, x0 >> 5), min(63, x1 >> 5) + 1):
+                s = self.cmap[cz * 64 + cx]
+                if s != 0xFFFF:
+                    out.append((cz * 64 + cx, s))
+        return out
+
+    def built_cells(self, x0, z0, x1, z1):
+        """[(x, y, z, cell)] for everything built in a world rectangle (all heights): building blocks (walls,
+        floors, roads, also those a house kit or a quest put there, which carry no player flag) and any block or
+        liquid with the player flag (paths painted into the ground, dug ponds). The island's own ground and water
+        are left out, and so are cells taken by placed objects, which bring their own."""
+        d, CLS, out = self.d, self.cls_table, []
+        build = bytes(1 if k == K_BUILD else 0 for _, k in _blocks())
+        for ci, slot in self._chunk_rect(x0, z0, x1, z1):
+            base = GRID + slot * CHUNK_BYTES
+            ox, oz = (ci & 63) * 32, (ci >> 6) * 32
+            ks = [k for k in range(1024) if x0 <= ox + (k & 31) <= x1 and z0 <= oz + (k >> 5) <= z1]
+            for y in range(1, 128):
+                o = base + y * PLANE
+                pl = d[o:o + PLANE]
+                if pl == ZERO_PLANE:
+                    continue
+                for k in ks:
+                    j = k * 3
+                    cell = pl[j] | pl[j + 1] << 8 | pl[j + 2] << 16
+                    bid = cell & ID_MASK
+                    c = CLS[bid]
+                    if (c == C_SOLID and (build[bid] or cell & PLAYER)) or (c == C_LIQUID and cell & PLAYER):
+                        out.append((ox + (k & 31), y, oz + (k >> 5), cell))
+        return out
+
+    player_cells = built_cells
+
+    def natural_ground(self, x0, z0, x1, z1):
+        """{(x, z): height of the island's own ground} for a world rectangle: the highest solid block that is
+        neither a building block nor placed by the player."""
+        d, CLS = self.d, self.cls_table
+        build = bytes(1 if k == K_BUILD else 0 for _, k in _blocks())
+        out = {}
+        for ci, slot in self._chunk_rect(x0, z0, x1, z1):
+            base = GRID + slot * CHUNK_BYTES
+            ox, oz = (ci & 63) * 32, (ci >> 6) * 32
+            rem = [k for k in range(1024) if x0 <= ox + (k & 31) <= x1 and z0 <= oz + (k >> 5) <= z1]
+            for y in range(127, -1, -1):
+                if not rem:
+                    break
+                o = base + y * PLANE
+                pl = d[o:o + PLANE]
+                if pl == ZERO_PLANE:
+                    continue
+                nxt = []
+                for k in rem:
+                    j = k * 3
+                    bid = (pl[j] | pl[j + 1] << 8) & ID_MASK
+                    if CLS[bid] == C_SOLID and not pl[j + 2] & 0x10 and not build[bid]:
+                        out[(ox + (k & 31), oz + (k >> 5))] = y
+                    else:
+                        nxt.append(k)
+                rem = nxt
+        return out
+
     # ------------------------------------------------------------------ object edits
     def _rec(self, i):
         return struct.unpack_from('<IIII', self.d, PART_POOL + i * 16)
@@ -816,6 +1109,22 @@ class Island:
     def template_for(self, var):
         return self.templates.get(var)
 
+    def _learn_template(self, var, tpl):
+        """Take on an object's cells from a copy (maybe from another island): its collision block ids count as
+        object cells here too, not as ground."""
+        if var not in self.templates:
+            self.templates[var] = dict(tpl)
+        tab = _blocks()
+        ct = None
+        for c in tpl.values():
+            bid = c & ID_MASK
+            if bid not in (AIR, BEDROCK, OBJECT) and not tab[bid][1] and bid not in self.proxies:
+                self.proxies.add(bid)
+                ct = ct or bytearray(self.cls_table)
+                ct[bid] = C_OBJECT
+        if ct is not None:
+            self.cls_table = bytes(ct)
+
     def _cells_of(self, var, x, y, z, d):
         _, w, h, dp = part_size(var)
         for u in range(w):
@@ -824,8 +1133,9 @@ class Island:
                 for t in range(h):
                     yield wx, y + t, wz, u, v, t
 
-    def blocked(self, var, x, y, z, d, ignore=()):
-        """None if the object fits there, else a reason. Cells of objects in `ignore` (handles) count as free."""
+    def blocked(self, var, x, y, z, d, ignore=(), solid_ok=False):
+        """None if the object fits there, else a reason. Cells of objects in `ignore` (handles) count as free;
+        with solid_ok, terrain in the way is not a reason (a paste that levels the ground first)."""
         if not (0 <= y and y + part_size(var)[2] <= 128):
             return 'Too high or too low.'
         mine = set()
@@ -847,7 +1157,7 @@ class Island:
             if c is None:
                 return 'Part of it would be outside the island.'
             k = self.cls_table[c & ID_MASK]
-            if k == C_SOLID:
+            if k == C_SOLID and not solid_ok:
                 return 'Something solid is in the way.'
             if k == C_OBJECT and (wx, wy, wz) not in mine:
                 return 'Another object is in the way.'
@@ -937,9 +1247,11 @@ class Island:
                     raise EditError('No spare object handles left on this island.')
                 self._swap_handles(i, j)
 
-    def add_object(self, var, x, y, z, d, like=None, exact=False):
-        """Place a new object at the end of the pool. Kind and extra state come from `like` (an existing object of
-        the same kind, found automatically if not given); its flags too when `exact` (duplicates). Returns the handle."""
+    def add_object(self, var, x, y, z, d, like=None, exact=False, state=None, tpl=None):
+        """Place a new object at the end of the pool. Kind and extra state come from `state` (kind, flags, extra),
+        else from `like` (an existing object of the same kind, found automatically if not given); its flags too when
+        `exact` (duplicates). `tpl` gives the object's own cells {(u, v, t): cell} (copies from another island).
+        Returns the handle."""
         if var <= 0 or var >= 4096:
             raise EditError('Unknown object.')
         why = self.blocked(var, x, y, z, d)
@@ -948,9 +1260,14 @@ class Island:
         n = self.count()
         if n + 1 >= PART_CAP:
             raise EditError('This island has no room for more objects.')
-        if like is None:
-            like = next((o for o in self.objects if o.var == var), None)
-        kind, flags, extra = (like.kind, like.flags if exact else like.flags & 0x0F, like.extra) if like else (4, 0, 0)
+        if state is not None:
+            kind, flags, extra = state
+        else:
+            if like is None:
+                like = next((o for o in self.objects if o.var == var), None)
+            kind, flags, extra = (like.kind, like.flags if exact else like.flags & 0x0F, like.extra) if like else (4, 0, 0)
+        if tpl is not None:
+            self._learn_template(var, tpl)
         # the new record sits at index n and needs a handle the game will load: at most n (count becomes n + 1)
         h = self._parked(n)
         if h is None or h > n:
@@ -973,7 +1290,7 @@ class Island:
         self._set_point(h, (n << 12) | ch)
         self._put(PART_COUNT, struct.pack('<i', n + 1))
         self._normalize()
-        self._write_cells(var, x, y, z, d, self.templates.get(var))
+        self._write_cells(var, x, y, z, d, tpl if tpl is not None else self.templates.get(var))
         self._relink([ch])
         self._read_objects()
         return h
@@ -1039,24 +1356,76 @@ class Island:
         self._relink(chunks)
         self._read_objects()
 
+    def own_cells(self, o):
+        """{(u, v, t): cell} the object writes into the voxel grid (its collision cells)."""
+        own = {}
+        for wx, wy, wz, u, v, t in o.cells():
+            c = self.get_cell(wx, wy, wz)
+            if c is not None and self.cls_table[c & ID_MASK] == C_OBJECT:
+                own[(u, v, t)] = c
+        return own
+
     def duplicate_objects(self, handles, dx, dz):
         """Copy objects, shifted by (dx, dz). Returns the new handles."""
         src = [self.by_handle[h] for h in handles if h in self.by_handle]
         out = []
         for o in sorted(src, key=lambda o: o.y):
-            tpl_keep = self.templates.get(o.var)
-            own = {}
-            for wx, wy, wz, u, v, t in o.cells():
-                c = self.get_cell(wx, wy, wz)
-                if c is not None and self.cls_table[c & ID_MASK] == C_OBJECT:
-                    own[(u, v, t)] = c
-            self.templates[o.var] = own
-            try:
-                out.append(self.add_object(o.var, o.x + dx, o.y, o.z + dz, o.dir, like=o, exact=True))
-            finally:
-                if tpl_keep is not None:
-                    self.templates[o.var] = tpl_keep
+            out.append(self.add_object(o.var, o.x + dx, o.y, o.z + dz, o.dir,
+                                       state=(o.kind, o.flags, o.extra), tpl=self.own_cells(o)))
         return out
+
+    def set_paint(self, handles, part, value):
+        """Set one colour of objects: part 0 = paint (colour 1-18 or a pattern), 1 = part 2, 2 = part 3; 0 = the
+        item's own colour. Returns how many objects changed."""
+        n = 0
+        for h in handles:
+            o = self.by_handle.get(h)
+            if not o:
+                continue
+            link, loc, st, ex = self._rec(o.index)
+            p = list(unpack_paint(ex))
+            p[part] = value
+            new = (ex & ~PAINT_MASK & 0xFFFFFFFF) | pack_paint(*p)
+            if new != ex:
+                self._set_rec(o.index, (link, loc, st, new))
+                n += 1
+        if n:
+            self._read_objects()
+        return n
+
+    def paste(self, plan):
+        """Build a pasted blueprint (pokopia_blueprint.Plan): level the ground, put the blocks, then the objects.
+        Raises EditError half way; the caller rolls back. Returns (objects, blocks) placed."""
+        for h in sorted(getattr(plan, 'clear', ()) or (), key=lambda h: -self.by_handle[h].index
+                        if h in self.by_handle else 0):
+            if h in self.by_handle:
+                self.remove_object(h)
+        if plan.level:
+            for wx, wz in plan.cols:
+                t = self._top_solid(wx, wz)
+                if t and t[0] != plan.ground:
+                    self.level_ground([(wx, wz)], plan.ground)
+            self.refresh()
+        nb = 0
+        for wx, y, wz, cell in plan.blocks:
+            c = self.get_cell(wx, y, wz)
+            if c is None or not 1 <= y <= 127 or self.cls_table[c & ID_MASK] == C_OBJECT:
+                continue
+            if c != cell:
+                self.set_cell(wx, y, wz, cell | PLAYER)
+                nb += 1
+        self.refresh()
+        handles = []
+        for var, x, y, z, d, state, tpl in sorted(plan.objects, key=lambda t: t[2]):
+            if plan.level:
+                # terrain may still be where an object goes (overhangs, a steep hill, parts of the build that sat
+                # below the ground where it was copied): make room, as the original had
+                for wx, wy, wz, *_ in self._cells_of(var, x, y, z, d):
+                    c = self.get_cell(wx, wy, wz)
+                    if c is not None and wy > 0 and self.cls_table[c & ID_MASK] == C_SOLID:
+                        self.set_cell(wx, wy, wz, AIR)
+            handles.append(self.add_object(var, x, y, z, d, state=state, tpl=tpl))
+        return handles, nb
 
 
 def load(path, area, progress=None):
