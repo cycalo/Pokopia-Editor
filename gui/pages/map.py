@@ -37,7 +37,7 @@ ARROW_ZOOM = 10.0     # facing arrows on objects from here
 EDGE_ZOOM = 6.0       # outlines between full and empty cells in the one-layer view from here
 MIN_ZOOM, MAX_ZOOM = 0.2, 64.0
 TOOLS = [('select', 'Select and move', 'V'), ('place', 'Place objects', 'P'), ('habitat', 'Make a habitat', 'T'),
-         ('paint', 'Paint ground', 'B'), ('height', 'Ground height', 'H'), ('stamp', 'Paste and blueprints', 'S'),
+         ('paint', 'Paint ground', 'B'), ('height', 'Ground height', 'H'), ('stamp', 'Blueprints', 'S'),
          ('pick', 'Pick', 'I')]
 HEIGHT_MODES = [('raise', 'Raise', 'Each click or stroke adds one layer of ground'),
                 ('lower', 'Lower', 'Each click or stroke takes one layer away'),
@@ -143,24 +143,23 @@ def tool_icon(kind, color, size=22):
         p.drawRoundedRect(QRectF(-s * .13, -s * .42, s * .26, s * .3), 4, 4)
         p.restore()
     elif kind == 'stamp':
-        # a blueprint sheet: grid lines and a folded corner
+        # a blueprint: a sheet with a folded corner and a house drawn on it
         sheet = QPainterPath()
-        sheet.moveTo(s * .16, s * .12)
-        sheet.lineTo(s * .64, s * .12)
-        sheet.lineTo(s * .84, s * .32)
-        sheet.lineTo(s * .84, s * .88)
-        sheet.lineTo(s * .16, s * .88)
+        sheet.moveTo(s * .14, s * .1)
+        sheet.lineTo(s * .66, s * .1)
+        sheet.lineTo(s * .86, s * .3)
+        sheet.lineTo(s * .86, s * .9)
+        sheet.lineTo(s * .14, s * .9)
         sheet.closeSubpath()
-        p.setBrush(QColor(c.red(), c.green(), c.blue(), 60))
+        p.setBrush(QColor(c.red(), c.green(), c.blue(), 55))
         p.drawPath(sheet)
         p.setBrush(Qt.NoBrush)
-        p.drawLine(QPointF(s * .64, s * .12), QPointF(s * .64, s * .32))
-        p.drawLine(QPointF(s * .64, s * .32), QPointF(s * .84, s * .32))
-        p.setPen(QPen(c, 1.1))
-        for f in (.46, .66):
-            p.drawLine(QPointF(s * .16, s * f), QPointF(s * .84, s * f))
-        for f in (.38, .6):
-            p.drawLine(QPointF(s * f, s * .32), QPointF(s * f, s * .88))
+        p.drawPolyline(QPolygonF([QPointF(s * .66, s * .1), QPointF(s * .66, s * .3), QPointF(s * .86, s * .3)]))
+        p.setPen(QPen(c, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline(QPolygonF([QPointF(s * .28, s * .56), QPointF(s * .5, s * .38), QPointF(s * .72, s * .56)]))
+        p.drawPolyline(QPolygonF([QPointF(s * .34, s * .51), QPointF(s * .34, s * .76), QPointF(s * .66, s * .76),
+                                  QPointF(s * .66, s * .51)]))
+        p.drawLine(QPointF(s * .5, s * .76), QPointF(s * .5, s * .63))
     p.end()
     return pm
 
@@ -1379,7 +1378,7 @@ class ToolBox(QFrame):
         for b in self.page.tool_btns.values():
             b.setText(b.property('label') if on else '')
             b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if on else Qt.ToolButtonIconOnly)
-            b.setMinimumWidth(190 if on else 0)
+            b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.property('label')) + 60 if on else 0)
         self.adjustSize()
         self.raise_()
 
@@ -1505,6 +1504,42 @@ class IconGrid(QListWidget):
                            f'QListWidget::item {{ border-radius: 8px; }}'
                            f'QListWidget::item:hover {{ background: {T.P["tilehi"]}; }}'
                            f'QListWidget::item:selected {{ background: {T.P["sel"]}; border: 1px solid {T.P["accent"]}; }}')
+
+
+class PanelStack(QWidget):
+    """Tool panels on top of each other, one showing. Unlike QStackedWidget, hidden panels take no room, so the
+    card is only as tall and wide as the panel in use."""
+
+    def __init__(self):
+        super().__init__()
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(0)
+        self.pages, self.cur = [], None
+
+    def addWidget(self, w):
+        self.pages.append(w)
+        self.lay.addWidget(w)
+        w.setVisible(self.cur is None)
+        if self.cur is None:
+            self.cur = w
+
+    def setCurrentWidget(self, w):
+        if w is self.cur:
+            return
+        for p in self.pages:
+            p.setVisible(p is w)
+        self.cur = w
+        self.updateGeometry()
+
+    def currentWidget(self):
+        return self.cur
+
+    def count(self):
+        return len(self.pages)
+
+    def widget(self, i):
+        return self.pages[i]
 
 
 class PaintPicker(QWidget):
@@ -1723,8 +1758,7 @@ class MapPage(Page):
         sl.addWidget(zc)
         # tool panel
         self.tool_card = W.Card('Select', None, T.G['edit'], padding=12)
-        self.tool_stack = QStackedWidget()
-        self.tool_stack.currentChanged.connect(self._fit_stack)
+        self.tool_stack = PanelStack()
         self.tool_card.body.addWidget(self.tool_stack)
         self.build_select_panel()
         self.build_place_panel()
@@ -1779,12 +1813,8 @@ class MapPage(Page):
 
     # ---------- side panels ----------
     def _fit_stack(self, _=None):
-        from PySide6.QtWidgets import QSizePolicy
-        cur = self.tool_stack.currentWidget()
-        for i in range(self.tool_stack.count()):
-            w = self.tool_stack.widget(i)
-            w.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred if w is cur else QSizePolicy.Ignored)
-        self.tool_stack.adjustSize()
+        """The tool panel takes the size of the panel showing (the stack lays out only that one)."""
+        self.tool_stack.updateGeometry()
 
     def build_select_panel(self):
         w = QWidget()
@@ -2085,9 +2115,11 @@ class MapPage(Page):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
         self.bp_list = QListWidget()
-        self.bp_list.setIconSize(QSize(44, 44))
-        self.bp_list.setMinimumHeight(250)
-        self.bp_list.setStyleSheet('QListWidget::item { padding: 4px 6px; border-radius: 8px; }'
+        self.bp_list.setIconSize(QSize(52, 52))
+        self.bp_list.setMinimumHeight(330)
+        self.bp_list.setSpacing(1)
+        self.bp_list.setStyleSheet('QListWidget { background: transparent; border: none; }'
+                                   'QListWidget::item { padding: 5px 6px; border-radius: 10px; }'
                                    f'QListWidget::item:hover {{ background: {T.P["tilehi"]}; }}'
                                    f'QListWidget::item:selected {{ background: {T.P["sel"]}; color: {T.P["text"]}; }}')
         self.bp_list.currentItemChanged.connect(self.blueprint_chosen)
@@ -2119,10 +2151,10 @@ class MapPage(Page):
                                     'cross while you aim). Trees, fences, furniture and buildings always stop it.')
         self.clear_check.toggled.connect(lambda _: self.replan())
         v.addWidget(self.clear_check)
-        v.addWidget(W.label('Click the map to build it, as often as you like. R turns it, Page Up / Page Down '
-                            'raise or lower it. Right-click or Esc to stop.\n\nTo make a blueprint: with Select, '
-                            'Shift-drag a box around a build, then Copy (Ctrl+C) or Save blueprint. Blueprints are '
-                            'files, so they work in any save and can be shared.', 'muted', wrap=True))
+        v.addWidget(W.label('Click the map to build it.  R turns it, Page Up / Down raise or lower it, '
+                            'right-click stops.', 'small', wrap=True))
+        v.addWidget(W.label('New blueprint: Select, Shift-drag a box around a build, Save blueprint. They are files '
+                            'in your Documents, usable in any save and easy to share.', 'muted', wrap=True))
         self.tool_stack.addWidget(w)
         self.stamp_panel = w
 
@@ -3002,8 +3034,7 @@ class MapPage(Page):
                     self._menu_habitat = hab
                     self.hab_box.setVisible(True)
                     i = px.occupant(self.c, self.area, hab.uid)
-                    self.hab_move.setText(f'Swap the {hab.name} resident…' if i is not None
-                                          else f'Move a resident into the {hab.name}…')
+                    self.hab_move.setText('Swap in another resident…' if i is not None else 'Move a resident in…')
             else:
                 cnt = Counter(o.name for o in sel)
                 self.sel_icon.setPixmap(T.glyph_pixmap(T.G['grid'], 26, T.P['accent']))
@@ -3812,60 +3843,80 @@ class MapPage(Page):
             self._bp_cache = pbp.list_saved()
         return self._bp_cache
 
-    def blueprint_thumb(self, bp, size=44):
-        """Top view of a blueprint: its highest blocks and its objects, scaled into a square tile."""
+    def blueprint_thumb(self, bp, size=52):
+        """Top view of a blueprint on blueprint-blue paper: its highest blocks, then its objects, with a faint grid."""
         key = (id(bp), size, T.NAME)
         cache = self.__dict__.setdefault('_thumbs', {})
         if key in cache:
             return cache[key]
-        from PIL import Image, ImageDraw
         from gui.maprender import look, paint_rgb
         L = look()
-        img = Image.new('RGBA', (bp.w, bp.d), (0, 0, 0, 0))
+        r = 2.0
+        pm = QPixmap(int(size * r), int(size * r))
+        pm.setDevicePixelRatio(r)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor('#1d4f86'))
+        p.drawRoundedRect(QRectF(0, 0, size, size), 9, 9)
+        cell = (size - 10) / max(bp.w, bp.d)
+        ox, oz = (size - bp.w * cell) / 2, (size - bp.d * cell) / 2
+        p.setRenderHint(QPainter.Antialiasing, False)
+        if cell >= 3:
+            p.setPen(QPen(QColor(255, 255, 255, 34), 0))
+            for i in range(bp.w + 1):
+                p.drawLine(QPointF(ox + i * cell, oz), QPointF(ox + i * cell, oz + bp.d * cell))
+            for j in range(bp.d + 1):
+                p.drawLine(QPointF(ox, oz + j * cell), QPointF(ox + bp.w * cell, oz + j * cell))
+        p.setPen(Qt.NoPen)
         top = {}
         for x, y, z, c in bp.blocks:
             if (x, z) not in top or y > top[(x, z)][0]:
                 top[(x, z)] = (y, c)
-        px_ = img.load()
         for (x, z), (y, c) in top.items():
-            px_[x, z] = L.color(c & pi.ID_MASK) + (255,)
-        dr = ImageDraw.Draw(img)
+            p.setBrush(QColor(*L.color(c & pi.ID_MASK)))
+            p.drawRect(QRectF(ox + x * cell, oz + z * cell, cell, cell))
+        p.setRenderHint(QPainter.Antialiasing)
+        edge = QPen(QColor(255, 255, 255, 200), 0.8)
         for o in sorted(bp.objects, key=lambda o: o['y']):
             _, w, h, dp = pi.part_size(o['var'])
             x0, z0, x1, z1 = pi.box_of(o['x'], o['z'], o['dir'], w, dp)
             c = (paint_rgb(o['extra'] & 0xFF) if pi.dyeable(o['item']) else None) or \
                 (L.item_color(o['item']) if o['item'] else (176, 166, 150))
-            dr.rectangle((x0, z0, x1, z1), fill=c + (255,))
-        f = (size - 6) / max(bp.w, bp.d)
-        sw, sh = max(1, round(bp.w * f)), max(1, round(bp.d * f))
-        img = img.resize((sw, sh), Image.NEAREST if f >= 1 else Image.BOX)
-        pm = QPixmap(size, size)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(T.P['tile']))
-        p.drawRoundedRect(QRectF(0, 0, size, size), 8, 8)
-        p.drawImage((size - sw) // 2, (size - sh) // 2, pil_to_qimage(img))
+            p.setPen(edge if cell >= 2.5 else Qt.NoPen)
+            p.setBrush(QColor(*c))
+            p.drawRect(QRectF(ox + x0 * cell, oz + z0 * cell, (x1 - x0 + 1) * cell, (z1 - z0 + 1) * cell))
         p.end()
         cache[key] = pm
         return pm
+
+    def _bp_header(self, text):
+        it = QListWidgetItem(text)
+        it.setFlags(Qt.NoItemFlags)
+        it.setFont(T.font(7.5, QFont.Bold))
+        it.setForeground(QColor(T.P['muted']))
+        it.setSizeHint(QSize(10, 24))
+        self.bp_list.addItem(it)
 
     def fill_blueprints(self):
         self.bp_list.blockSignals(True)
         self.bp_list.clear()
         sel = None
         if self.clip:
-            it = QListWidgetItem(QIcon(self.blueprint_thumb(self.clip)), f'  Copied: {self.clip.name}\n  '
-                                                                          f'{self.clip.describe()}')
+            self._bp_header('COPIED  ·  CTRL+V')
+            it = QListWidgetItem(QIcon(self.blueprint_thumb(self.clip)), f'{self.clip.name}\n{self.clip.describe()}')
             it.setData(Qt.UserRole, ('clip', None))
-            it.setToolTip(f'What you copied with Ctrl+C, from {self.clip.source}')
+            it.setToolTip(f'What you copied with Ctrl+C, from {self.clip.source}. Kept until you close the editor; '
+                          'save it with the Select tool to keep it.')
             self.bp_list.addItem(it)
             if self.paste_bp is self.clip:
                 sel = it
         saved = self.blueprints()
+        if saved:
+            self._bp_header('SAVED BLUEPRINTS')
         for bp in saved:
-            it = QListWidgetItem(QIcon(self.blueprint_thumb(bp)), f'  {bp.name}\n  {bp.describe()}')
+            it = QListWidgetItem(QIcon(self.blueprint_thumb(bp)), f'{bp.name}\n{bp.describe()}')
             it.setData(Qt.UserRole, ('file', bp.path))
             it.setToolTip(f'{bp.name}\nFrom {bp.source or "?"}' + (f', {bp.created[:10]}' if bp.created else '')
                           + f'\n{os.path.basename(bp.path)}')
@@ -3873,8 +3924,10 @@ class MapPage(Page):
             if self.paste_bp is not None and self.paste_bp.path == bp.path and self.paste_bp is not self.clip:
                 sel = it
         if not self.clip and not saved:
-            it = QListWidgetItem('  No blueprints yet.\n  Copy a build, or save one with the Select tool.')
+            it = QListWidgetItem('No blueprints yet.\n\nTo make one: pick Select, Shift-drag a box\naround a build, '
+                                 'then press Save blueprint.')
             it.setFlags(Qt.NoItemFlags)
+            it.setForeground(QColor(T.P['muted']))
             self.bp_list.addItem(it)
         if sel:
             self.bp_list.setCurrentItem(sel)

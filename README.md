@@ -156,7 +156,7 @@ On the Island Map:
 
 | Keys | Action | | Keys | Action |
 |---|---|---|---|---|
-| `V` `P` `T` `B` `H` `S` `I` | Select, Place, Habitat, Paint, Height, Paste and blueprints, Pick | | `L` | One layer at a time on or off |
+| `V` `P` `T` `B` `H` `S` `I` | Select, Place, Habitat, Paint, Height, Blueprints (paste), Pick | | `L` | One layer at a time on or off |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy, cut, paste (works across islands) | | `Page Up` / `Page Down` | Layer up or down (raise or lower a paste) |
 | `Shift`-drag | Box-select a build (with its walls and floors) | | `Alt` + wheel | Layer up or down |
 | `Shift`-click | Paint a straight line | | `[` `]` | Brush size |
