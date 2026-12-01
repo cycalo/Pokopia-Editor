@@ -26,11 +26,11 @@ Keyboard players can also set a key for "turn into", "turn back" and the ability
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.7.8.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.7.11.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, and 1.7.8 adds none, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, and 1.7.8 to 1.7.11 add none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.7.8 started` and `[play_as_pokemon] ready: ZL + L3 turns into Ditto and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.7.11 started` and `[play_as_pokemon] ready: ZL + L3 turns into Ditto and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -89,11 +89,17 @@ A Pokémon in deep water swims as the human does, with its own swimming animatio
 
 A Pokémon that can't swim in the game (Charizard, for example) is untested in deep water: with drowning skipped it may stay on the bottom. Turn back with ZL + L3 if that happens.
 
+**Jumping while swimming forward** (fixed in 1.7.9): only a Pokémon's swim idle has a jump; its moving swim animations have none, so R (jump) did nothing until you stopped. Now R while swimming forward at the surface starts the swim idle's jump itself, with the same upward speed the game gives it (`pkp.log`: `swimming: R while moving: the swim idle's jump (motion N)`).
+
+**Jumping out of the water** (1.7.11): the swim jump only rose about half a metre (the game's own swim jump, and the mod's while swimming forward), so Pokémon that swim low in the water couldn't reach the shore. Now it rises as high as the jump on land (`pkp.log`: `swimming: the jump out of the water as high as on land (speed 8.41 -> 13.17)`). Tested in game.
+
 ## Headbutting fruit trees (1.7.1)
 
 Headbutting a fruit tree while transformed played the animation, but no fruit fell. The human's Headbutt motion hits the tree at one frame of its animation, and a Pokémon's animation has no such frame. The mod now hits the fruit tree nearest the cell in front of you (within 2 cells) 0.4 seconds after the headbutt starts, with the same call the human's motion makes, so the tree shakes and drops its fruit. `pkp.log` notes `headbutt: the tree at (x, y, z) ...` or `headbutt: no fruit tree near ...`.
 
 **In Link Play** (fixed in 1.7.6): only the host's game makes fruit fall, and a guest's headbutt never reached it (the other games get a player's animations, not their actions). Now the host's mod watches each transformed guest's animation: when a guest plays the headbutt stand-in, the host hits the tree for them. Tested with three players: guests' headbutts drop fruit.
+
+**The headbutt animation** (1.7.10): instead of the stand-in (the transform's animation), a Pokémon headbutting a tree plays emote 32, "Powerful physical attack" (resident action 1016), when it has that animation; one without it keeps the stand-in. The hit still comes 0.4 s after the headbutt starts. In Link Play the host also takes that animation from a transformed guest as a headbutt, so the host and every guest need 1.7.10 (a guest playing emote 32 from the list while facing a fruit tree shakes it too). `pkp.log`: `headbutt: emote 32 (action 1016) instead of the stand-in: playing`. Tested in Link Play with two players: both see each other's headbutt, and the fruit falls.
 
 ## Residents following you (1.7.7)
 
@@ -106,7 +112,7 @@ Not with ZL held (the mod's combos), with an item in hand or during a talk. In L
 
 ## Emotes (1.7.7)
 
-The game's emote wheel (D-pad Down) only has the human's emotes, which a Pokémon can't play. While you're transformed, D-pad Down opens the mod's own list instead: the residents' emotes (about 50; each Pokémon has most of them), played on your Pokémon. Up / Down move, Left / Right move by 10, A plays it and the list stays open so you can try the next, B closes. Every emote plays once: one that loops (sleeping, for example) stops when it starts over (1.7.8; it stopped after 3 seconds before), and one that reaches an animation your Pokémon doesn't have stops there instead of hiding the model (1.7.8). Emote 2 is left out of the list: it hides the model and leaves it hidden. Emote 7 is "Come out" and emote 8 "Go back in" (your Pokémon vanishes until it comes out again). The entries are numbered for now ("Emote 12"); names will follow. ZL + D-pad Down is still the ability, and with an item in hand D-pad Down is the game's.
+The game's emote wheel (D-pad Down) only has the human's emotes, which a Pokémon can't play. While you're transformed, D-pad Down opens the mod's own list instead: the residents' emotes (about 50; each Pokémon has most of them), played on your Pokémon. Up / Down move, Left / Right move by 10, A plays it and the list stays open so you can try the next, B closes. Every emote plays once: one that loops (sleeping, for example) stops when it starts over (1.7.8; it stopped after 3 seconds before), and one that reaches an animation your Pokémon doesn't have stops there instead of hiding the model (1.7.8). Emote 2 is left out of the list: it hides the model and leaves it hidden. Since 1.7.9 each entry has a name after its number, as the testers described it ("Emote 4: Sleep (no intro)", "Emote 7: Come out of Poke Ball", "Emote 8: Go into Poke Ball": your Pokémon vanishes until it comes out again); the numbers stay the same. ZL + D-pad Down is still the ability, and with an item in hand D-pad Down is the game's.
 
 **Fixed in 1.7.8:**
 - Pokémon numbered 75 and up (Cramorant, for example) had an empty list ("... has no emotes this mod knows"): the mod asked the game about the wrong animation set. It now asks with the set the game itself uses (`pkp.log`: `emote list: <Pokémon>, motion set N: M emotes`).
@@ -166,7 +172,7 @@ Tested in Link Play with 1.4.0: transforming, walking, running, jumping and flyi
 
 **Crashes with three or four players** (fixed in 1.6.0): a game could crash (`pkp_crash.txt`: access violation reading `0xffffffffffffffff` in `f_71006a10e0`) right after another player changed into a Pokémon. Up to 1.5.0 the mod asked for the Pokémon form first and loaded its animations afterwards. But the game builds a model only when its animations are loaded: it threw the old model away, built nothing, and a job the game runs every frame for the four players kept using the thrown-away model until the mod built it again a few frames later. Usually that memory was still intact; when something had reused it, the game crashed. Every game sees every other player's changes, so with more players (and someone flicking through Pokémon) it became likely. Since 1.6.0 the mod loads a Pokémon's animations first and only then asks for the form, for your own character and the others', so the model is built once, with its animations. A model the game sets up by itself before they are loaded is built as the usual character for that moment instead. The animations stay loaded while the character is in that Pokémon (also while a talk turns you human) and are let go 3 seconds after it changes. The same applied to your own transformations, alone too, just far more rarely.
 
-**Other players' emotes and poses** (fixed in 1.7.7): a game sends the others the number of the animation it plays in that character's own list, and the others play it as the game's number for an animation. For the human both are the same; for a Pokémon they aren't, so the others saw your Pokémon's stand-in (its transform animation) for every emote. The new hook point `remote_motion` (`main+0x71B590`, where a game plays another player's animation) looks the number up in that player's own list first. Every player needs 1.7.7 for it.
+**Other players' emotes, follow calls, Water Gun and flying** (fixed in 1.7.9): the other players didn't see any of these animations on your Pokémon, only its walking and swimming (Link Play test of 1.7.8: the follow call, Water Gun's spray, the sleep emote and a flying Decidueye all missing; the sleeping host's eyes closed, nothing more). A game sends the others the number of the animation it plays in that character's own list, and the others play it by that same number: both games load the same list for the same Pokémon. 1.7.7 wrongly took it for the game's general animation number and changed it into that (the hook point `remote_motion`, `main+0x71B590`), so the other games looked for an animation that isn't in the list and played nothing. Flying broke the same way: in 1.4.0, before that change, the others saw your Pokémon fly. 1.7.9 passes the number on unchanged; the hook point stays, only for the log (`remote motion: player id ... record N (global G)`, once per change, for a player shown as a Pokémon). Every player needs 1.7.9 for it.
 
 Since 1.2.2 the mod only touches your own character's controls and form. Before, a transformed player's game could also act on the other players' characters, for example by stopping them from turning back.
 

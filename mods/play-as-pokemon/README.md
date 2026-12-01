@@ -56,15 +56,17 @@ Pokémon that hover or fly in the game (Charizard, Scyther, Noctowl, Venomoth, V
 
 Since 1.7.1 a Pokémon in deep water no longer gets stuck drowning, and Dive works as if learnt while you're transformed (no drowning bubbles, a level camera under water; your save is not changed). **ZL** dives and **ZR** rises under the surface; let go and you float back up. At the surface ZR does what it does on land. Full stick tilt swims fast at once, and flying down into water switches you to swimming. A Pokémon that can't swim in the game (Charizard, for example) is untested in deep water.
 
+Since 1.7.9 R jumps while you swim forward at the surface too (before, you had to stop first). Since 1.7.11 the jump out of the water is as high as the jump on land, so Pokémon that swim low in the water can reach the shore.
+
 ## Headbutting fruit trees
 
-Since 1.7.1 headbutting a fruit tree as a Pokémon drops its fruit, as it does for your character. Before, only the animation played.
+Since 1.7.1 headbutting a fruit tree as a Pokémon drops its fruit, as it does for your character. Before, only the animation played. Since 1.7.10 the Pokémon plays its "Powerful physical attack" (emote 32) for the headbutt instead of the transform animation.
 
 ## Talking and Link Play
 
 Talking to most Pokémon makes the game turn you back into your character: the conversation needs it. The mod lets it, and turns you back into your Pokémon once the conversation is over and you walk off.
 
-In Link Play every player needs the mod. Then the other players see your Pokémon, walking and moving with its own animations, and you see theirs. Ending a session while transformed leaves everyone's character as it should be (fixed in 1.5). With three or four players a game could crash right after another player changed Pokémon; 1.6 loads a Pokémon's animations before changing anyone into it, which fixes that. Since 1.7.1 an item another player picks up no longer sticks to their Pokémon's face (details in the [Recompia README](../../recompia/play-as-pokemon/README.md#link-play)).
+In Link Play every player needs the mod. Then the other players see your Pokémon, walking and moving with its own animations, and you see theirs. Ending a session while transformed leaves everyone's character as it should be (fixed in 1.5). With three or four players a game could crash right after another player changed Pokémon; 1.6 loads a Pokémon's animations before changing anyone into it, which fixes that. Since 1.7.9 the others see your Pokémon's emotes, follow call, ability animations and flying again (1.7.7 to 1.7.8 changed the animation number the game sends into one the other games couldn't find). Since 1.7.1 an item another player picks up no longer sticks to their Pokémon's face (details in the [Recompia README](../../recompia/play-as-pokemon/README.md#link-play)).
 
 ## Doors, crafting and the bag
 
