@@ -22,7 +22,7 @@ class BackupsPage(Page):
         lay.setSpacing(14)
         top = W.Card('Backups', '', T.G['history'], padding=14)
         self.top = top
-        top.actions.addWidget(W.button('Back up now', T.G['save'], self.backup, accent=True))
+        top.actions.addWidget(W.button('Back up now', T.G['save'], self.backup))
         top.actions.addWidget(W.button('Refresh', T.G['refresh'], self.refresh_list,
                                        tip='Read the backup folder again'))
         top.actions.addWidget(W.button('Open folder', T.G['folder'], self.open_folder))
@@ -34,16 +34,21 @@ class BackupsPage(Page):
         self.tv.header().setStretchLastSection(True)
         self.tv.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tv.itemSelectionChanged.connect(self.sel_changed)
-        self.tv.itemDoubleClicked.connect(lambda *_: self.compare())
         top.body.addWidget(self.tv, 1)
-        self.b_compare = W.button('Compare with the open save', T.G['compare'], self.compare)
-        self.b_restore = W.button('Restore…', T.G['restore'], self.restore, danger=True)
+        self.b_restore = W.button('Restore this backup…', T.G['restore'], self.restore, danger=True)
         self.b_delete = W.button('Delete…', T.G['delete'], self.delete, danger=True)
-        top.body.addLayout(W.hbox(self.b_compare, self.b_restore, self.b_delete, None,
-                                  W.button('What changed since the game\'s last save?', T.G['info'], self.compare_b00)))
-        out = W.Card('Differences', 'Pick a backup and press Compare, or ask what changed since the game\'s last save.',
-                     T.G['list'], padding=14)
+        top.body.addLayout(W.hbox(self.b_restore, self.b_delete, None))
+        out = W.Card('Differences', '', T.G['list'], padding=14)
         self.out_card = out
+        # what the open save is compared with: the game's own previous save, or the backup picked above
+        self.src = {}
+        for key, text in (('b00', "Game's previous save"), ('backup', 'Selected backup')):
+            b = W.chip(text)
+            b.setAutoExclusive(True)
+            b.clicked.connect(lambda _=False, k=key: self.set_source(k))
+            out.actions.addWidget(b)
+            self.src[key] = b
+        self.source = 'b00'
         self.out = QTextBrowser()
         out.body.addWidget(self.out, 1)
         sp = QSplitter(Qt.Vertical)
@@ -64,19 +69,32 @@ class BackupsPage(Page):
             it.setToolTip(1, e['path'])
             self.tv.addTopLevelItem(it)
         self.top.set_subtitle(f'{len(self.rows)} backup{"s" if len(self.rows) != 1 else ""} in {ps.default_backup_root()}')
-        if 0 <= keep < len(self.rows):
-            self.tv.setCurrentItem(self.tv.topLevelItem(keep))
-        self.sel_changed()
+        if self.rows:          # the newest backup is picked, so Restore and the comparison work straight away
+            self.tv.blockSignals(True)
+            self.tv.setCurrentItem(self.tv.topLevelItem(keep if 0 <= keep < len(self.rows) else 0))
+            self.tv.blockSignals(False)
+        self.sel_changed(user=False)
+        self.set_source(self.source)
 
     def refresh_list(self):
         self.refresh()
         self.app.toast(f'{len(self.rows)} backup{"s" if len(self.rows) != 1 else ""} found')
 
-    def sel_changed(self):
+    def sel_changed(self, user=True):
         on = self.tv.currentItem() is not None
-        self.b_compare.setEnabled(on)
         self.b_restore.setEnabled(on)
         self.b_delete.setEnabled(on)
+        self.src['backup'].setEnabled(on)
+        if user and on:
+            self.set_source('backup')
+
+    def set_source(self, key):
+        if key == 'backup' and self.tv.currentItem() is None:
+            key = 'b00'
+        self.source = key
+        self.src[key].setChecked(True)
+        if self.app.save:
+            self.compare() if key == 'backup' else self.compare_b00()
 
     def chosen(self):
         it = self.tv.currentItem()

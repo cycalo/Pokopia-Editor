@@ -190,3 +190,46 @@ class WhatsNew(Dialog):
     def go(self):
         self.open_page = self.page
         self.accept()
+
+
+class ShortcutSheet(Dialog):
+    """Every keyboard shortcut on one page (F1 or Ctrl+/)."""
+
+    def __init__(self, app):
+        super().__init__(app, 'Keyboard shortcuts', 760, 640)
+        self.lay.addWidget(W.label('Keyboard shortcuts', 'h2'))
+        from gui.app import page_classes
+        navs = [cls.nav for _, cl in page_classes() for cls in cl][:9]
+        try:
+            from gui.pages.map import TOOLS
+        except Exception:
+            TOOLS = []
+        groups = [
+            ('Anywhere', [('Ctrl+O', 'Open a save'), ('Ctrl+S', 'Save (a backup is made first)'),
+                          ('Ctrl+Shift+S', 'Save a copy to another folder'), ('Ctrl+Z / Ctrl+Y', 'Undo / redo'),
+                          ('F5', 'Reload the save from disk'), ('Ctrl+F', 'Search on this page'),
+                          ('Ctrl+B', 'Narrow / wide sidebar'), ('Ctrl+,', 'Settings'), ('F1, Ctrl+/', 'This list')]
+                         + [(f'Ctrl+{n}', n_) for n, n_ in enumerate(navs, 1)]),
+            ('Bag', [('Click, Ctrl / Shift-click', 'Select slots'), ('Drag a slot onto another', 'Swap (Ctrl: copy)'),
+                     ('Del', 'Empty the selected slots'), ('+ / −', 'Change the amount'),
+                     ('Ctrl+C / Ctrl+V', 'Copy / paste slots')]),
+            ('Island Map', [(sc, name) for _, name, sc in TOOLS] + [
+                ('3', '2D map / 3D view'), ('L', 'Look inside / all heights'), ('PgUp / PgDn', 'Layer up / down'),
+                ('[ / ]', 'Smaller / bigger brush'), ('R', 'Turn (placing, habitats, selection)'),
+                ('Del', 'Remove the selection'), ('G', 'Selection onto the ground'),
+                ('Ctrl+D', 'Duplicate the selection'), ('Arrows', 'Move the selection one block'),
+                ('Ctrl+C / X / V', 'Copy, cut, paste a build'), ('Esc', 'Back to Select / clear the selection'),
+                ('+ / − / 0', 'Zoom in / out / fit'), ('Space + drag', 'Pan the map'),
+                ('3D: W A S D, Q / E', 'Fly the camera (Shift: faster)')]),
+        ]
+        rows = []
+        for title, items in groups:
+            rows.append(f'<tr><td colspan="2" style="padding:12px 0 4px 0; color:{T.P["muted"]}; font-weight:700;">'
+                        f'{html.escape(title.upper())}</td></tr>')
+            for k, v in items:
+                rows.append(f'<tr><td style="padding:3px 18px 3px 0; white-space:nowrap;"><b>{html.escape(k)}</b></td>'
+                            f'<td style="padding:3px 0;">{html.escape(v)}</td></tr>')
+        tb = QTextBrowser()
+        tb.setHtml(f'<table cellspacing="0">{"".join(rows)}</table>')
+        self.lay.addWidget(tb, 1)
+        self.lay.addLayout(W.hbox(None, W.button('Close', slot=self.accept)))

@@ -1,5 +1,5 @@
 import datetime
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, QSize, Qt, QItemSelectionModel
+from PySide6.QtCore import QTimer, QAbstractTableModel, QModelIndex, QRectF, QSize, Qt, QItemSelectionModel
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QSlider,
                                QSpinBox, QStyle, QStyledItemDelegate, QTableView, QVBoxLayout, QWidget)
@@ -10,7 +10,7 @@ from gui import widgets as W
 from gui.pages.base import Page
 from gui.tiles import paint_tag
 
-COLS = ['Pokémon', 'Friendship', 'Thanks', 'Gift lvl', 'Home', 'First met']
+COLS = ['Pokémon', 'Friendship', 'Thank points', 'Gift level', 'Home', 'First met']
 KEYS = [lambda v: v['name'].lower(), lambda v: v['friendship'], lambda v: v['thank_points'],
         lambda v: v['present_level'], lambda v: v['home_area_name'] or '~', lambda v: v['met'] or datetime.datetime.min]
 
@@ -164,7 +164,7 @@ class ResidentsPage(Page):
         h = tv.horizontalHeader()
         h.setHighlightSections(False)
         h.setSectionResizeMode(QHeaderView.Interactive)
-        for i, w in enumerate((180, 200, 70, 76, 150, 112)):
+        for i, w in enumerate((180, 190, 96, 84, 150, 112)):
             tv.setColumnWidth(i, w)
         h.setSectionResizeMode(1, QHeaderView.Stretch)
         h.setMinimumSectionSize(60)
@@ -200,12 +200,18 @@ class ResidentsPage(Page):
         self.slider.valueChanged.connect(self.spin.setValue)
         self.spin.valueChanged.connect(self.slider.setValue)
         self.spin.valueChanged.connect(lambda v: self.fr_val.setText(f'{v} / {ps.FRIENDSHIP_MAX}'))
+        self.fr_timer = QTimer(self, singleShot=True, interval=450, timeout=self.apply)
+        self.slider.sliderReleased.connect(self.apply)
+        self.fr_user = False          # only values the user set get applied (selecting a resident sets them too)
+        self.slider.actionTriggered.connect(self._slider_action)
+        self.spin.valueChanged.connect(lambda _v: self.spin.hasFocus() and setattr(self, 'fr_user', True))
+        self.spin.editingFinished.connect(self.apply)
         d.body.addLayout(W.hbox(self.slider, self.spin))
-        self.b_apply = W.button('Apply', T.G['check'], self.apply, accent=True)
         d.body.addLayout(W.hbox(W.button('−10', slot=lambda: self.bump(-10), small=True),
                                 W.button('+10', slot=lambda: self.bump(10), small=True),
                                 W.button('Max', T.G['heartfill'], lambda: self.bump(10 ** 6), small=True, glyph_color='heart'),
-                                None, self.b_apply))
+                                None))
+        d.body.addWidget(W.label('Changes apply as you make them; Undo takes them back.', 'small', wrap=True))
         self.talk = W.ToggleRow('Name conversation finished', 'The talk where you name the island together')
         self.talk.toggle.toggled.connect(self.set_talk)
         d.body.addWidget(self.talk)
@@ -274,7 +280,7 @@ class ResidentsPage(Page):
     def show(self):
         sel, c = self.selected(), self.c
         on = bool(sel and c)
-        for w in (self.slider, self.spin, self.b_apply, self.talk):
+        for w in (self.slider, self.spin, self.talk):
             w.setEnabled(on)
         if not on:
             self.portrait.setPixmap(self.app.assets.villager(78, 132, circle=True))
@@ -294,6 +300,7 @@ class ResidentsPage(Page):
             self.d_name.setText(f'{len(sel)} residents')
             self.d_sub.setText('Friendship and the conversation flag apply to all of them')
         self.spin.setValue(min(v['friendship'], ps.FRIENDSHIP_MAX))
+        self.fr_user = False
         self.talk.toggle.set_quiet(v['name_talk_done'])
         self.info['Thank points'].setText(str(v['thank_points']))
         self.info['Gift level'].setText(f'{v["present_level"]}' + ('   ·   a gift is waiting 🎁' if v['waiting_present'] else ''))
@@ -313,13 +320,23 @@ class ResidentsPage(Page):
         else:
             val = max(0, min(ps.FRIENDSHIP_MAX, self.spin.value() + d))
         self.spin.setValue(val)
+        self.fr_user = True
         self.apply()
 
+    def _slider_action(self, _a):
+        self.fr_user = True
+        if not self.slider.isSliderDown():
+            self.fr_timer.start()
+
     def apply(self):
+        self.fr_timer.stop()
         sel = self.selected()
-        if not sel:
-            return self.app.toast('Select a resident first.', 'err')
+        if not sel or not self.fr_user:
+            return
+        self.fr_user = False
         val = self.spin.value()
+        if all(self.c.get_villager(i)['friendship'] == val for i in sel):
+            return
         who = self.c.get_villager(sel[0])['name'] if len(sel) == 1 else f'{len(sel)} residents'
         self.app.do(f'{who}: friendship {val}', lambda: [self.c.set_friendship(i, val) for i in sel])
 
