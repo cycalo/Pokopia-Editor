@@ -38,8 +38,7 @@ If your save isn't found, click **Open → Browse for a folder**.
 | | Page | |
 |:-:|---|---|
 | 🏠 | **Overview** | Rename your player, see your stats, and use one-click actions: max friendship, learn every emote, unlock the wardrobe |
-| 🎒 | **Bag** | Drag items into your bag, swap slots, copy with Ctrl, set amounts |
-| 📖 | **Item Catalog** | Browse and search every item by category, then double-click to add it. Expansion Pass and event items are tagged and can be filtered |
+| 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 💛 | **Residents** | Set friendship, see when you met each resident, and find their home on the map |
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
