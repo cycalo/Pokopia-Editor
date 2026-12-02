@@ -3,7 +3,8 @@
 Tools: select / move / copy objects, place objects, make habitats, paint ground blocks (brushes, boxes, bucket fill),
 ground height, blueprints (paste copies and saved builds), pick. The height bar above the map hides everything above
 a height (look inside) or shows one layer at a time, where painting puts blocks at exactly that height (caves,
-floating islands). Residents' home pins can be dragged onto another habitat.
+floating islands). Residents' home pins can be dragged onto another habitat. The 3D button (or the 3 key) shows the island in 3D
+(gui/view3d.py), for looking around; editing stays on the 2D map for now.
 Edits go into the island's own undo journal and the app's shared history; Save writes the island file
 (after the usual automatic backup of the whole save folder).
 """
@@ -1660,7 +1661,10 @@ class MapPage(Page):
         self.view = MapView(self)
         self.view.setScene(self.scene)
         self.view.zoomed.connect(self.zoom_changed)
-        ml.addWidget(self.view, 1)
+        self.views = QStackedWidget()
+        self.views.addWidget(self.view)
+        ml.addWidget(self.views, 1)
+        self.view3d, self.mode3d, self.zone3d = None, False, None
         self.scalebar = ScaleBar(self.view)
         self.minimap = Minimap(self)
         # tool bar
@@ -1707,6 +1711,10 @@ class MapPage(Page):
             b = W.button('', glyph, fn, tip=tip)
             b.setFixedSize(36, 36)
             zb.addWidget(b)
+        b = W.button('3D', None, lambda: self.toggle_3d(True), tip='See the island in 3D (3)')
+        b.setFixedSize(36, 36)
+        b.setStyleSheet('padding: 0px; font-weight: 700;')
+        zb.addWidget(b)
         self.height_bar = HeightBar(self)
         self.view_timer = QTimer(self, singleShot=True, interval=70, timeout=self.apply_view)
         self.fill_timer = QTimer(self, singleShot=True, interval=60, timeout=self.update_fill_preview)
@@ -1767,6 +1775,8 @@ class MapPage(Page):
         self.build_habitat_panel()
         self.build_stamp_panel()
         sl.addWidget(self.tool_card)
+        self.build_3d_card()
+        sl.addWidget(self.card3d)
         lc = W.Card('Layers', None, T.G['layers'], padding=12)
         self.layer_rows = {}
         for key, text, note in (('textures', 'Block textures', 'When zoomed in'), ('objects', 'Placed objects', ''),
@@ -1810,6 +1820,157 @@ class MapPage(Page):
         self.update_tool_panels()
         self._fit_stack()
         self.update_hint()
+
+    # ---------- 3D view ----------
+    def build_3d_card(self):
+        c = self.card3d = W.Card('3D view', None, T.G['world'], padding=12)
+        c.body.addWidget(W.label('Drag to turn around, right-drag to move, wheel to zoom towards the pointer, '
+                                 'double-click to look at a spot. W A S D and Q E move, Shift faster, Home shows the '
+                                 'whole area. Editing happens on the 2D map (3).', 'muted', wrap=True))
+        row = QHBoxLayout()
+        row.addWidget(W.label('Time of day'))
+        self.hour_label = W.label('', 'muted')
+        row.addStretch(1)
+        row.addWidget(self.hour_label)
+        c.body.addLayout(row)
+        self.hour_slider = QSlider(Qt.Horizontal)
+        self.hour_slider.setRange(6 * 4, 19 * 4)
+        self.hour_slider.setValue(int(10.5 * 4))
+        self.hour_slider.valueChanged.connect(self.set_hour3d)
+        c.body.addWidget(self.hour_slider)
+        self.rows3d = {}
+        for key, text, note in (('shadows', 'Sun shadows', ''), ('animate', 'Moving water', ''),
+                                ('turntable', 'Turn slowly', 'For screenshots and showing off')):
+            r = W.ToggleRow(text, note)
+            r.toggle.set_quiet(key != 'turntable')
+            r.toggle.toggled.connect(lambda on, k=key: self.set_opt3d(k, on))
+            c.body.addWidget(r)
+            self.rows3d[key] = r
+        bl = QHBoxLayout()
+        bl.addWidget(W.button('Whole area', T.G['fit'], lambda: self.view3d and self.view3d.fit(),
+                              tip='Show the whole area (Home)'))
+        bl.addWidget(W.button('Screenshot…', T.G['photo'], self.export, tip='Save the 3D view as a PNG image'))
+        c.body.addLayout(bl)
+        c.body.addWidget(W.button('Back to the 2D map', T.G['map'], lambda: self.toggle_3d(False),
+                                  tip='Edit on the 2D map (3)'))
+        c.hide()
+        self.set_hour3d(self.hour_slider.value())
+
+    def set_hour3d(self, v):
+        h = v / 4
+        self.hour_label.setText(f'{int(h):02}:{int(round((h % 1) * 60)):02}')
+        if self.view3d:
+            self.view3d.set_hour(h)
+
+    def set_opt3d(self, key, on):
+        if self.view3d:
+            setattr(self.view3d, key, on)
+            if key == 'shadows':
+                self.view3d._shadow_dirty = True
+            self.view3d.update()
+
+    def toggle_3d(self, on=None):
+        """Switch between the 2D map and the 3D view."""
+        on = (not self.mode3d) if on is None else on
+        v = self.view_data
+        if on and not v:
+            return self.app.toast('Open an island first.', 'info')
+        if on:
+            if self.view3d is None:
+                try:
+                    from gui.view3d import View3D
+                    self.view3d = View3D()
+                except Exception as ex:      # no 3D graphics on this computer: the 2D map still works
+                    self.view3d = None
+                    return self.app.toast(f'The 3D view could not start: {ex}', 'err')
+                self.view3d.on_key = self.key3d
+                self.view3d.on_hover = self.hover3d
+                self.view3d.on_click = self.click3d
+                self.view3d.set_hour(self.hour_slider.value() / 4)
+                for key, r in self.rows3d.items():
+                    setattr(self.view3d, key, r.toggle.isChecked())
+                self.views.addWidget(self.view3d)
+            isl = v.isl
+            zone = self.zone3d if self.zone3d in isl.zones else isl.zones[0]
+            self.view3d.show_objects = self.opts['objects']
+            self.view3d.set_island(isl, zone)
+            self.view3d.set_cut(isl.cut)
+            self.labels3d()
+            self.views.setCurrentWidget(self.view3d)
+            self.view3d.setFocus()
+            # in 3D you look and pick: the select tool shows what you click
+            self._tool2d = self.tool
+            if self.tool != 'select':
+                self.set_tool('select')
+        else:
+            # the 2D map looks where the 3D camera looked (showing the 3D view can reset the map's scrolling)
+            t = self.view3d.cam.goal_values()[0] if self.view3d and self.view3d.isl is v.isl else None
+            self.views.setCurrentWidget(self.view)
+            if t:
+                ox, oz = self.view3d.origin
+                self.view.centerOn(QPointF(t[0] + ox - v.isl.x0, t[2] + oz - v.isl.z0))
+            self.view.setFocus()
+        if not on and getattr(self, '_tool2d', None) and self._tool2d != self.tool:
+            self.set_tool(self._tool2d)
+        self.mode3d = on
+        # the height bar (look inside, one layer) floats over whichever view is showing
+        host = self.view3d if on else self.view
+        if self.height_bar.parent() is not host:
+            self.height_bar.setParent(host)
+            self.height_bar.show()
+        self.card3d.setVisible(on)
+        self.place_floating()
+        self.update_hint()
+
+    def labels3d(self):
+        """Resident homes and habitat names for the 3D view."""
+        v, c = self.view_data, self.c
+        if not self.view3d or not v:
+            return
+        items = []
+        if c and self.opts['homes']:
+            for i, name, x, y, z in px.homes_on(c, self.area):
+                items.append(('home', name, (x, y + 1.2, z), self.app.assets.villager(i, 64, circle=True)))
+        if self.opts['habitats']:
+            for h in v.isl.habitats:
+                (x0, y0, z0), (x1, y1, z1) = h.min, h.max
+                items.append(('habitat', h.name, ((x0 + x1) / 2, y1 + 1.5, (z0 + z1) / 2), None))
+        self.view3d.set_labels(items)
+
+    def hover3d(self, hit):
+        if not self.view_data:
+            return
+        if hit is None:
+            self.i_pos.setText('Hover the island')
+            self.i_obj.setText('')
+            return
+        self.hover_info(hit[0], hit[2])
+
+    def click3d(self, hit):
+        """A click in the 3D view selects the object there (shown on the right), like the select tool."""
+        v = self.view_data
+        if not v:
+            return
+        o = v.isl.object_at(hit[0], hit[2]) if hit and self.opts['objects'] else None
+        self.selection = [o.handle] if o else []
+        self.sel_box, self.sel_habitat = None, None
+        self.update_inspector()
+        if self.overlay:
+            self.overlay.update()
+
+    def key3d(self, e):
+        """Keys pressed in the 3D view that it does not use itself."""
+        k = e.key()
+        if k == Qt.Key_3 and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            self.toggle_3d(False)
+            return True
+        if k == Qt.Key_L:
+            self.toggle_layer()
+            return True
+        if k in (Qt.Key_PageUp, Qt.Key_PageDown):
+            self.step_layer(1 if k == Qt.Key_PageUp else -1)
+            return True
+        return False
 
     # ---------- side panels ----------
     def _fit_stack(self, _=None):
@@ -2641,9 +2802,11 @@ class MapPage(Page):
         self.height_bar.move(max(70, (v.width() - self.height_bar.width()) // 2), 14)
         self.height_bar.setVisible(self.view_data is not None)
         self.toolbox.raise_()
+        self.toolbox.setVisible(not self.mode3d)
+        self.height_bar.raise_()
         self.scalebar.move(14, v.height() - self.scalebar.height() - 12)
         self.minimap.move(v.width() - self.minimap.width() - 14, v.height() - self.minimap.height() - 14)
-        self.minimap.setVisible(self.opts['minimap'] and self.view_data is not None)
+        self.minimap.setVisible(self.opts['minimap'] and self.view_data is not None and not self.mode3d)
         self.hint.adjustSize()
         self.hint.move((v.width() - self.hint.width()) // 2, v.height() - self.hint.height() - 14)
         self.overlay_msg.adjustSize()
@@ -2744,6 +2907,10 @@ class MapPage(Page):
             self.show_island(result)
 
     def clear_scene(self):
+        if self.view3d:
+            self.view3d.clear()
+        if self.mode3d:
+            self.toggle_3d(False)
         self.scene.clear()
         self.terrain = self.objects_item = self.habitats_item = self.grid_item = self.overlay = None
         self.markers, self.zone_labels = [], []
@@ -2798,6 +2965,12 @@ class MapPage(Page):
             self.view.fly_to(QPointF(x - v.isl.x0 + 0.5, z - v.isl.z0 + 0.5), 8.0, 650)
         elif fresh:
             self.fit(True, animate=False)
+        if fresh:
+            self.zone3d = None
+            if self.mode3d and self.view3d:
+                self.view3d.set_island(v.isl, v.isl.zones[0])
+                self.view3d.set_cut(v.isl.cut)
+                self.labels3d()
 
     def prepare_view(self, v):
         """Qt pixmaps for an IslandView (made in the GUI thread)."""
@@ -2923,6 +3096,8 @@ class MapPage(Page):
         for it in (self.terrain, self.objects_item, self.overlay):
             it and it.update()
         self.minimap.update()
+        if self.view3d:
+            self.view3d.set_cut(isl.cut)
         if self.brush_at:
             self.hover_info(*self.brush_at)
 
@@ -2941,6 +3116,10 @@ class MapPage(Page):
         v = self.view_data
         if not v:
             return
+        self.zone3d = z
+        if self.mode3d and self.view3d:
+            self.view3d.set_island(v.isl, z)
+            self.labels3d()
         isl = v.isl
         x0, z0, x1, z1 = z.box
         vw, vh = max(50, self.view.viewport().width()), max(50, self.view.viewport().height())
@@ -2961,6 +3140,8 @@ class MapPage(Page):
             mk = HomeMarker(self, i, name, QPointF(x - v.isl.x0 + 0.5, z - v.isl.z0 + 0.5))
             self.scene.addItem(mk)
             self.markers.append(mk)
+        if self.mode3d:
+            self.labels3d()
 
     def update_side(self):
         v, c = self.view_data, self.c
@@ -3516,6 +3697,9 @@ class MapPage(Page):
             if k == Qt.Key_L:
                 self.toggle_layer()
                 return True
+            if k == Qt.Key_3:
+                self.toggle_3d(True)
+                return True
             for key, _, sc in TOOLS:
                 if k == ord(sc) and not (self.tool == 'select' and self.selection and sc in 'R'):
                     self.set_tool(key)
@@ -3631,6 +3815,8 @@ class MapPage(Page):
         isl.last_dirty = set()
         if cols:
             self.redraw_columns(cols)
+        if self.view3d and (cols or v.objects_seen != isl.objects_version):
+            self.view3d.edited(cols, objects=v.objects_seen != isl.objects_version)
         if v.objects_seen != isl.objects_version:
             v.objects_seen = isl.objects_version
             from gui.maprender import render_objects
@@ -4249,6 +4435,13 @@ class MapPage(Page):
 
     # ---------- layers / view ----------
     def set_opt(self, key, on):
+        if key == 'objects' and self.view3d:
+            self.view3d.show_objects = on
+            self.view3d._shadow_dirty = True
+            self.view3d.update()
+        if key in ('homes', 'habitats') and self.mode3d:
+            self.opts[key] = on
+            self.labels3d()
         self.opts[key] = on
         if key == 'homes':
             self.update_markers()
@@ -4312,6 +4505,13 @@ class MapPage(Page):
     def export(self):
         v = self.view_data
         if not v:
+            return
+        if self.mode3d and self.view3d:
+            f, _ = QFileDialog.getSaveFileName(self, 'Save the 3D view', f'pokopia_island_{self.area:02}_3d.png',
+                                               'PNG image (*.png)')
+            if f:
+                self.view3d.grabFramebuffer().save(f)
+                self.app.toast(f'3D view saved: {f}')
             return
         f, _ = QFileDialog.getSaveFileName(self, 'Export island map', f'pokopia_island_{self.area:02}.png', 'PNG image (*.png)')
         if not f:

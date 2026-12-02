@@ -2,10 +2,14 @@
 
 ## Island Map
 
-- **3D viewer (later, maybe an editor).** Show an island in 3D: the voxel grid (`pokopia_island.Island.d`, 3-byte
-  cells, block textures from the item icons as in `gui/maprender.py`) plus placed objects as boxes or icons. Start
-  as a read-only viewer of one area around the cursor (a few chunks), since a whole island is up to 2048 × 128 × 2048
-  cells. Editing could reuse the one-layer tools (`put_blocks`, `remove_blocks`) by clicking faces.
+- **3D view: editing (stage 2).** The 3D view (`gui/view3d.py`, meshes in `gui/mesh3d.py`, shaders in `gui/shaders`
+  built by `tools/build_shaders.py`) only looks around for now. Next: press / move / release take a hit
+  (x, y, z, face, object) so the 2D tools work in 3D, hover outline, blocks put on the face clicked
+  (`put_blocks`) and removed (`remove_blocks`), ground tools on the column hit, objects moved on their ground plane,
+  ghosts for place / habitat / paste, then an in-game test save.
+- **3D view: looks.** Block ids the game does not name (235, 144, 335, 2027, 2033: some carry liquid levels) are
+  drawn as plain blocks, as on the 2D map. Stairs and slopes are full cubes. Big buildings with an item icon are a
+  standing icon card; building parts without one are stone-coloured blocks over the cells they fill.
 - **Check in game** (test save `test_saves/test_map_G_new_tools`, notes inside): blocks on one layer (floating
   platform, dug pit), bucket fill, paint on placed objects (the `extra` word holding the bag paint fields is a guess
   from real saves), copied house and habitat, a resident moved into a free habitat.

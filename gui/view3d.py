@@ -1,0 +1,1008 @@
+"""3D view of an island (Qt RHI: Direct3D 11 on Windows).
+
+The island's blocks are meshed in a worker thread (gui/mesh3d.py), nearest chunks first, and drawn as instanced quads:
+every face record is one instance of six vertices, built on the GPU (gui/shaders, compiled to data/shaders/*.qsb by
+tools/build_shaders.py). Block textures come from the item icons, like the 2D map's. Placed objects are tinted boxes
+and icon cards, the sea runs out to the horizon, and the sun casts shadows (a shadow map drawn again only when the
+blocks, the sun or the look-inside height change). Resident homes and habitat names float above the island.
+
+Mouse: drag to orbit, right or middle drag (or Shift + drag) to pan, wheel to zoom towards the pointer,
+double-click to look at a spot. Keys: W A S D move, Q E down / up, Shift faster, Home shows the whole area.
+Rendering stops while nothing moves (except the water, when its animation is on).
+"""
+import math
+import os
+import struct
+import sys
+import threading
+import time
+
+from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (QColor, QImage, QMatrix4x4, QPainter, QPolygonF, QRhiBuffer, QRhiDepthStencilClearValue,
+                           QRhiGraphicsPipeline, QRhiSampler, QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture,
+                           QRhiTextureRenderTargetDescription, QRhiTextureSubresourceUploadDescription,
+                           QRhiTextureUploadDescription, QRhiTextureUploadEntry, QRhiVertexInputAttribute,
+                           QRhiVertexInputBinding, QRhiVertexInputLayout, QRhiViewport, QShader, QVector3D, QVector4D)
+from PySide6.QtWidgets import QLabel, QRhiWidget, QWidget
+
+import pokopia_island as pi
+from gui import mesh3d as m3
+
+HERE = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SHADERS = os.path.join(HERE, 'data', 'shaders')
+
+DONE, PART = 1, 2           # a full build finished, an update of some chunks finished
+LAYERS = 3 * 256            # texture array: top, side, bottom for up to 255 block kinds (slot 0 = plain grey)
+SHADOW = 4096               # shadow map size
+FRAME_SIZE = 3 * 64 + 8 * 16
+VS = QRhiShaderResourceBinding.StageFlag.VertexStage
+FS = QRhiShaderResourceBinding.StageFlag.FragmentStage
+
+
+def _lin(c):
+    """sRGB 0-255 to linear 0-1."""
+    return tuple((v / 255.0) ** 2.2 for v in c)
+
+
+_SHADER_CACHE = {}
+
+
+def shader(name):
+    s = _SHADER_CACHE.get(name)
+    if s is None:
+        with open(os.path.join(SHADERS, name + '.qsb'), 'rb') as f:
+            s = QShader.fromSerialized(f.read())
+        if not s.isValid():
+            raise RuntimeError(f'Shader {name} could not be read')
+        _SHADER_CACHE[name] = s
+    return s
+
+
+class Camera:
+    """Orbit camera around a target point, with smoothing towards the goal values."""
+
+    def __init__(self):
+        self.target = [0.0, 40.0, 0.0]
+        self.yaw, self.pitch, self.dist = 0.7, 0.75, 200.0
+        self.goal = None
+        self.fov = 45.0
+        self.speed = 14.0
+
+    def set_goal(self, target=None, yaw=None, pitch=None, dist=None, now=False):
+        g = list(self.goal or (list(self.target), self.yaw, self.pitch, self.dist))
+        if target is not None:
+            g[0] = list(target)
+        if yaw is not None:
+            g[1] = yaw
+        if pitch is not None:
+            g[2] = max(-0.2, min(1.53, pitch))
+        if dist is not None:
+            g[3] = max(4.0, min(3000.0, dist))
+        self.goal = g
+        if now:
+            self.target, self.yaw, self.pitch, self.dist = list(g[0]), g[1], g[2], g[3]
+
+    def goal_values(self):
+        return self.goal or (list(self.target), self.yaw, self.pitch, self.dist)
+
+    def step(self, dt):
+        """Move towards the goal; True while still moving."""
+        if not self.goal:
+            return False
+        k = 1.0 - math.exp(-dt * self.speed)
+        t, yaw, pitch, dist = self.goal
+        self.target = [a + (b - a) * k for a, b in zip(self.target, t)]
+        self.yaw += (yaw - self.yaw) * k
+        self.pitch += (pitch - self.pitch) * k
+        self.dist *= (dist / self.dist) ** k
+        if (abs(yaw - self.yaw) < 1e-4 and abs(pitch - self.pitch) < 1e-4 and abs(dist / self.dist - 1) < 1e-4
+                and all(abs(a - b) < 1e-3 for a, b in zip(self.target, t))):
+            self.target, self.yaw, self.pitch, self.dist = list(t), yaw, pitch, dist
+            self.goal = None
+            self.speed = 14.0
+            return False
+        return True
+
+    def eye(self):
+        cp = math.cos(self.pitch)
+        tx, ty, tz = self.target
+        return (tx + self.dist * cp * math.sin(self.yaw), ty + self.dist * math.sin(self.pitch),
+                tz + self.dist * cp * math.cos(self.yaw))
+
+    def view(self):
+        m = QMatrix4x4()
+        m.lookAt(QVector3D(*self.eye()), QVector3D(*self.target), QVector3D(0, 1, 0))
+        return m
+
+    def proj(self, aspect):
+        m = QMatrix4x4()
+        m.perspective(self.fov, aspect, max(0.05, self.dist * 0.004), 6000.0)
+        return m
+
+    def basis(self):
+        """(right, forward on the ground) unit vectors."""
+        return (math.cos(self.yaw), 0.0, -math.sin(self.yaw)), (-math.sin(self.yaw), 0.0, -math.cos(self.yaw))
+
+
+class _Labels(QWidget):
+    """Names and portraits over the 3D view: resident homes and habitats, placed by the camera each frame."""
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self.items = []         # (kind, text, (x, y, z) zone-local, pixmap or None)
+
+    def paintEvent(self, e):
+        v = self.view
+        if not self.items or not v.isl:
+            return
+        w, h = max(1, self.width()), max(1, self.height())
+        vp = v.cam.proj(w / h) * v.cam.view()
+        eye = v.cam.eye()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        f = p.font()
+        f.setPointSizeF(9.0)
+        f.setBold(True)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        shown = []
+        for kind, text, pos, pm in self.items:
+            if pos[1] > v.cut + 2:
+                continue
+            c = vp.map(QVector4D(pos[0], pos[1], pos[2], 1.0))
+            if c.w() <= 0.1:
+                continue
+            x, y = (c.x() / c.w() * 0.5 + 0.5) * w, (0.5 - c.y() / c.w() * 0.5) * h
+            if not (-60 < x < w + 60 and -60 < y < h + 60):
+                continue
+            dist = math.dist(eye, pos)
+            if kind == 'habitat' and dist > 170:
+                continue
+            shown.append((dist, kind, text, x, y, pm))
+        # nearest first: a label that would cover one already placed is left out
+        shown.sort(key=lambda t: (t[1] != 'home', t[0]))
+        taken, draw = [], []
+        for dist, kind, text, x, y, pm in shown:
+            rects = []
+            if kind == 'home' and pm is not None:
+                s = int(max(22, min(44, 2600 / max(dist, 1))))
+                rects.append(QRectF(x - s / 2 - 2, y - s - 8, s + 4, s + 8))
+                name = dist < 120
+                if name:
+                    rects.append(self._pill_rect(fm, text, x, y + 4))
+            else:
+                s, name = 0, True
+                rects.append(self._pill_rect(fm, text, x, y))
+            if any(r.intersects(t) for r in rects for t in taken):
+                if kind != 'home':
+                    continue
+                if any(rects[0].intersects(t) for t in taken):
+                    continue
+                rects, name = rects[:1], False
+            taken += rects
+            draw.append((dist, kind, text, x, y, pm, s, name))
+        for dist, kind, text, x, y, pm, s, name in reversed(draw):
+            p.setOpacity(max(0.4, min(1.0, 1.6 - dist / 500)))
+            if kind == 'home' and pm is not None:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(10, 16, 24, 200))
+                p.drawEllipse(QPointF(x, y - s / 2 - 6), s / 2 + 2, s / 2 + 2)
+                p.drawPixmap(int(x - s / 2), int(y - s - 6), s, s, pm)
+                p.drawPolygon(QPolygonF([QPointF(x - 5, y - 8), QPointF(x + 5, y - 8), QPointF(x, y)]))
+                if name:
+                    self._pill(p, fm, text, x, y + 4, QColor(10, 16, 24, 190), QColor(233, 239, 245))
+            else:
+                self._pill(p, fm, text, x, y, QColor(26, 92, 72, 200), QColor(240, 255, 248))
+        p.end()
+
+    @staticmethod
+    def _pill_rect(fm, text, x, y):
+        tw, th = fm.horizontalAdvance(text) + 14, fm.height() + 4
+        return QRectF(x - tw / 2, y, tw, th)
+
+    def _pill(self, p, fm, text, x, y, bg, fg):
+        r = self._pill_rect(fm, text, x, y)
+        p.setPen(Qt.NoPen)
+        p.setBrush(bg)
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.setPen(fg)
+        p.drawText(r, Qt.AlignCenter, text)
+
+
+class _Bridge(QObject):
+    meshed = Signal(int, object, object, int)     # generation, [ChunkMesh], {block id: face images}, 0 / DONE / PART
+    objects = Signal(int, object)                 # generation, ObjectMeshes
+
+
+class View3D(QRhiWidget):
+    """The 3D island view. set_island() shows one area (zone) of an island."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setSampleCount(4)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+        self.setMinimumSize(200, 150)
+        self.cam = Camera()
+        self.isl = self.zone = None
+        self.origin = (0, 0)
+        self._gen = 0
+        self._bridge = _Bridge()
+        self._bridge.meshed.connect(self._on_meshed)
+        self._bridge.objects.connect(self._on_objects)
+        self.objects = None
+        self._obj_dirty = False
+        self.show_objects = True
+        self._cver, self._over = {}, 1        # versions of each chunk's blocks and of the objects
+        self._pending, self._pending_obj = set(), False
+        self.on_key = None                     # the page's handler for keys the view does not use
+        self.on_hover = self.on_click = None   # page callbacks: (x, y, z) world cell under the pointer, or None
+        self.ocean = True
+        self.turntable = False
+        self._press = None
+        self.labels = _Labels(self)
+        self.hour = 10.5
+        self.meshes = {}
+        self.loading = False
+        self._rhi = None
+        self._res = None                 # GPU resources, created in initialize()
+        self._slots = {}                 # block id -> texture slot
+        self._new_tex = []               # (slot, (top, side, bottom)) waiting for upload
+        self._all_tex = []               # every texture made, to upload again if the GPU resources are remade
+        self._lut = bytearray(2048 * 4 * 4)
+        self._lut_dirty = True
+        self._geo_dirty = False
+        self._counts = (0, 0)
+        self._obj_counts = (0, 0)
+        self._labels_cam = None
+        self._clock = QElapsedTimer()
+        self._clock.start()
+        self._last = 0.0
+        self._keys = set()
+        self._drag = None
+        self.cut = 127
+        self.error = None
+        self.sun_azimuth, self.sun_elevation = 0.0, 45.0       # degrees: compass bearing (0 = north) and height
+        self.set_hour(self.hour)
+        self.shadows, self.animate, self.exposure = True, True, 1.0
+        self.sea_y = 31.6
+        self._light = None
+        self._shadow_dirty = self._heights_dirty = self._cap_dirty = True
+        self.msg = QLabel(self)
+        self.msg.setStyleSheet('background: rgba(10,16,24,0.82); color: #e9eff5; border-radius: 10px; padding: 6px 12px;')
+        self.msg.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.msg.hide()
+        self._init_lut()
+
+    # ------------------------------------------------------------------ scene
+    def set_island(self, isl, zone=None):
+        """Show an island area (zone, default the island itself). Meshing starts in the background."""
+        zone = zone or isl.zones[0]
+        if isl is self.isl and zone is self.zone:
+            return
+        first = self.isl is None
+        self.isl, self.zone = isl, zone
+        x0, z0, x1, z1 = zone.box
+        self.origin = (x0, z0)
+        self.ocean = zone.kind != 'center'
+        self.labels.items = []
+        self.cut = isl.cut
+        self.meshes = {}
+        self.objects = None
+        self._obj_dirty = True
+        self._geo_dirty = self._heights_dirty = self._shadow_dirty = self._cap_dirty = True
+        self._light = None
+        self.fit(now=True)
+        if first:
+            # the first time: come down from high above while the island builds itself
+            t, yaw, pitch, dist = self.cam.goal_values()
+            self.cam.set_goal(yaw=yaw - 0.9, pitch=1.35, dist=dist * 2.4, now=True)
+            self.cam.set_goal(target=t, yaw=yaw, pitch=pitch, dist=dist)
+            self.cam.speed = 2.2
+        self._start_meshing()
+
+    def _start_meshing(self, chunks=None, objects=True):
+        """Mesh the whole zone (a new generation: older results are dropped) or just some chunks of it."""
+        part = chunks is not None
+        if not part:
+            self._gen += 1
+        gen, isl, zone = self._gen, self.isl, self.zone
+        t = self.cam.goal_values()[0]
+        near = (t[0] + self.origin[0], t[2] + self.origin[1])
+        order = m3.zone_chunks(zone, near) if not part else [ci for ci in chunks
+                                                              if ((ci & 63), ci >> 6) in zone.chunks]
+        vers = {ci: self._cver.get(ci, 0) for ci in order}
+        over = self._over
+        known = set(self._slots)
+        if not part:
+            self.loading = True
+            self._show_msg('Building the 3D view…')
+        threading.Thread(target=self._work, args=(gen, isl, zone, order, vers, known, objects and over, part),
+                         daemon=True).start()
+
+    def _work(self, gen, isl, zone, order, vers, known, objects, part):
+        try:
+            mesher = m3.Mesher(isl)
+            batch, texs, t0 = [], {}, time.perf_counter()
+            for n, ci in enumerate(order):
+                if gen != self._gen:
+                    return
+                m = mesher.mesh(ci, vers[ci])
+                batch.append(m)
+                for b in m.bids - known:
+                    known.add(b)
+                    texs[b] = tuple(im.convert('RGBA').tobytes() for im in m3.block_faces(b))
+                if time.perf_counter() - t0 > 0.06 and n + 1 < len(order):
+                    self._bridge.meshed.emit(gen, batch, texs, 0)
+                    batch, texs, t0 = [], {}, time.perf_counter()
+            self._bridge.meshed.emit(gen, batch, texs, PART if part else DONE)
+            if objects and gen == self._gen:
+                self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects))
+        except Exception as ex:      # keep the window alive; show what went wrong
+            self._bridge.meshed.emit(gen, [], {'error': str(ex) or ex.__class__.__name__}, PART if part else DONE)
+
+    # ------------------------------------------------------------------ changes from the map page
+    def edited(self, cols, objects=False):
+        """Blocks changed in these world columns (and the objects, if objects): mesh their chunks again."""
+        if not self.isl:
+            return
+        chunks = set()
+        for x, z in cols or ():
+            for dx in ((-1, 0) if x & 31 == 0 else (0, 1) if x & 31 == 31 else (0,)):
+                for dz in ((-1, 0) if z & 31 == 0 else (0, 1) if z & 31 == 31 else (0,)):
+                    chunks.add(((z >> 5) + dz) * 64 + (x >> 5) + dx)
+        for ci in chunks:
+            self._cver[ci] = self._cver.get(ci, 0) + 1
+        if objects:
+            self._over += 1
+        if chunks:
+            self._heights_dirty = self._cap_dirty = True
+        self._pending |= chunks
+        self._pending_obj = self._pending_obj or objects
+        if self.isVisible():
+            self._flush()
+
+    def _flush(self):
+        if self._pending or self._pending_obj:
+            chunks, objects = self._pending, self._pending_obj
+            self._pending, self._pending_obj = set(), False
+            self._start_meshing(sorted(chunks), objects=objects)
+            self.update()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._flush()
+
+    def set_labels(self, items):
+        """[(kind 'home' or 'habitat', text, (x, y, z) world, pixmap or None)]: shown when in this zone."""
+        ox, oz = self.origin
+        zone = self.zone
+        self.labels.items = [(k, t, (x - ox + 0.5, y, z - oz + 0.5), pm) for k, t, (x, y, z), pm in items
+                             if zone and (int(x) >> 5, int(z) >> 5) in zone.chunks]
+        self.labels.update()
+
+    def set_cut(self, y):
+        """Look inside: nothing above height y is drawn; where that cuts through solid ground a lid covers it."""
+        if y != self.cut:
+            self.cut = y
+            self._cap_dirty = self._shadow_dirty = True
+            self.update()
+
+    def clear(self):
+        """Forget the island (the save was closed or changed)."""
+        self._gen += 1
+        self.isl = self.zone = None
+        self.meshes, self.objects = {}, None
+        self._geo_dirty = self._obj_dirty = True
+        self.loading = False
+        self.msg.hide()
+        self.update()
+
+    def set_hour(self, h):
+        """Time of day, 6.0 (sunrise) to 19.0 (sunset): the sun's place and the colours of the light and the sky."""
+        t = max(0.0, min(1.0, (h - 6.0) / 13.0))
+        self.hour = h
+        self.sun_elevation = max(4.0, 64.0 * math.sin(math.pi * t))
+        self.sun_azimuth = 90.0 + 180.0 * t
+        self._light = None
+        self._shadow_dirty = True
+        self.update()
+
+    def _sky(self):
+        """(sun colour, zenith, horizon, ground bounce, exposure) for the sun's height."""
+        e = self.sun_elevation
+        w = 1.0 - max(0.0, min(1.0, (e - 6.0) / 26.0))       # 1 near sunrise / sunset, 0 by mid-morning
+        w = w * w * (3 - 2 * w)
+        mixc = lambda a, b: tuple(x + (y - x) * w for x, y in zip(a, b))
+        sun = mixc(_lin((255, 240, 214)), _lin((255, 168, 96)))
+        top = mixc(tuple(v * 0.75 for v in _lin((128, 170, 232))), tuple(v * 0.6 for v in _lin((96, 118, 186))))
+        hor = mixc(_lin((190, 214, 240)), _lin((236, 196, 170)))
+        ground = mixc(tuple(v * 0.4 for v in _lin((170, 150, 118))), tuple(v * 0.35 for v in _lin((180, 130, 100))))
+        return sun, top, hor, ground, self.exposure * (1.0 + 0.1 * w)
+
+    def _on_objects(self, gen, om):
+        if gen != self._gen or om.version < self._over:
+            return
+        self.objects = om
+        self._obj_dirty = True
+        self._shadow_dirty = True
+        self.update()
+
+    def _on_meshed(self, gen, batch, texs, done):
+        if gen != self._gen:
+            return
+        if 'error' in texs:
+            self._show_msg(f'3D view: {texs["error"]}')
+            self.loading = False
+            return
+        for b, faces in texs.items():
+            if b in self._slots:
+                continue
+            slot = len(self._slots) + 1
+            if slot * 3 + 2 >= LAYERS:
+                slot = 0
+            self._slots[b] = slot
+            if slot:
+                self._new_tex.append((slot, faces))
+            self._lut_set(b, slot)
+        for m in batch:
+            if m.version >= self._cver.get(m.ci, 0):
+                self.meshes[m.ci] = m
+        self._geo_dirty = True
+        if done == DONE:
+            self.loading = False
+            self.msg.hide()
+        self.update()
+
+    # ------------------------------------------------------------------ look-up table
+    def _init_lut(self):
+        from gui import maprender as mr
+        lut = self._lut
+        for bid in range(2048):
+            kind = pi.block_kind(bid)
+            if kind == pi.K_LIQUID:
+                sh, dp = mr.LIQUID_STYLE.get(bid, mr.LIQUID_STYLE[389])
+                o1, o2 = (2048 + bid) * 4, (4096 + bid) * 4
+                lut[o1:o1 + 4] = bytes(sh) + b'\xff'
+                lut[o2:o2 + 4] = bytes(dp) + b'\xff'
+        self._lut_dirty = True
+
+    def _lut_set(self, bid, slot):
+        o = bid * 4
+        layer = slot * 3
+        self._lut[o:o + 4] = bytes((layer & 255, layer >> 8, 1, 0))
+        self._lut_dirty = True
+
+    # ------------------------------------------------------------------ camera helpers
+    def fit(self, now=False):
+        """Frame the whole area from above at an angle."""
+        if not self.isl:
+            return
+        x0, z0, x1, z1 = self.zone.box
+        w, d = x1 - x0 + 1, z1 - z0 + 1
+        cx, cz = w / 2, d / 2
+        ground = self._ground_y(x0 + int(cx), z0 + int(cz)) or 40
+        self.cam.set_goal(target=(cx, ground, cz), yaw=0.65, pitch=0.68, dist=max(w, d) * 1.05, now=now)
+        self.update()
+
+    def _ground_y(self, wx, wz):
+        col = self.isl.column(wx, wz) if self.isl else None
+        return col[0] + 1 if col else None
+
+    def _ray(self, pos):
+        """World origin and direction of the ray through a widget point."""
+        w, h = max(1, self.width()), max(1, self.height())
+        vp = self.cam.proj(w / h) * self.cam.view()
+        inv, ok = vp.inverted()
+        if not ok:
+            return None
+        nx, ny = 2.0 * pos.x() / w - 1.0, 1.0 - 2.0 * pos.y() / h
+        a = inv.map(QVector4D(nx, ny, -1.0, 1.0))
+        b = inv.map(QVector4D(nx, ny, 1.0, 1.0))
+        a = (a.x() / a.w(), a.y() / a.w(), a.z() / a.w())
+        b = (b.x() / b.w(), b.y() / b.w(), b.z() / b.w())
+        ox, oz = self.origin
+        return (a[0] + ox, a[1], a[2] + oz), (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+
+    def pick(self, pos, liquids=True):
+        """(x, y, z, normal, distance) of the block under a widget point, world cells, or None."""
+        if not self.isl:
+            return None
+        r = self._ray(pos)
+        if not r:
+            return None
+        return m3.raycast(self.isl, r[0], r[1], cut=self.cut, liquids=liquids)
+
+    def _point_under(self, pos):
+        """Zone-local point under the pointer: the block hit, or the ground plane at the target height."""
+        hit = self.pick(pos)
+        ox, oz = self.origin
+        if hit:
+            x, y, z, n, t = hit
+            o, d = self._ray(pos)
+            ln = math.sqrt(sum(v * v for v in d)) or 1
+            return (o[0] + d[0] / ln * t - ox, o[1] + d[1] / ln * t, o[2] + d[2] / ln * t - oz)
+        r = self._ray(pos)
+        if not r:
+            return None
+        o, d = r
+        ty = self.cam.target[1]
+        if abs(d[1]) < 1e-6:
+            return None
+        t = (ty - o[1]) / d[1]
+        if t <= 0:
+            return None
+        return (o[0] + d[0] * t - ox, ty, o[2] + d[2] * t - oz)
+
+    # ------------------------------------------------------------------ input
+    def mousePressEvent(self, e):
+        self.setFocus()
+        self.cam.speed = 14.0
+        self._drag = (e.position(), e.buttons(), e.modifiers())
+        self._press = (e.position(), e.button())
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if not self._drag or not e.buttons():
+            if self.on_hover and self.isl:
+                hit = self.pick(e.position())
+                self.on_hover(hit[:3] if hit else None)
+            return
+        if self._press and (e.position() - self._press[0]).manhattanLength() > 4:
+            self._press = None
+        p0, btns, mods = self._drag
+        p = e.position()
+        dx, dy = p.x() - p0.x(), p.y() - p0.y()
+        self._drag = (p, btns, mods)
+        t, yaw, pitch, dist = self.cam.goal_values()
+        pan = btns & (Qt.MiddleButton | Qt.RightButton) or mods & Qt.ShiftModifier
+        if pan:
+            r, fw = self.cam.basis()
+            s = dist * 0.0016
+            t = [t[0] - r[0] * dx * s - fw[0] * -dy * s, t[1], t[2] - r[2] * dx * s - fw[2] * -dy * s]
+            self.cam.set_goal(target=t)
+        else:
+            self.cam.set_goal(yaw=yaw - dx * 0.008, pitch=pitch + dy * 0.006)
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        self._drag = None
+        pr, self._press = self._press, None
+        if pr and pr[1] == Qt.LeftButton and self.on_click and self.isl:
+            hit = self.pick(e.position())
+            self.on_click(hit[:3] if hit else None)
+
+    def leaveEvent(self, e):
+        if self.on_hover:
+            self.on_hover(None)
+        super().leaveEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        p = self._point_under(e.position())
+        if p:
+            _, _, _, dist = self.cam.goal_values()
+            self.cam.set_goal(target=p, dist=min(dist, 70.0))
+            self.update()
+
+    def wheelEvent(self, e):
+        self.cam.speed = 14.0
+        steps = e.angleDelta().y() / 120.0
+        if not steps:
+            return
+        t, yaw, pitch, dist = self.cam.goal_values()
+        f = 0.82 ** steps
+        p = self._point_under(e.position())
+        if p and steps > 0:
+            t = [a + (b - a) * (1 - f) for a, b in zip(t, p)]
+        self.cam.set_goal(target=t, dist=dist * f)
+        self.update()
+
+    def keyPressEvent(self, e):
+        k = e.key()
+        if k in (Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D, Qt.Key_Q, Qt.Key_E):
+            if not e.isAutoRepeat():
+                self._keys.add(k)
+            self.update()
+            return
+        if k == Qt.Key_Home:
+            self.fit()
+            return
+        if self.on_key and self.on_key(e):
+            return
+        super().keyPressEvent(e)
+
+    def keyReleaseEvent(self, e):
+        if not e.isAutoRepeat():
+            self._keys.discard(e.key())
+        super().keyReleaseEvent(e)
+
+    def focusOutEvent(self, e):
+        self._keys.clear()
+        super().focusOutEvent(e)
+
+    def _fly(self, dt, shift):
+        if not self._keys:
+            return False
+        t, yaw, pitch, dist = self.cam.goal_values()
+        r, fw = self.cam.basis()
+        sp = max(12.0, dist * 0.9) * dt * (3.0 if shift else 1.0)
+        mx = (Qt.Key_D in self._keys) - (Qt.Key_A in self._keys)
+        mz = (Qt.Key_W in self._keys) - (Qt.Key_S in self._keys)
+        my = (Qt.Key_E in self._keys) - (Qt.Key_Q in self._keys)
+        t = [t[0] + (r[0] * mx + fw[0] * mz) * sp, t[1] + my * sp, t[2] + (r[2] * mx + fw[2] * mz) * sp]
+        self.cam.set_goal(target=t, now=True)
+        return True
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.labels.setGeometry(0, 0, self.width(), self.height())
+        self.msg.adjustSize()
+        self.msg.move(12, self.height() - self.msg.height() - 12)
+
+    def _show_msg(self, text):
+        self.msg.setText(text)
+        self.msg.adjustSize()
+        self.msg.move(12, self.height() - self.msg.height() - 12)
+        self.msg.show()
+
+    # ------------------------------------------------------------------ rendering
+    def initialize(self, cb):
+        rhi = self.rhi()
+        if rhi is None:
+            self.error = 'This computer could not start 3D graphics.'
+            self._show_msg(self.error)
+            return
+        if self._rhi is not rhi:
+            self._res = None
+            self._rhi = rhi
+        if self._res is None:
+            try:
+                self._create(rhi, cb)
+            except Exception as ex:
+                self.error = f'3D view: {ex}'
+                self._show_msg(self.error)
+                self._res = None
+
+    def _create(self, rhi, cb):
+        r = {}
+        T = QRhiTexture
+        r['ubuf'] = rhi.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, FRAME_SIZE)
+        r['ubuf'].create()
+        r['tex'] = rhi.newTextureArray(T.Format.RGBA8, LAYERS, QSize(m3.TEX, m3.TEX), 1,
+                                       T.Flag.MipMapped | T.Flag.UsedWithGenerateMips | T.Flag.sRGB)
+        r['tex'].create()
+        r['lut'] = rhi.newTexture(T.Format.RGBA8, QSize(2048, 4))
+        r['lut'].create()
+        S = QRhiSampler
+        r['smp'] = rhi.newSampler(S.Filter.Linear, S.Filter.Linear, S.Filter.Linear, S.AddressMode.Repeat,
+                                  S.AddressMode.Repeat)
+        r['smp'].create()
+        r['near'] = rhi.newSampler(S.Filter.Nearest, S.Filter.Nearest, S.Filter.None_, S.AddressMode.ClampToEdge,
+                                   S.AddressMode.ClampToEdge)
+        r['near'].create()
+        r['cmp'] = rhi.newSampler(S.Filter.Linear, S.Filter.Linear, S.Filter.None_, S.AddressMode.ClampToEdge,
+                                  S.AddressMode.ClampToEdge)
+        r['cmp'].setTextureCompareOp(S.CompareOp.Less)
+        r['cmp'].create()
+        r['heights'] = rhi.newTexture(T.Format.R8, QSize(2048, 2048))
+        r['heights'].create()
+        r['cap'] = rhi.newTexture(T.Format.RG8, QSize(2048, 2048))
+        r['cap'].create()
+        r['atlas'] = rhi.newTexture(T.Format.RGBA8, QSize(m3.ATLAS, m3.ATLAS), 1,
+                                    T.Flag.MipMapped | T.Flag.UsedWithGenerateMips | T.Flag.sRGB)
+        r['atlas'].create()
+        r['clamp'] = rhi.newSampler(S.Filter.Linear, S.Filter.Linear, S.Filter.Linear, S.AddressMode.ClampToEdge,
+                                    S.AddressMode.ClampToEdge)
+        r['clamp'].create()
+        r['shadow_tex'] = rhi.newTexture(T.Format.D32F, QSize(SHADOW, SHADOW), 1, T.Flag.RenderTarget)
+        r['shadow_tex'].create()
+        srb = rhi.newShaderResourceBindings()
+        srb.setBindings([
+            QRhiShaderResourceBinding.uniformBuffer(0, VS | FS, r['ubuf']),
+            QRhiShaderResourceBinding.sampledTexture(1, VS | FS, r['lut'], r['near']),
+            QRhiShaderResourceBinding.sampledTexture(2, FS, r['tex'], r['smp']),
+            QRhiShaderResourceBinding.sampledTexture(3, FS, r['shadow_tex'], r['cmp']),
+            QRhiShaderResourceBinding.sampledTexture(4, FS, r['heights'], r['near']),
+            QRhiShaderResourceBinding.sampledTexture(6, FS, r['atlas'], r['clamp']),
+            QRhiShaderResourceBinding.sampledTexture(7, FS, r['cap'], r['near']),
+        ])
+        srb.create()
+        r['srb'] = srb
+        rpd = self.renderTarget().renderPassDescriptor()
+        r['sky'] = self._pipeline(rhi, 'sky', srb, rpd, None, depth=False)
+        faces = QRhiVertexInputLayout()
+        faces.setBindings([QRhiVertexInputBinding(m3.RECORD, QRhiVertexInputBinding.Classification.PerInstance)])
+        faces.setAttributes([QRhiVertexInputAttribute(0, 0, QRhiVertexInputAttribute.Format.UInt, 0),
+                             QRhiVertexInputAttribute(0, 1, QRhiVertexInputAttribute.Format.UInt, 4)])
+        r['terrain'] = self._pipeline(rhi, 'terrain', srb, rpd, faces, depth=True,
+                                      cull=QRhiGraphicsPipeline.CullMode.Back)
+        r['ocean'] = self._pipeline(rhi, 'ocean', srb, rpd, None, depth=True)
+        r['water'] = self._pipeline(rhi, 'water', srb, rpd, faces, depth=True, blend=True)
+        # sun shadows: depth seen from the sun, drawn again only when the blocks or the sun change
+        desc = QRhiTextureRenderTargetDescription()
+        desc.setDepthTexture(r['shadow_tex'])
+        rt = rhi.newTextureRenderTarget(desc)
+        r['shadow_rpd'] = rt.newCompatibleRenderPassDescriptor()
+        rt.setRenderPassDescriptor(r['shadow_rpd'])
+        rt.create()
+        r['shadow_rt'] = rt
+        r['shadow_srb'] = rhi.newShaderResourceBindings()
+        r['shadow_srb'].setBindings([QRhiShaderResourceBinding.uniformBuffer(0, VS | FS, r['ubuf'])])
+        r['shadow_srb'].create()
+        r['shadow'] = self._pipeline(rhi, 'shadow', r['shadow_srb'], r['shadow_rpd'], faces, depth=True,
+                                     samples=1, bias=True)
+        A = QRhiVertexInputAttribute.Format
+        inst = QRhiVertexInputBinding.Classification.PerInstance
+        boxes = QRhiVertexInputLayout()
+        boxes.setBindings([QRhiVertexInputBinding(m3.BOX, inst)])
+        boxes.setAttributes([QRhiVertexInputAttribute(0, 0, A.Float3, 0), QRhiVertexInputAttribute(0, 1, A.Float3, 12),
+                             QRhiVertexInputAttribute(0, 2, A.UNormByte4, 24),
+                             QRhiVertexInputAttribute(0, 3, A.UInt, 28)])
+        r['boxes'] = self._pipeline(rhi, 'boxes', srb, rpd, boxes, depth=True,
+                                    cull=QRhiGraphicsPipeline.CullMode.Back)
+        r['boxshadow'] = self._pipeline(rhi, 'boxshadow', r['shadow_srb'], r['shadow_rpd'], boxes, depth=True,
+                                        samples=1, bias=True)
+        cards = QRhiVertexInputLayout()
+        cards.setBindings([QRhiVertexInputBinding(m3.CARD, inst)])
+        cards.setAttributes([QRhiVertexInputAttribute(0, 0, A.Float3, 0), QRhiVertexInputAttribute(0, 1, A.Float2, 12),
+                             QRhiVertexInputAttribute(0, 2, A.Float4, 20),
+                             QRhiVertexInputAttribute(0, 3, A.UNormByte4, 36),
+                             QRhiVertexInputAttribute(0, 4, A.UInt, 40)])
+        r['cards'] = self._pipeline(rhi, 'cards', srb, rpd, cards, depth=True)
+        r['capps'] = self._pipeline(rhi, 'cap', srb, rpd, None, depth=True)
+        self._cap_dirty = True
+        for k in ('v', 'w', 'b', 'c'):
+            r[k + 'buf'], r[k + 'cap'] = None, 0
+        self._obj_dirty = True
+        self._res = r
+        self._shadow_dirty = True
+        self._heights_dirty = True
+        # default texture slot 0: plain grey
+        grey = QImage(m3.TEX, m3.TEX, QImage.Format.Format_RGBA8888)
+        grey.fill(QColor(150, 150, 150))
+        entries = [QRhiTextureUploadEntry(i, 0, QRhiTextureSubresourceUploadDescription(grey)) for i in range(3)]
+        for slot, faces_ in self._all_tex:      # textures made before the GPU resources had to be made again
+            entries += self._layer_entries(slot, faces_)
+        rub = rhi.nextResourceUpdateBatch()
+        desc = QRhiTextureUploadDescription()
+        desc.setEntries(entries)
+        rub.uploadTexture(r['tex'], desc)
+        rub.generateMips(r['tex'])
+        cb.resourceUpdate(rub)
+        self._lut_dirty = True
+        self._geo_dirty = True
+
+    @staticmethod
+    def _layer_entries(slot, faces):
+        out = []
+        for i, data in enumerate(faces):
+            img = QImage(data, m3.TEX, m3.TEX, QImage.Format.Format_RGBA8888).copy()
+            out.append(QRhiTextureUploadEntry(slot * 3 + i, 0, QRhiTextureSubresourceUploadDescription(img)))
+        return out
+
+    def _pipeline(self, rhi, name, srb, rpd, layout, depth=True, cull=None, blend=False, samples=None, bias=False):
+        ps = rhi.newGraphicsPipeline()
+        ps.setShaderStages([QRhiShaderStage(QRhiShaderStage.Type.Vertex, shader(name + '.vert')),
+                            QRhiShaderStage(QRhiShaderStage.Type.Fragment, shader(name + '.frag'))])
+        ps.setVertexInputLayout(layout or QRhiVertexInputLayout())
+        ps.setShaderResourceBindings(srb)
+        ps.setRenderPassDescriptor(rpd)
+        ps.setSampleCount(self.sampleCount() if samples is None else samples)
+        ps.setDepthTest(depth)
+        ps.setDepthWrite(depth and not blend)
+        if cull is not None:
+            ps.setCullMode(cull)
+        if bias:
+            ps.setDepthBias(2)
+            ps.setSlopeScaledDepthBias(2.0)
+        if blend:
+            tb = QRhiGraphicsPipeline.TargetBlend()
+            tb.enable = True
+            tb.srcColor = QRhiGraphicsPipeline.BlendFactor.SrcAlpha
+            tb.dstColor = QRhiGraphicsPipeline.BlendFactor.OneMinusSrcAlpha
+            tb.srcAlpha = QRhiGraphicsPipeline.BlendFactor.One
+            tb.dstAlpha = QRhiGraphicsPipeline.BlendFactor.OneMinusSrcAlpha
+            ps.setTargetBlends([tb])
+        if not ps.create():
+            raise RuntimeError(f'could not create the {name} pipeline')
+        return ps
+
+    def releaseResources(self):
+        self._res = None
+        self._rhi = None
+
+    def _uploads(self, rhi, rub):
+        r = self._res
+        if self._new_tex:
+            entries = []
+            for slot, faces in self._new_tex:
+                entries += self._layer_entries(slot, faces)
+                self._all_tex.append((slot, faces))
+            self._new_tex = []
+            desc = QRhiTextureUploadDescription()
+            desc.setEntries(entries)
+            rub.uploadTexture(r['tex'], desc)
+            rub.generateMips(r['tex'])
+        if self._lut_dirty:
+            sub = QRhiTextureSubresourceUploadDescription(bytes(self._lut))
+            rub.uploadTexture(r['lut'], QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)))
+            self._lut_dirty = False
+        if self._geo_dirty:
+            self._geo_dirty = False
+            counts = []
+            for key, attr in (('v', 'opaque'), ('w', 'water')):
+                data = b''.join(getattr(m, attr) for m in self.meshes.values())
+                counts.append(self._upload_buf(rhi, rub, key, data) // m3.RECORD)
+            self._counts = tuple(counts)
+            self._shadow_dirty = True
+        if self._obj_dirty:
+            self._obj_dirty = False
+            om = self.objects
+            nb = nc = 0
+            if om is not None:
+                nb = self._upload_buf(rhi, rub, 'b', om.boxes) // m3.BOX
+                nc = self._upload_buf(rhi, rub, 'c', om.cards) // m3.CARD
+                img = QImage(om.atlas, m3.ATLAS, m3.ATLAS, QImage.Format.Format_RGBA8888).copy()
+                rub.uploadTexture(r['atlas'], img)
+                rub.generateMips(r['atlas'])
+            self._obj_counts = (nb, nc)
+        if self._cap_dirty and self.isl and self.cut < 127:
+            self._cap_dirty = False
+            data, w, d = m3.cut_layer(self.isl, self.zone, self.cut)
+            w, d = min(w, 2048), min(d, 2048)
+            sub = QRhiTextureSubresourceUploadDescription(data)
+            sub.setSourceSize(QSize(w, d))
+            rub.uploadTexture(r['cap'], QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)))
+        if self._heights_dirty and self.isl:
+            self._heights_dirty = False
+            isl = self.isl
+            x0, z0, x1, z1 = self.zone.box
+            w, d = min(2048, x1 - x0 + 1), min(2048, z1 - z0 + 1)
+            from gui.maprender import _region_bytes
+            px, pz = x0 - isl.x0, z0 - isl.z0
+            data = bytes(_region_bytes(isl.floor_h, isl.width, px, pz, px + w, pz + d))
+            sub = QRhiTextureSubresourceUploadDescription(data)
+            sub.setSourceSize(QSize(w, d))
+            rub.uploadTexture(r['heights'], QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)))
+
+    def sun_dir(self):
+        """Unit vector towards the sun, from its compass bearing and height (degrees)."""
+        az, el = math.radians(self.sun_azimuth), math.radians(self.sun_elevation)
+        return (math.cos(el) * math.sin(az), math.sin(el), -math.cos(el) * math.cos(az))
+
+    def _light_matrix(self, rhi):
+        """Sun's view-projection covering the zone (zone-local coordinates)."""
+        x0, z0, x1, z1 = self.zone.box
+        w, d = x1 - x0 + 1, z1 - z0 + 1
+        sun = self.sun_dir()
+        c = QVector3D(w / 2, 48, d / 2)
+        view = QMatrix4x4()
+        up = QVector3D(0, 1, 0) if abs(sun[1]) < 0.98 else QVector3D(0, 0, 1)
+        view.lookAt(c + QVector3D(*sun) * 1000.0, c, up)
+        pts = [view.map(QVector3D(x, y, z)) for x in (0, w) for y in (0, 128) for z in (0, d)]
+        xs, ys, zs = [p.x() for p in pts], [p.y() for p in pts], [p.z() for p in pts]
+        proj = QMatrix4x4()
+        proj.ortho(min(xs), max(xs), min(ys), max(ys), -max(zs) - 2, -min(zs) + 2)
+        return rhi.clipSpaceCorrMatrix() * proj * view
+
+    def _upload_buf(self, rhi, rub, key, data):
+        """Put instance data into vertex buffer `key` (grown when needed). Returns the byte count."""
+        r = self._res
+        if data:
+            if len(data) > r[key + 'cap']:
+                cap = max(1 << 16, int(len(data) * 1.4))
+                buf = rhi.newBuffer(QRhiBuffer.Type.Static, QRhiBuffer.UsageFlag.VertexBuffer, cap)
+                if not buf.create():
+                    raise RuntimeError('out of graphics memory')
+                r[key + 'buf'], r[key + 'cap'] = buf, cap
+            rub.uploadStaticBuffer(r[key + 'buf'], 0, data)
+        return len(data)
+
+    def _frame(self, rhi, aspect, now):
+        cam = self.cam
+        view, proj = cam.view(), cam.proj(aspect)
+        vp = rhi.clipSpaceCorrMatrix() * proj * view
+        inv, _ = vp.inverted()
+        if self._light is None:
+            self._light = self._light_matrix(rhi)
+        ex, ey, ez = cam.eye()
+        x0, z0, x1, z1 = self.zone.box
+        flags = (0 if rhi.isYUpInFramebuffer() else 1) + (2 if rhi.isClipDepthZeroToOne() else 0)
+        sun, top, hor, ground, exposure = self._sky()
+        vec = [
+            (ex, ey, ez, now),
+            self.sun_dir() + (0.85 if self.shadows else 0.0,),
+            sun + (exposure,),
+            top + (1.0,),
+            hor + (0.00045,),
+            ground + (self.cut + 1.0,),
+            (float(self.origin[0]), float(self.origin[1]), self.sea_y, 1.0 if self.animate else 0.0),
+            (1.0 / SHADOW, float(flags), float(x1 - x0 + 1), float(z1 - z0 + 1)),
+        ]
+        data = struct.pack('<48f', *vp.data(), *inv.data(), *self._light.data())
+        data += struct.pack('<32f', *(v for t in vec for v in t))
+        return data
+
+    def render(self, cb):
+        r = self._res
+        rhi = self.rhi()
+        if r is None or rhi is None:
+            return
+        now = self._clock.elapsed() / 1000.0
+        dt = min(0.1, max(0.0, now - self._last))
+        self._last = now
+        from PySide6.QtWidgets import QApplication
+        moving = self._fly(dt, bool(QApplication.keyboardModifiers() & Qt.ShiftModifier))
+        if self.turntable and not self._drag:
+            self.cam.set_goal(yaw=self.cam.goal_values()[1] + dt * 0.1)
+        moving = self.cam.step(dt) or moving or self.turntable
+        rub = rhi.nextResourceUpdateBatch()
+        size = self.renderTarget().pixelSize()
+        w, h = max(1, size.width()), max(1, size.height())
+        if self.zone is None:
+            cb.beginPass(self.renderTarget(), QColor(24, 30, 40), QRhiDepthStencilClearValue(1.0, 0), rub)
+            cb.endPass()
+            return
+        self._uploads(rhi, rub)
+        rub.updateDynamicBuffer(r['ubuf'], 0, self._frame(rhi, w / h, now))
+        n, nw = self._counts
+        if self._shadow_dirty and n and self.shadows and not self.loading:
+            self._shadow_dirty = False
+            cb.beginPass(r['shadow_rt'], QColor(0, 0, 0, 0), QRhiDepthStencilClearValue(1.0, 0), rub)
+            cb.setGraphicsPipeline(r['shadow'])
+            cb.setViewport(QRhiViewport(0, 0, SHADOW, SHADOW))
+            cb.setShaderResources(r['shadow_srb'])
+            cb.setVertexInput(0, [(r['vbuf'], 0)])
+            cb.draw(6, n)
+            nb = self._obj_counts[0] if self.show_objects else 0
+            if nb:
+                cb.setGraphicsPipeline(r['boxshadow'])
+                cb.setShaderResources(r['shadow_srb'])
+                cb.setVertexInput(0, [(r['bbuf'], 0)])
+                cb.draw(36, nb)
+            cb.endPass()
+            rub = None
+        cb.beginPass(self.renderTarget(), QColor(140, 170, 210), QRhiDepthStencilClearValue(1.0, 0), rub)
+        cb.setViewport(QRhiViewport(0, 0, w, h))
+        cb.setGraphicsPipeline(r['sky'])
+        cb.setShaderResources(r['srb'])
+        cb.draw(3)
+        if n and r['vbuf'] is not None:
+            cb.setGraphicsPipeline(r['terrain'])
+            cb.setShaderResources(r['srb'])
+            cb.setVertexInput(0, [(r['vbuf'], 0)])
+            cb.draw(6, n)
+        if self.cut < 127:
+            cb.setGraphicsPipeline(r['capps'])
+            cb.setShaderResources(r['srb'])
+            cb.draw(6)
+        nb, nc = self._obj_counts if self.show_objects else (0, 0)
+        if nb:
+            cb.setGraphicsPipeline(r['boxes'])
+            cb.setShaderResources(r['srb'])
+            cb.setVertexInput(0, [(r['bbuf'], 0)])
+            cb.draw(36, nb)
+        if nc:
+            cb.setGraphicsPipeline(r['cards'])
+            cb.setShaderResources(r['srb'])
+            cb.setVertexInput(0, [(r['cbuf'], 0)])
+            cb.draw(6, nc)
+        if self.ocean:
+            cb.setGraphicsPipeline(r['ocean'])
+            cb.setShaderResources(r['srb'])
+            cb.draw(6, 2)
+        if nw and r['wbuf'] is not None:
+            cb.setGraphicsPipeline(r['water'])
+            cb.setShaderResources(r['srb'])
+            cb.setVertexInput(0, [(r['wbuf'], 0)])
+            cb.draw(6, nw)
+        cb.endPass()
+        if self.labels.items and (moving or self._labels_cam != (tuple(self.cam.target), self.cam.yaw,
+                                                                 self.cam.pitch, self.cam.dist, w, h)):
+            self._labels_cam = (tuple(self.cam.target), self.cam.yaw, self.cam.pitch, self.cam.dist, w, h)
+            self.labels.update()
+        if moving or self._keys or self.loading or (self.animate and nw):
+            self.update()

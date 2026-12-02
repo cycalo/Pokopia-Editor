@@ -44,7 +44,7 @@ If your save isn't found, click **Open → Browse for a folder**.
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades and set your Life Coins |
-| 🗺️ | **Island Map** | Edit your islands: move, place, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. Work one layer at a time for caves and floating islands, save builds as blueprints to reuse in any save, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Export as PNG |
+| 🗺️ | **Island Map** | Edit your islands: move, place, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. Work one layer at a time for caves and floating islands, save builds as blueprints to reuse in any save, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Look around in **3D**, with sun shadows, moving water and your residents over their homes. Export as PNG |
 | 📷 | **Photos** | Browse your in-game album and export full-size photos |
 | 🛟 | **Backups** | Make, compare, restore and delete backups |
 | 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range |
@@ -161,6 +161,10 @@ On the Island Map:
 | `Shift`-drag | Box-select a build (with its walls and floors) | | `Alt` + wheel | Layer up or down |
 | `Shift`-click | Paint a straight line | | `[` `]` | Brush size |
 | `R` | Turn | | `Esc` | Stop, or clear the selection |
+| `3` | 3D view on or off | | | |
+
+In the 3D view: drag to turn around, right-drag to move, wheel to zoom towards the pointer, double-click to look at a
+spot, `W` `A` `S` `D` and `Q` `E` to move (`Shift` faster), `Home` to see the whole area.
 
 ---
 
