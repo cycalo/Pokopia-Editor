@@ -23,9 +23,14 @@ How the game stores them (own findings, 2026-12-02; Koei Tecmo "motor" engine, S
              (layout r1, material r6, index buffer r7, primitive r9 3 = list / 4 = strip, first vertex r10, count r11,
              first index r12, count r13). 100 units = one block, y up.
   G1T        BC1 (0x60), BC3 (0x62), BC7 (0x66) or RGBA8 (0x0a), Switch 2 block-linear layout.
+  paint      dyeable models have a paint mask (material texture kind 29, the shader's sCcrMap) and a colour pair per
+             paint part in their shader parameters (sub-chunk 0x10003: ccrACol/ccrMCol, ...2, ...3; 2 or 3 parts).
+             The mask has two areas: green channel set (red = shading) and alpha set (blue = shading); a third part
+             covers the rest. Which area is which paint part is a guess (patterns go on the green area, and only the
+             first paint field takes patterns), still to be checked in game, as is how the game mixes in the colour.
 
-Output: models.bin = vertices (28 bytes: position 3f in blocks, normal 3 x u8 (n * 127.5 + 127.5) + pad, uv 2f,
-texture layer u32) then
+Output: models.bin = vertices (28 bytes: position 3f in blocks, normal 3 x u8 (n * 127.5 + 127.5) + paint part count
+(0, 2 or 3), uv 2f, texture layer u16 + paint mask layer u16 (0 = none)) then
 u32 indices; models.json = per model its size and the (first index, index count, first vertex) of each detail level;
 textures.bin = zlib of TEX x TEX RGBA layers (layer 0 plain light grey).
 """
@@ -41,10 +46,11 @@ from PIL import Image
 
 HERE = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.abspath(__file__))
 MAPPING = os.path.join(HERE, 'data', 'object_models.json')
-FORMAT = 1                   # bump when the output files change shape
+FORMAT = 3                   # bump when the output files change shape
 TEX = 128
 T_G1M, T_G1T, T_KTID, T_KOD = 0x563bdef1, 0xafbec60c, 0x8e39aa37, 0x20a6a0bb
 T_DISPLAYSET, T_MODEL, T_TEXSTATE, T_TEXOBJ = 0x7eda1fc0, 0xd40b3c8f, 0x3059b9c3, 0xff7dbfd4
+KIND_PAINT_MASK = 29          # material texture kind of the paint mask (the shader's sCcrMap)
 WANT_TYPES = {T_DISPLAYSET, T_MODEL, T_TEXSTATE, T_TEXOBJ}
 
 
@@ -200,8 +206,29 @@ def _attr(d, vbs, attr, i):
     return None
 
 
+def _paint_parts(d, sub):
+    """Per material: how many paint parts its shader takes (the number of ccrMCol, ccrMCol2, ccrMCol3 parameters)."""
+    p, cnt = sub
+    out = []
+    try:
+        for _ in range(cnt):
+            n = struct.unpack_from('<I', d, p)[0]
+            p += 4
+            k = 0
+            for _ in range(n):
+                size, nlen = struct.unpack_from('<II', d, p)
+                if d[p + 16:p + 16 + nlen].split(b'\0')[0].startswith(b'ccrMCol'):
+                    k += 1
+                p += size
+            out.append(k)
+    except struct.error:
+        pass
+    return out
+
+
 def g1m_meshes(d):
-    """[(positions, normals or None, uvs or None, triangles, colour texture slot or None)] of a G1M model."""
+    """[(positions, normals or None, uvs or None, triangles, colour texture slot or None, paint mask slot or None,
+    paint parts)] of a G1M model."""
     _, _, hsize, _, nch = struct.unpack_from('<8sIIII', d, 0)
     o, g, gver = hsize, None, 0
     for _ in range(nch):
@@ -257,7 +284,9 @@ def g1m_meshes(d):
             texs = [struct.unpack_from('<6H', d, p + 12 * j) for j in range(n)]
             p += 12 * n
             colour = [t[0] for t in texs if t[2] == 1]
-            mats.append(colour[0] if colour else (texs[0][0] if texs else None))
+            ccr = [t[0] for t in texs if t[2] == KIND_PAINT_MASK and t[1] == 0]
+            mats.append((colour[0] if colour else (texs[0][0] if texs else None), ccr[0] if ccr else None))
+    parts = _paint_parts(d, subs[0x10003]) if 0x10003 in subs else []
     out = []
     p, cnt = subs[0x10008]
     for i in range(cnt):
@@ -277,7 +306,9 @@ def g1m_meshes(d):
         else:
             tris = [(idx[k], idx[k + 1], idx[k + 2]) if k % 2 == 0 else (idx[k + 1], idx[k], idx[k + 2])
                     for k in range(len(idx) - 2) if len({idx[k], idx[k + 1], idx[k + 2]}) == 3]
-        out.append((pos, nrm, uv, tris, mats[r[6]] if r[6] < len(mats) else None))
+        colour, mask = mats[r[6]] if r[6] < len(mats) else (None, None)
+        nparts = parts[r[6]] if r[6] < len(parts) else 0
+        out.append((pos, nrm, uv, tris, colour, mask if nparts >= 2 else None, nparts if mask is not None else 0))
     return out
 
 
@@ -386,6 +417,26 @@ def build(romfs, out_dir, progress=None, cancel=None):
     layer_of = {}
     models = {}
     pack_v = struct.Struct('<3f4B2fI').pack
+
+    def layer_for(slots, slot, data=False):
+        """Texture layer of a material's texture slot (0 = plain grey), loading the texture the first time. data: the
+        texture is a mask, not a picture, so its channels are scaled one by one (Pillow would weigh colour by alpha)."""
+        tex = slots.get(slot) if slot is not None else None
+        if tex is None:
+            return 0
+        t = objs.get(tex, {}).get(P_G1T, [tex])[0]
+        if t not in layer_of and arc.has(T_G1T, t):
+            try:
+                im = g1t_image(arc.load(T_G1T, t))
+                if data:
+                    im = Image.merge('RGBA', [c.resize((TEX, TEX), Image.LANCZOS) for c in im.split()])
+                else:
+                    im = im.resize((TEX, TEX), Image.LANCZOS)
+                layers.append(im)
+                layer_of[t] = len(layers) - 1
+            except (ValueError, struct.error, zlib.error):
+                layer_of[t] = 0
+        return layer_of.get(t, 0)
     nverts = 0
     for n, ds in enumerate(wanted):
         if n % 10 == 0:
@@ -423,24 +474,17 @@ def build(romfs, out_dir, progress=None, cancel=None):
         rec = {'size': [round((hi[i] - lo[i]) / 100, 4) for i in range(3)], 'lods': []}
         for meshes, slots in lods:
             first_index, first_vertex = len(inds) // 4, nverts
-            for pos, nrm, uv, tris, slot in meshes:
-                layer = 0
-                tex = slots.get(slot) if slot is not None else None
-                if tex is not None:
-                    t = objs.get(tex, {}).get(P_G1T, [tex])[0]
-                    if t not in layer_of and arc.has(T_G1T, t):
-                        try:
-                            layers.append(g1t_image(arc.load(T_G1T, t)).resize((TEX, TEX), Image.LANCZOS))
-                            layer_of[t] = len(layers) - 1
-                        except (ValueError, struct.error, zlib.error):
-                            layer_of[t] = 0
-                    layer = layer_of.get(t, 0)
+            for pos, nrm, uv, tris, slot, mslot, nparts in meshes:
+                layer = layer_for(slots, slot)
+                mask = layer_for(slots, mslot, data=True) if mslot is not None else 0
+                if not mask:
+                    nparts = 0
                 base = nverts - first_vertex
                 for k, q in enumerate(pos):
                     nx, ny, nz = nrm[k] if nrm else (0.0, 1.0, 0.0)
                     u, v = uv[k] if uv else (0.0, 0.0)
                     verts += pack_v((q[0] - cx) / 100, (q[1] - lo[1]) / 100, (q[2] - cz) / 100,
-                                    _unorm(nx), _unorm(ny), _unorm(nz), 0, u, v, layer)
+                                    _unorm(nx), _unorm(ny), _unorm(nz), nparts, u, v, layer | mask << 16)
                 nverts += len(pos)
                 for t3 in tris:
                     inds += struct.pack('<3I', *(base + i for i in t3))

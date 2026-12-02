@@ -16,8 +16,11 @@ import zlib
 
 HERE = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(HERE, 'data')
-VERTEX = 28                  # position 3f, normal 4 x u8, uv 2f, texture layer u32
-INSTANCE = struct.Struct('<3f2f4B')     # base point (footprint centre, bottom), cos / sin of the turn, tint rgba
+VERTEX = 28                  # position 3f, normal 3 x u8 + paint parts, uv 2f, texture layer u16 + paint mask u16
+# base point (footprint centre, bottom), cos / sin of the turn, tint rgba, then the colour of paint parts 1-3 (sRGB; alpha 0 =
+# the item's own colour)
+INSTANCE = struct.Struct('<3f2f4B4B4B4B')
+NO_PAINT = (0, 0, 0, 0)
 # an object's direction (0 south, 1 east, 2 north, 3 west) turns its model by this many degrees
 FACING = (0.0, 270.0, 180.0, 90.0)
 FILES = ('models.bin', 'textures.bin', 'models.json')
@@ -73,7 +76,23 @@ class Library:
         x0, z0, x1, z1 = o.box
         a = math.radians(FACING[o.dir & 3] + extra)
         return m, INSTANCE.pack((x0 + x1 + 1) / 2 - ox, o.y, (z0 + z1 + 1) / 2 - oz, math.cos(a), math.sin(a),
-                                255, 255, 255, 255)
+                                255, 255, 255, 255, *paint_rgba(o.extra))
+
+
+_SWATCH = {}
+
+
+def paint_rgba(extra):
+    """12 bytes: the colour of each paint part of a placed object (its "extra" word), alpha 0 where it keeps the item's
+    own colour. Patterns are not drawn: they keep the own colour too."""
+    if not extra & 0x3FFFF:
+        return NO_PAINT * 3
+    if not _SWATCH:
+        import pokopia_island as pi
+        for k, (_, sw) in pi.PAINT_COLORS.items():
+            _SWATCH[k] = (int(sw[1:3], 16), int(sw[3:5], 16), int(sw[5:7], 16), 255)
+    return (_SWATCH.get(extra & 0xFF, NO_PAINT) + _SWATCH.get(extra >> 8 & 0x1F, NO_PAINT) +
+            _SWATCH.get(extra >> 13 & 0x1F, NO_PAINT))
 
 
 _LIB = None

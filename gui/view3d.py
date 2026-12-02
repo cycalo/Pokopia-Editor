@@ -941,7 +941,10 @@ class View3D(QRhiWidget):
                               QRhiVertexInputAttribute(0, 3, A.UInt, 24),
                               QRhiVertexInputAttribute(1, 4, A.Float3, 0),
                               QRhiVertexInputAttribute(1, 5, A.Float2, 12),
-                              QRhiVertexInputAttribute(1, 6, A.UNormByte4, 20)])
+                              QRhiVertexInputAttribute(1, 6, A.UNormByte4, 20),
+                              QRhiVertexInputAttribute(1, 7, A.UNormByte4, 24),
+                              QRhiVertexInputAttribute(1, 8, A.UNormByte4, 28),
+                              QRhiVertexInputAttribute(1, 9, A.UNormByte4, 32)])
         r['models'] = self._pipeline(rhi, 'models', srb, rpd, models, depth=True)
         r['modelshadow'] = self._pipeline(rhi, 'modelshadow', r['shadow_srb'], r['shadow_rpd'], models, depth=True,
                                           samples=1, bias=True)
