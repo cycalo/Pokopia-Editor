@@ -7,8 +7,9 @@ VERSION = (1, 9, 2)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
-    ('3D island view', 'Press 3 (or the 3D button) on the Island Map to look around your island in 3D: sun shadows, '
-                       'moving water, your residents over their homes, any time of day. Look inside works there too.'),
+    ('3D island view', 'Press 3 (or the 3D button) on the Island Map to see your island in 3D and build there: put '
+                       'blocks on any face for walls, bridges and overhangs, dig tunnels, place objects in caves or on '
+                       'platforms and drag them around. Sun shadows, moving water, any time of day.'),
     ('Play as Pokemon 1.7', 'While transformed you can open doors, use the crafting bench and boxes, open the bag and build. Also while flying. Headbutting a fruit tree drops its fruit.'),
     ('Swimming and diving', 'A Pokemon no longer gets stuck drowning, and Dive works while transformed: ZL dives, ZR rises. Tilt the stick all the way to fly or swim fast at once.'),
     ("Fixes", "Abilities no longer work only once, blocks place every time while flying, eyes no longer go blank while swimming, food you show a resident no longer stays in your hand, and items no longer stick to other players' faces in co-op. ZL + D-pad moves and rotates a held block or object."),

@@ -6,8 +6,15 @@ tools/build_shaders.py). Block textures come from the item icons, like the 2D ma
 and icon cards, the sea runs out to the horizon, and the sun casts shadows (a shadow map drawn again only when the
 blocks, the sun or the look-inside height change). Resident homes and habitat names float above the island.
 
-Mouse: drag to orbit, right or middle drag (or Shift + drag) to pan, wheel to zoom towards the pointer,
-double-click to look at a spot. Keys: W A S D move, Q E down / up, Shift faster, Home shows the whole area.
+Editing: the map page (self.editor) gets the same press / move / release as on the 2D map, with an m3.Hit that also
+knows the height of the cell under the pointer, the face it was hit on and the object there. A left press the page
+takes starts its drag (a stroke, a move, a box); drags that keep to one height follow a flat plane (editor.plane3d).
+The page shows what an edit would do with set_previews: translucent boxes with crisp edges, drawn a second time faintly
+where the island hides them.
+
+Mouse: drag to orbit (Alt + drag while a tool covers the island), right or middle drag (or Shift + drag) to pan, a
+right click is the tool's second action, wheel to zoom towards the pointer, double-click to look at a spot (Select
+tool). Keys: W A S D move, Q E down / up, Shift faster, Home shows the whole area.
 Rendering stops while nothing moves (except the water, when its animation is on).
 """
 import math
@@ -17,7 +24,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QImage, QMatrix4x4, QPainter, QPolygonF, QRhiBuffer, QRhiDepthStencilClearValue,
                            QRhiGraphicsPipeline, QRhiSampler, QRhiShaderResourceBinding, QRhiShaderStage, QRhiTexture,
                            QRhiTextureRenderTargetDescription, QRhiTextureSubresourceUploadDescription,
@@ -35,6 +42,8 @@ DONE, PART = 1, 2           # a full build finished, an update of some chunks fi
 LAYERS = 3 * 256            # texture array: top, side, bottom for up to 255 block kinds (slot 0 = plain grey)
 SHADOW = 4096               # shadow map size
 FRAME_SIZE = 3 * 64 + 8 * 16
+GHOST = struct.Struct('<6f8B')   # edit preview box: lower corner, size, fill rgba, edge rgba
+MAX_GHOSTS = 60000
 VS = QRhiShaderResourceBinding.StageFlag.VertexStage
 FS = QRhiShaderResourceBinding.StageFlag.FragmentStage
 
@@ -217,6 +226,24 @@ class _Bridge(QObject):
     objects = Signal(int, object)                 # generation, ObjectMeshes
 
 
+class _Btn:
+    """Button and keys of a mouse press, for a click the page is given later: a right click is only known once the
+    button comes up without the mouse having moved (a right drag moves the camera)."""
+    __slots__ = ('_b', '_m')
+
+    def __init__(self, button, mods):
+        self._b, self._m = button, mods
+
+    def button(self):
+        return self._b
+
+    def buttons(self):
+        return self._b
+
+    def modifiers(self):
+        return self._m
+
+
 class View3D(QRhiWidget):
     """The 3D island view. set_island() shows one area (zone) of an island."""
 
@@ -238,12 +265,22 @@ class View3D(QRhiWidget):
         self.show_objects = True
         self._cver, self._over = {}, 1        # versions of each chunk's blocks and of the objects
         self._pending, self._pending_obj = set(), False
+        self._part_busy = False                # a worker is meshing edited chunks (the next edits wait for it)
         self.on_key = None                     # the page's handler for keys the view does not use
-        self.on_hover = self.on_click = None   # page callbacks: (x, y, z) world cell under the pointer, or None
+        # the map page: press3d / move3d / release3d (m3.Hit or None, event), plane3d (height a drag keeps to, or
+        # None), pick_mode (objects, liquids: what the pointer stops at), focus_on_double
+        self.editor = None
+        self._editing = False                  # the page owns the current drag
+        self._mouse = None                     # last pointer position over the view
+        self._was_moving = False
+        self._previews, self._prev_dirty, self._prev_count = b'', False, 0
         self.ocean = True
         self.turntable = False
         self._press = None
         self.labels = _Labels(self)
+        self.tag = QLabel(self)                # what a click would do, next to the pointer
+        self.tag.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.tag.hide()
         self.hour = 10.5
         self.meshes = {}
         self.loading = False
@@ -338,7 +375,13 @@ class View3D(QRhiWidget):
                 if time.perf_counter() - t0 > 0.06 and n + 1 < len(order):
                     self._bridge.meshed.emit(gen, batch, texs, 0)
                     batch, texs, t0 = [], {}, time.perf_counter()
-            self._bridge.meshed.emit(gen, batch, texs, PART if part else DONE)
+            if part:
+                # an update: objects first, so the last signal tells the view this worker is done
+                if objects and gen == self._gen:
+                    self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects))
+                self._bridge.meshed.emit(gen, batch, texs, PART)
+                return
+            self._bridge.meshed.emit(gen, batch, texs, DONE)
             if objects and gen == self._gen:
                 self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects))
         except Exception as ex:      # keep the window alive; show what went wrong
@@ -366,9 +409,11 @@ class View3D(QRhiWidget):
             self._flush()
 
     def _flush(self):
-        if self._pending or self._pending_obj:
+        # one update at a time: edits made meanwhile (a stroke) wait and go together in the next one
+        if (self._pending or self._pending_obj) and not self._part_busy and self.isl:
             chunks, objects = self._pending, self._pending_obj
             self._pending, self._pending_obj = set(), False
+            self._part_busy = True
             self._start_meshing(sorted(chunks), objects=objects)
             self.update()
 
@@ -397,9 +442,39 @@ class View3D(QRhiWidget):
         self.isl = self.zone = None
         self.meshes, self.objects = {}, None
         self._geo_dirty = self._obj_dirty = True
+        self._previews, self._prev_dirty = b'', True
+        self._pending, self._pending_obj = set(), False
+        self.tag.hide()
         self.loading = False
         self.msg.hide()
         self.update()
+
+    def set_previews(self, boxes, tag=None):
+        """What an edit would do, from the map page: boxes [(x, y, z, w, h, d, fill rgba, edge rgba)] in world cells
+        (x, y, z the lower corner, colours 0-255 with alpha), and a short text by the pointer: (text, colour) or
+        None."""
+        ox, oz = self.origin
+        pack = GHOST.pack
+        data = b''.join([pack(x - ox, y, z - oz, w, h, d, *fc, *ec) for x, y, z, w, h, d, fc, ec in boxes[:MAX_GHOSTS]])
+        if data != self._previews:
+            self._previews, self._prev_dirty = data, True
+            self.update()
+        if tag and tag[0]:
+            text, col = tag
+            self.tag.setStyleSheet(f'background: rgba(10,16,24,0.9); color: {col}; border-radius: 11px; '
+                                   'padding: 3px 11px; font-weight: 700;')
+            self.tag.setText(text)
+            self.tag.adjustSize()
+            self.tag.show()
+            self._place_tag()
+        else:
+            self.tag.hide()
+
+    def _place_tag(self):
+        if self.tag.isVisible() and self._mouse is not None:
+            self.tag.adjustSize()
+            x = min(int(self._mouse.x()) + 18, self.width() - self.tag.width() - 4)
+            self.tag.move(max(4, x), max(4, int(self._mouse.y()) - 34))
 
     def set_hour(self, h):
         """Time of day, 6.0 (sunrise) to 19.0 (sunset): the sun's place and the colours of the light and the sky."""
@@ -432,6 +507,10 @@ class View3D(QRhiWidget):
         self.update()
 
     def _on_meshed(self, gen, batch, texs, done):
+        if done == PART:
+            self._part_busy = False
+            if self._pending or self._pending_obj:
+                QTimer.singleShot(0, lambda: self.isVisible() and self._flush())
         if gen != self._gen:
             return
         if 'error' in texs:
@@ -516,6 +595,67 @@ class View3D(QRhiWidget):
             return None
         return m3.raycast(self.isl, r[0], r[1], cut=self.cut, liquids=liquids)
 
+    def _unit_ray(self, pos):
+        r = self._ray(pos)
+        if not r:
+            return None
+        o, d = r
+        ln = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) or 1.0
+        return o, (d[0] / ln, d[1] / ln, d[2] / ln)
+
+    def hit_at(self, pos, objects=True, liquids=False):
+        """What the pointer at a widget point is on: an m3.Hit (world cells: the block the ray meets first, or the
+        placed object, if objects and it is nearer) or None (the sky)."""
+        if not self.isl or pos is None:
+            return None
+        r = self._unit_ray(pos)
+        if not r:
+            return None
+        o, d = r
+        isl = self.isl
+        b = m3.raycast(isl, o, d, cut=self.cut, liquids=liquids)
+        ob = m3.pick_object(isl, o, d, b[4] if b else 3000.0, self.cut, self.zone) \
+            if objects and self.show_objects else None
+        if ob is not None:
+            obj, t = ob
+            p = (o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t)
+            x0, z0, x1, z1 = obj.box
+            x, z = min(max(math.floor(p[0]), x0), x1), min(max(math.floor(p[2]), z0), z1)
+            y = min(max(math.floor(p[1]), obj.y), obj.y + obj.h - 1)
+            n = (0, 1, 0)
+        elif b is not None:
+            x, y, z, n, t = b
+            obj = None
+            p = (o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t)
+        else:
+            return None
+        if self.zone is not None and (x >> 5, z >> 5) not in self.zone.chunks:
+            return None             # another area of the file, far off and not drawn here
+        c = isl.get_cell(x, y, z)
+        return m3.Hit(x, z, (p[0], p[2]), y=y, n=n, bid=c & pi.ID_MASK if c is not None else None, obj=obj, p=p,
+                      ray=(o, d))
+
+    def _drag_hit(self, pos):
+        """Hit for a drag the page owns: on its plane when it keeps to one height, else what the pointer is on."""
+        ed = self.editor
+        plane = ed.plane3d() if ed else None
+        if plane is None:
+            return self.hit_at(pos, *(ed.pick_mode() if ed else (False, False)))
+        r = self._unit_ray(pos)
+        return m3.plane_hit(r, plane) if r else None
+
+    def _hover(self, pos):
+        ed = self.editor
+        if ed and self.isl and pos is not None and not self._editing:
+            ed.move3d(self.hit_at(pos, *ed.pick_mode()), None)
+        self._place_tag()
+
+    def rehover(self):
+        """Look again at what is under the pointer (after an edit, or once the camera stopped moving)."""
+        m = self._mouse
+        if m is not None and not self._editing and not self._drag and self.rect().contains(m.toPoint()):
+            self._hover(m)
+
     def _point_under(self, pos):
         """Zone-local point under the pointer: the block hit, or the ground plane at the target height."""
         hit = self.pick(pos)
@@ -541,20 +681,34 @@ class View3D(QRhiWidget):
     def mousePressEvent(self, e):
         self.setFocus()
         self.cam.speed = 14.0
-        self._drag = (e.position(), e.buttons(), e.modifiers())
-        self._press = (e.position(), e.button())
+        pos, btn, mods = e.position(), e.button(), e.modifiers()
+        self._mouse = pos
+        self._press = (pos, btn, mods)
+        ed = self.editor
+        if btn == Qt.LeftButton and ed and self.isl and not mods & Qt.AltModifier:
+            # the tool first (a stroke, a move, a box selection); what it leaves turns the camera
+            if ed.press3d(self.hit_at(pos, *ed.pick_mode()), _Btn(btn, mods)):
+                self._editing, self._press, self._drag = True, None, None
+                self.update()
+                return
+        self._drag = (pos, e.buttons(), mods)
         e.accept()
 
     def mouseMoveEvent(self, e):
-        if not self._drag or not e.buttons():
-            if self.on_hover and self.isl:
-                hit = self.pick(e.position())
-                self.on_hover(hit[:3] if hit else None)
+        pos = e.position()
+        self._mouse = pos
+        if self._editing:
+            if self.editor:
+                self.editor.move3d(self._drag_hit(pos), e)
+            self._place_tag()
             return
-        if self._press and (e.position() - self._press[0]).manhattanLength() > 4:
+        if not self._drag or not e.buttons():
+            self._hover(pos)
+            return
+        if self._press and (pos - self._press[0]).manhattanLength() > 4:
             self._press = None
         p0, btns, mods = self._drag
-        p = e.position()
+        p = pos
         dx, dy = p.x() - p0.x(), p.y() - p0.y()
         self._drag = (p, btns, mods)
         t, yaw, pitch, dist = self.cam.goal_values()
@@ -569,18 +723,35 @@ class View3D(QRhiWidget):
         self.update()
 
     def mouseReleaseEvent(self, e):
+        pos = e.position()
+        ed = self.editor
+        if self._editing:
+            self._editing = False
+            if ed:
+                ed.release3d(self._drag_hit(pos), e)
+            self._hover(pos)
+            return
         self._drag = None
         pr, self._press = self._press, None
-        if pr and pr[1] == Qt.LeftButton and self.on_click and self.isl:
-            hit = self.pick(e.position())
-            self.on_click(hit[:3] if hit else None)
+        if pr and pr[1] == Qt.RightButton and ed and self.isl:
+            # a right click (the mouse did not move) is the tool's second action; a right drag moved the camera
+            ev, hit = _Btn(Qt.RightButton, pr[2]), self.hit_at(pos, *ed.pick_mode())
+            if ed.press3d(hit, ev):
+                ed.release3d(hit, ev)
+        self._hover(pos)
 
     def leaveEvent(self, e):
-        if self.on_hover:
-            self.on_hover(None)
+        self._mouse = None
+        if self.editor and not self._editing:
+            self.editor.move3d(None, None)
+        self.tag.hide()
         super().leaveEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        ed = self.editor
+        if ed and (e.button() == Qt.RightButton or (e.button() == Qt.LeftButton and not ed.focus_on_double())):
+            # building: a quick second click is one more click, not a jump of the camera
+            return self.mousePressEvent(e)
         p = self._point_under(e.position())
         if p:
             _, _, _, dist = self.cam.goal_values()
@@ -602,7 +773,8 @@ class View3D(QRhiWidget):
 
     def keyPressEvent(self, e):
         k = e.key()
-        if k in (Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D, Qt.Key_Q, Qt.Key_E):
+        if k in (Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D, Qt.Key_Q, Qt.Key_E) \
+                and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
             if not e.isAutoRepeat():
                 self._keys.add(k)
             self.update()
@@ -639,6 +811,7 @@ class View3D(QRhiWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.labels.setGeometry(0, 0, self.width(), self.height())
+        self.labels.lower()
         self.msg.adjustSize()
         self.msg.move(12, self.height() - self.msg.height() - 12)
 
@@ -753,10 +926,21 @@ class View3D(QRhiWidget):
                              QRhiVertexInputAttribute(0, 4, A.UInt, 40)])
         r['cards'] = self._pipeline(rhi, 'cards', srb, rpd, cards, depth=True)
         r['capps'] = self._pipeline(rhi, 'cap', srb, rpd, None, depth=True)
+        # edit previews: once where the island hides them (faint), once where it does not
+        ghosts = QRhiVertexInputLayout()
+        ghosts.setBindings([QRhiVertexInputBinding(GHOST.size, inst)])
+        ghosts.setAttributes([QRhiVertexInputAttribute(0, 0, A.Float3, 0), QRhiVertexInputAttribute(0, 1, A.Float3, 12),
+                              QRhiVertexInputAttribute(0, 2, A.UNormByte4, 24),
+                              QRhiVertexInputAttribute(0, 3, A.UNormByte4, 28)])
+        C = QRhiGraphicsPipeline.CompareOp
+        r['ghostx'] = self._pipeline(rhi, 'ghostx', srb, rpd, ghosts, depth=True, blend=True, vert='ghost',
+                                     cull=QRhiGraphicsPipeline.CullMode.Back, depth_op=C.Greater)
+        r['ghost'] = self._pipeline(rhi, 'ghost', srb, rpd, ghosts, depth=True, blend=True,
+                                    cull=QRhiGraphicsPipeline.CullMode.Back, depth_op=C.LessOrEqual)
         self._cap_dirty = True
-        for k in ('v', 'w', 'b', 'c'):
+        for k in ('v', 'w', 'b', 'c', 'p'):
             r[k + 'buf'], r[k + 'cap'] = None, 0
-        self._obj_dirty = True
+        self._obj_dirty = self._prev_dirty = True
         self._res = r
         self._shadow_dirty = True
         self._heights_dirty = True
@@ -783,9 +967,10 @@ class View3D(QRhiWidget):
             out.append(QRhiTextureUploadEntry(slot * 3 + i, 0, QRhiTextureSubresourceUploadDescription(img)))
         return out
 
-    def _pipeline(self, rhi, name, srb, rpd, layout, depth=True, cull=None, blend=False, samples=None, bias=False):
+    def _pipeline(self, rhi, name, srb, rpd, layout, depth=True, cull=None, blend=False, samples=None, bias=False,
+                  depth_op=None, vert=None):
         ps = rhi.newGraphicsPipeline()
-        ps.setShaderStages([QRhiShaderStage(QRhiShaderStage.Type.Vertex, shader(name + '.vert')),
+        ps.setShaderStages([QRhiShaderStage(QRhiShaderStage.Type.Vertex, shader((vert or name) + '.vert')),
                             QRhiShaderStage(QRhiShaderStage.Type.Fragment, shader(name + '.frag'))])
         ps.setVertexInputLayout(layout or QRhiVertexInputLayout())
         ps.setShaderResourceBindings(srb)
@@ -793,6 +978,8 @@ class View3D(QRhiWidget):
         ps.setSampleCount(self.sampleCount() if samples is None else samples)
         ps.setDepthTest(depth)
         ps.setDepthWrite(depth and not blend)
+        if depth_op is not None:
+            ps.setDepthOp(depth_op)
         if cull is not None:
             ps.setCullMode(cull)
         if bias:
@@ -849,6 +1036,9 @@ class View3D(QRhiWidget):
                 rub.uploadTexture(r['atlas'], img)
                 rub.generateMips(r['atlas'])
             self._obj_counts = (nb, nc)
+        if self._prev_dirty:
+            self._prev_dirty = False
+            self._prev_count = self._upload_buf(rhi, rub, 'p', self._previews) // GHOST.size
         if self._cap_dirty and self.isl and self.cut < 127:
             self._cap_dirty = False
             data, w, d = m3.cut_layer(self.isl, self.zone, self.cut)
@@ -999,10 +1189,19 @@ class View3D(QRhiWidget):
             cb.setShaderResources(r['srb'])
             cb.setVertexInput(0, [(r['wbuf'], 0)])
             cb.draw(6, nw)
+        if self._prev_count and r['pbuf'] is not None:
+            for key in ('ghostx', 'ghost'):
+                cb.setGraphicsPipeline(r[key])
+                cb.setShaderResources(r['srb'])
+                cb.setVertexInput(0, [(r['pbuf'], 0)])
+                cb.draw(36, self._prev_count)
         cb.endPass()
         if self.labels.items and (moving or self._labels_cam != (tuple(self.cam.target), self.cam.yaw,
                                                                  self.cam.pitch, self.cam.dist, w, h)):
             self._labels_cam = (tuple(self.cam.target), self.cam.yaw, self.cam.pitch, self.cam.dist, w, h)
             self.labels.update()
+        if self._was_moving and not moving:
+            QTimer.singleShot(0, self.rehover)      # the camera stopped: the pointer is over something else now
+        self._was_moving = moving
         if moving or self._keys or self.loading or (self.animate and nw):
             self.update()

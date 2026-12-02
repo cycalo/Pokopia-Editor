@@ -13,6 +13,7 @@ bytes.translate turns block ids into solid / liquid flags, shifts give each cell
 around supply the border rows), and itertools.compress gathers the faces. About 20 ms per chunk.
 """
 import array
+import math
 import random
 from itertools import compress
 from operator import itemgetter
@@ -313,10 +314,128 @@ def decode(rec):
     return out
 
 
+class Hit:
+    """What the pointer is on, in world cells, for the map page's tools.
+
+    The 2D map knows the column (x, z) and the point pt (world x and z as floats). The 3D view adds the height y of
+    the cell the ray met, the normal n of the face it came in through, that cell's block id, the placed object it met
+    first (obj), the point p where it met it (x, y, z floats), and the ray itself (origin, unit direction), so a drag
+    can follow a flat plane. A hit made on such a plane (hits_plane) knows only its column, like a 2D one."""
+    __slots__ = ('x', 'z', 'pt', 'y', 'n', 'bid', 'obj', 'p', 'ray')
+
+    def __init__(self, x, z, pt=None, y=None, n=None, bid=None, obj=None, p=None, ray=None):
+        self.x, self.z = x, z
+        self.pt = pt if pt is not None else (x + 0.5, z + 0.5)
+        self.y, self.n, self.bid, self.obj, self.p, self.ray = y, n, bid, obj, p, ray
+
+    def on_plane(self, y):
+        """(x, z) where the ray crosses the flat plane at height y, or None (no ray, or not in front of the camera)."""
+        if not self.ray:
+            return None
+        (ox, oy, oz), (dx, dy, dz) = self.ray
+        if abs(dy) < 1e-9:
+            return None
+        t = (y - oy) / dy
+        return (ox + dx * t, oz + dz * t) if t > 0 else None
+
+    def target(self):
+        """The cell in front of the face hit, where a new block goes: (x, y, z)."""
+        n = self.n or (0, 0, 0)
+        return self.x + n[0], self.y + n[1], self.z + n[2]
+
+
+def plane_hit(ray, y):
+    """Hit on the column where a ray crosses the flat plane at height y (drags that keep to one height), or None."""
+    h = Hit(0, 0, ray=ray)
+    p = h.on_plane(y)
+    if p is None or abs(p[0]) > 1e6 or abs(p[1]) > 1e6:
+        return None
+    h.x, h.z, h.pt = math.floor(p[0]), math.floor(p[1]), p
+    return h
+
+
+def _ray_box(o, d, lo, hi):
+    """Distance along a ray (unit direction d) to where it enters the box lo..hi, or None if it misses."""
+    tmin, tmax = 0.0, float('inf')
+    for a in range(3):
+        if abs(d[a]) < 1e-12:
+            if o[a] < lo[a] or o[a] > hi[a]:
+                return None
+            continue
+        t1, t2 = (lo[a] - o[a]) / d[a], (hi[a] - o[a]) / d[a]
+        if t1 > t2:
+            t1, t2 = t2, t1
+        tmin, tmax = max(tmin, t1), min(tmax, t2)
+        if tmin > tmax:
+            return None
+    return tmin
+
+
+def _cells2d(ox, oz, dx, dz, t0, t1, size):
+    """(distance where the ray enters, (cx, cz)) for the size x size squares a ray passes over between t0 and t1,
+    nearest first."""
+    inf = float('inf')
+    x, z = ox + dx * t0, oz + dz * t0
+    cx, cz = math.floor(x / size), math.floor(z / size)
+    sx, sz = (1 if dx > 0 else -1), (1 if dz > 0 else -1)
+    tdx = size / abs(dx) if dx else inf
+    tdz = size / abs(dz) if dz else inf
+    tmx = t0 + (((cx + 1) * size - x) / dx if dx > 0 else (x - cx * size) / -dx) if dx else inf
+    tmz = t0 + (((cz + 1) * size - z) / dz if dz > 0 else (z - cz * size) / -dz) if dz else inf
+    t = t0
+    for _ in range(4096):
+        if t > t1:
+            return
+        yield t, (cx, cz)
+        if tmx < tmz:
+            cx, t, tmx = cx + sx, tmx, tmx + tdx
+        else:
+            cz, t, tmz = cz + sz, tmz, tmz + tdz
+
+
+def pick_object(isl, origin, direction, max_dist=3000.0, cut=127, zone=None):
+    """Nearest placed object a ray meets before max_dist: (object, distance) or None. An object counts as the box over
+    its footprint and height, up to the look-inside height; objects above that height (and outside the zone, if
+    given) are left out. Only the 32 x 32 buckets of objects the ray passes over are looked at."""
+    ox, oy, oz = origin
+    dx, dy, dz = direction
+    top = min(cut, 127) + 1
+    t0, t1 = 0.0, max_dist
+    if dy < 0:
+        if oy > top:
+            t0 = (oy - top) / -dy
+        t1 = min(t1, max(0.0, oy) / -dy)
+    elif dy > 0:
+        if oy > top:
+            return None
+        t1 = min(t1, (top - oy) / dy)
+        if oy < 0:
+            t0 = -oy / dy
+    elif not 0 <= oy <= top:
+        return None
+    if t0 > t1:
+        return None
+    buckets, bx0, bz0 = isl.buckets(), isl.x0 >> 5, isl.z0 >> 5
+    seen, best = set(), None
+    for tb, (bx, bz) in _cells2d(ox, oz, dx, dz, t0, t1, 32):
+        if best and best[1] <= tb:
+            break
+        for o in buckets.get((bx - bx0, bz - bz0), ()):
+            if o.handle in seen:
+                continue
+            seen.add(o.handle)
+            if o.y > cut or (zone is not None and (o.x >> 5, o.z >> 5) not in zone.chunks):
+                continue
+            x0, z0, x1, z1 = o.box
+            t = _ray_box(origin, direction, (x0, o.y, z0), (x1 + 1, min(o.y + o.h, top), z1 + 1))
+            if t is not None and t <= max_dist and (best is None or t < best[1]):
+                best = (o, t)
+    return best
+
+
 def raycast(isl, origin, direction, max_dist=3000.0, cut=127, liquids=False):
     """First block a ray meets: (x, y, z, normal, distance), in world cells, or None. The normal is the side the ray
     came in through ((0, 0, 0) when it starts inside a block). Blocks above the look-inside height are skipped."""
-    import math
     ox, oy, oz = origin
     dx, dy, dz = direction
     ln = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
