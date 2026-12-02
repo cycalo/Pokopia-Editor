@@ -46,6 +46,7 @@ SHADOW = 4096               # shadow map size
 FRAME_SIZE = 3 * 64 + 8 * 16
 GHOST = struct.Struct('<6f8B')   # edit preview box: lower corner, size, fill rgba, edge rgba
 MAX_GHOSTS = 60000
+MODEL_LAYERS_PER_FRAME = 32   # game model texture layers uploaded per frame (2 MB): no stall when the models arrive
 VS = QRhiShaderResourceBinding.StageFlag.VertexStage
 FS = QRhiShaderResourceBinding.StageFlag.FragmentStage
 
@@ -267,6 +268,7 @@ class View3D(QRhiWidget):
         self.show_objects = True
         self.models_on = True                  # placed objects as game models (when built), else icons and boxes
         self._lib = None                       # the model library on the GPU
+        self._tex_job = None                   # [library, next layer] while its textures go up (_model_layers)
         self._lib_check = True                 # look for a newly loaded library (gui/models3d.loaded()) next frame
         self._model_draws = []                 # (model index, instance byte offset, instance count)
         self._cver, self._over = {}, 1        # versions of each chunk's blocks and of the objects
@@ -979,6 +981,7 @@ class View3D(QRhiWidget):
         rub.generateMips(r['tex'])
         r['mvbuf'] = r['mibuf'] = None
         self._lib, self._lib_check, self._model_draws = None, True, []     # new GPU resources: upload them again
+        self._tex_job = None
         cb.resourceUpdate(rub)
         self._lut_dirty = True
         self._geo_dirty = True
@@ -1024,20 +1027,32 @@ class View3D(QRhiWidget):
                 raise RuntimeError('out of graphics memory for the object models')
             rub.uploadStaticBuffer(r['mvbuf'], 0, lib.vertices)
             rub.uploadStaticBuffer(r['mibuf'], 0, lib.indices)
-            n = lib.tex_size * lib.tex_size * 4
-            entries = []
-            for i in range(lib.layers):
-                img = QImage(lib.textures[i * n:(i + 1) * n], lib.tex_size, lib.tex_size,
-                             QImage.Format.Format_RGBA8888).copy()
-                entries.append(QRhiTextureUploadEntry(i, 0, QRhiTextureSubresourceUploadDescription(img)))
-            desc = QRhiTextureUploadDescription()
-            desc.setEntries(entries)
-            rub.uploadTexture(r['mtex'], desc)
-            rub.generateMips(r['mtex'])
+            self._tex_job = [lib, 0]      # texture layers follow a batch per frame (_model_layers)
         r['srb'].setBindings(self._bindings(r))
         r['srb'].create()
-        self._lib = lib
+        had = self._lib is not None
+        self._lib = None                  # objects stay icons and boxes until the textures are all there
         self._model_draws = []            # their model numbers belong to the old library
+        if had and self.isl:
+            QTimer.singleShot(0, lambda: self.edited((), objects=True))
+
+    def _model_layers(self, rub):
+        """Upload the next batch of the model library's texture layers; with the last one, start drawing the models.
+        Spread over frames so that opening the 3D view does not stall (about 800 layers, 50 MB)."""
+        lib, first = self._tex_job
+        size = lib.tex_size * lib.tex_size * 4
+        data = memoryview(lib.textures)
+        last = min(lib.layers, first + MODEL_LAYERS_PER_FRAME)
+        desc = QRhiTextureUploadDescription()
+        desc.setEntries([QRhiTextureUploadEntry(i, 0, QRhiTextureSubresourceUploadDescription(
+            data[i * size:(i + 1) * size], size)) for i in range(first, last)])
+        rub.uploadTexture(self._res['mtex'], desc)
+        if last < lib.layers:
+            self._tex_job[1] = last
+            return self.update()
+        rub.generateMips(self._res['mtex'])
+        self._tex_job = None
+        self._lib = lib
         if self.isl:
             QTimer.singleShot(0, lambda: self.edited((), objects=True))
 
@@ -1088,13 +1103,16 @@ class View3D(QRhiWidget):
         if self._lib_check:
             self._lib_check = False
             lib = md.loaded()
-            if lib is not self._lib:
+            if lib is not (self._tex_job[0] if self._tex_job else self._lib):
+                self._tex_job = None
                 try:
                     self._install_models(rhi, rub, lib)
                 except RuntimeError as ex:      # not enough graphics memory: objects stay icons and boxes
                     self._show_msg(f'3D view: {ex}')
                     if lib is not None:
                         self._install_models(rhi, rub, None)
+        if self._tex_job:
+            self._model_layers(rub)
         if self._new_tex:
             entries = []
             for slot, faces in self._new_tex:
