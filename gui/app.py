@@ -303,6 +303,8 @@ class App(QMainWindow):
         old = self.sidebar
         new = self.build_sidebar()
         self.centralWidget().layout().replaceWidget(old, new)
+        old.hide()
+        old.setParent(None)
         old.deleteLater()
         self.update_chrome()
         self.show_page(self.current)
