@@ -8,5 +8,5 @@ bag_preset.json
 blueprints/
 .tools-venv/
 
-# 3D object models built from your own RomFS (tools/extract_object_models.py)
-data/models/
+# 3D object models built from your own game files (pokopia_models.py)
+models_cache/

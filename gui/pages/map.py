@@ -1861,22 +1861,27 @@ class MapPage(Page):
         self.hour_slider.valueChanged.connect(self.set_hour3d)
         c.body.addWidget(self.hour_slider)
         self.rows3d = {}
-        from gui import models3d
-        built = models3d.available()
-        for key, text, note in (('models_on', 'Game models',
-                                 "Placed objects as the game's 3D models, matched to items by their icons "
-                                 '(some may be wrong); off shows icons' if built else
-                                 'Build them once from your RomFS dump: py tools\\extract_object_models.py ROMFS'),
+        from gui.modelbuild import GameModels
+        self.game_models = GameModels(self.app.settings, self)
+        self.game_models.changed.connect(self.models_state3d)
+        self.game_models.ready.connect(lambda: self.view3d and self.view3d.models_changed())
+        for key, text, note in (('models_on', 'Game models', ''),
                                 ('shadows', 'Sun shadows', ''), ('animate', 'Moving water', ''),
                                 ('turntable', 'Turn slowly', 'For screenshots and showing off')):
             r = W.ToggleRow(text, note)
             r.toggle.set_quiet(key != 'turntable')
-            r.toggle.toggled.connect(lambda on, k=key: self.set_opt3d(k, on))
             if key == 'models_on':
-                r.toggle.setChecked(built)
-                r.setEnabled(built)
+                r.toggle.setChecked(self.app.settings.get('game_models', True))
+            r.toggle.toggled.connect(lambda on, k=key: self.set_opt3d(k, on))
             c.body.addWidget(r)
             self.rows3d[key] = r
+            if key == 'models_on':
+                self.models_btn = W.button('Game files…', T.G['folder'],
+                                           lambda: self.game_models.choose(self),
+                                           tip='Pick the folder with your Pokopia game files and build the models '
+                                               'again (Recompia is found by itself)')
+                c.body.addWidget(self.models_btn)
+        self.models_state3d()
         bl = QHBoxLayout()
         bl.addWidget(W.button('Whole area', T.G['fit'], lambda: self.view3d and self.view3d.fit(),
                               tip='Show the whole area (Home)'))
@@ -1893,9 +1898,29 @@ class MapPage(Page):
         if self.view3d:
             self.view3d.set_hour(h)
 
+    def models_state3d(self):
+        """The Game models row: what the models are doing, in its note."""
+        gm, r = self.game_models, self.rows3d.get('models_on')
+        if not r:
+            return
+        if not r.toggle.isChecked():
+            note = 'Off: placed objects show as icons and boxes'
+        elif gm.state in ('building', 'loading', 'missing', 'error'):
+            note = gm.text
+        else:
+            note = ("Placed objects as the game's own 3D models (matched to items by their icons, so a few may be "
+                    'wrong); the rest show as icons')
+        r.set_note(note)
+        self.models_btn.setEnabled(not gm.busy())
+
     def set_opt3d(self, key, on):
-        if self.view3d and key == 'models_on':
-            self.view3d.set_models(on)
+        if key == 'models_on':
+            self.app.settings['game_models'] = on
+            if self.view3d:
+                self.view3d.set_models(on)
+            if on and self.mode3d:
+                self.game_models.start(self, ask=True)
+            self.models_state3d()
         elif self.view3d:
             setattr(self.view3d, key, on)
             if key == 'shadows':
@@ -1938,6 +1963,11 @@ class MapPage(Page):
             zone = self.zone3d if self.zone3d in isl.zones else isl.zones[0]
             self.view3d.show_objects = self.opts['objects']
             self.view3d.set_island(isl, zone)
+            if self.view3d.models_on:
+                # build or load the game models in the background; ask for the game files once, the first time
+                first = not self.app.settings.get('game_models_asked')
+                self.app.settings['game_models_asked'] = True
+                QTimer.singleShot(200, lambda: self.game_models.start(self, ask=first))
             self.view3d.set_cut(isl.cut)
             self.labels3d()
             self.views.setCurrentWidget(self.view3d)

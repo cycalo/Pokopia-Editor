@@ -171,14 +171,17 @@ island), right-drag or middle-drag to move, wheel to zoom towards the pointer, d
 (Select), `W` `A` `S` `D` and `Q` `E` to move (`Shift` faster; so `S` does not pick Blueprints there), `Home` to see
 the whole area.
 
-**Game models.** The 3D view can draw placed objects as the game's own 3D models instead of icons. They come from your
-own RomFS dump and are built once (about 30 seconds, nothing is downloaded and the game files are only read):
+**Game models.** The 3D view draws placed objects as the game's own 3D models. They are not part of the editor: it
+builds them once from your own copy of the game, in the background (about 30 seconds; nothing is downloaded and the
+game files are only read), and again by itself after a game update.
 
-```bash
-py tools\extract_object_models.py "PATH\TO\romfs"
-```
+- **Recompia:** nothing to do, the editor finds your game files through Recompia's settings.
+- **Eden or another emulator:** an NSP / XCI file has no folder to read, so dump it once (Eden: right-click Pokopia,
+  **Dump RomFS**, with the latest update installed), then pick that folder when the editor asks, or later with
+  **Game files…** on the 3D view's card.
 
-This writes `data\models`. The **Game models** switch on the 3D view's card turns them on or off. Which model goes
+The **Game models** switch turns them off (icons and boxes, as before). The models are kept in
+`%APPDATA%\Pokopia Editor\models` (`models_cache` when running from source). Which model goes
 with which item was worked out by comparing renders of every model with the item icons (`data/object_models.json`):
 the 55 most placed items were checked by eye, the rest are right about four times in five. Items without a model
 (grass, flowers, loose materials and some building parts) keep their icons and boxes.

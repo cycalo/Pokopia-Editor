@@ -266,7 +266,8 @@ class View3D(QRhiWidget):
         self._obj_dirty = False
         self.show_objects = True
         self.models_on = True                  # placed objects as game models (when built), else icons and boxes
-        self._lib = None                       # the model library uploaded to the GPU
+        self._lib = None                       # the model library on the GPU
+        self._lib_check = True                 # look for a newly loaded library (gui/models3d.loaded()) next frame
         self._model_draws = []                 # (model index, instance byte offset, instance count)
         self._cver, self._over = {}, 1        # versions of each chunk's blocks and of the objects
         self._pending, self._pending_obj = set(), False
@@ -884,22 +885,9 @@ class View3D(QRhiWidget):
         r['clamp'].create()
         r['shadow_tex'] = rhi.newTexture(T.Format.D32F, QSize(SHADOW, SHADOW), 1, T.Flag.RenderTarget)
         r['shadow_tex'].create()
-        lib = md.library()
-        r['mtex'] = rhi.newTextureArray(T.Format.RGBA8, lib.layers if lib else 1,
-                                        QSize(lib.tex_size, lib.tex_size) if lib else QSize(4, 4), 1,
-                                        T.Flag.MipMapped | T.Flag.UsedWithGenerateMips | T.Flag.sRGB)
-        r['mtex'].create()
+        r['mtex'] = self._model_texture(rhi, None)     # the real one arrives with the models (_install_models)
         srb = rhi.newShaderResourceBindings()
-        srb.setBindings([
-            QRhiShaderResourceBinding.uniformBuffer(0, VS | FS, r['ubuf']),
-            QRhiShaderResourceBinding.sampledTexture(1, VS | FS, r['lut'], r['near']),
-            QRhiShaderResourceBinding.sampledTexture(2, FS, r['tex'], r['smp']),
-            QRhiShaderResourceBinding.sampledTexture(3, FS, r['shadow_tex'], r['cmp']),
-            QRhiShaderResourceBinding.sampledTexture(4, FS, r['heights'], r['near']),
-            QRhiShaderResourceBinding.sampledTexture(5, FS, r['mtex'], r['smp']),
-            QRhiShaderResourceBinding.sampledTexture(6, FS, r['atlas'], r['clamp']),
-            QRhiShaderResourceBinding.sampledTexture(7, FS, r['cap'], r['near']),
-        ])
+        srb.setBindings(self._bindings(r))
         srb.create()
         r['srb'] = srb
         rpd = self.renderTarget().renderPassDescriptor()
@@ -987,6 +975,44 @@ class View3D(QRhiWidget):
         rub.uploadTexture(r['tex'], desc)
         rub.generateMips(r['tex'])
         r['mvbuf'] = r['mibuf'] = None
+        self._lib, self._lib_check, self._model_draws = None, True, []     # new GPU resources: upload them again
+        cb.resourceUpdate(rub)
+        self._lut_dirty = True
+        self._geo_dirty = True
+
+    @staticmethod
+    def _bindings(r):
+        return [
+            QRhiShaderResourceBinding.uniformBuffer(0, VS | FS, r['ubuf']),
+            QRhiShaderResourceBinding.sampledTexture(1, VS | FS, r['lut'], r['near']),
+            QRhiShaderResourceBinding.sampledTexture(2, FS, r['tex'], r['smp']),
+            QRhiShaderResourceBinding.sampledTexture(3, FS, r['shadow_tex'], r['cmp']),
+            QRhiShaderResourceBinding.sampledTexture(4, FS, r['heights'], r['near']),
+            QRhiShaderResourceBinding.sampledTexture(5, FS, r['mtex'], r['smp']),
+            QRhiShaderResourceBinding.sampledTexture(6, FS, r['atlas'], r['clamp']),
+            QRhiShaderResourceBinding.sampledTexture(7, FS, r['cap'], r['near']),
+        ]
+
+    @staticmethod
+    def _model_texture(rhi, lib):
+        T = QRhiTexture
+        tex = rhi.newTextureArray(T.Format.RGBA8, lib.layers if lib else 1,
+                                  QSize(lib.tex_size, lib.tex_size) if lib else QSize(4, 4), 1,
+                                  T.Flag.MipMapped | T.Flag.UsedWithGenerateMips | T.Flag.sRGB)
+        if not tex.create():
+            raise RuntimeError('out of graphics memory for the object models')
+        return tex
+
+    def models_changed(self):
+        """The model library was loaded, built again or dropped (gui/models3d): use it from the next frame."""
+        self._lib_check = True
+        self.update()
+
+    def _install_models(self, rhi, rub, lib):
+        """Put a model library on the GPU (or take it off, lib None) and mesh the objects again to use it."""
+        r = self._res
+        r['mvbuf'] = r['mibuf'] = None
+        r['mtex'] = self._model_texture(rhi, lib)
         if lib:
             B = QRhiBuffer
             r['mvbuf'] = rhi.newBuffer(B.Type.Immutable, B.UsageFlag.VertexBuffer, len(lib.vertices))
@@ -1005,13 +1031,12 @@ class View3D(QRhiWidget):
             desc.setEntries(entries)
             rub.uploadTexture(r['mtex'], desc)
             rub.generateMips(r['mtex'])
-        if lib is not self._lib:          # first time: the objects are meshed again with the models
-            self._lib = lib
-            if self.isl and self.models_on:
-                QTimer.singleShot(0, lambda: self.edited((), objects=True))
-        cb.resourceUpdate(rub)
-        self._lut_dirty = True
-        self._geo_dirty = True
+        r['srb'].setBindings(self._bindings(r))
+        r['srb'].create()
+        self._lib = lib
+        self._model_draws = []            # their model numbers belong to the old library
+        if self.isl:
+            QTimer.singleShot(0, lambda: self.edited((), objects=True))
 
     @staticmethod
     def _layer_entries(slot, faces):
@@ -1057,6 +1082,16 @@ class View3D(QRhiWidget):
 
     def _uploads(self, rhi, rub):
         r = self._res
+        if self._lib_check:
+            self._lib_check = False
+            lib = md.loaded()
+            if lib is not self._lib:
+                try:
+                    self._install_models(rhi, rub, lib)
+                except RuntimeError as ex:      # not enough graphics memory: objects stay icons and boxes
+                    self._show_msg(f'3D view: {ex}')
+                    if lib is not None:
+                        self._install_models(rhi, rub, None)
         if self._new_tex:
             entries = []
             for slot, faces in self._new_tex:

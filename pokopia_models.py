@@ -1,10 +1,12 @@
-"""Build the 3D view's object models from your own Pokopia RomFS dump.
+"""Game models for the Island Map's 3D view, built from the user's own Pokopia game files (never shipped).
 
-Usage:  py tools\\extract_object_models.py ROMFS_DIR
+The editor builds them by itself (gui/models3d.py): it finds the game files through Recompia's pkp.ini (its "romfs ="
+line) or a folder the user picked once, and builds again when the game update or data/object_models.json changes.
+Command line:  py pokopia_models.py ROMFS_DIR [OUT_DIR]
 
-ROMFS_DIR is the dumped romfs folder (the one holding motor_asset_re). The game files are only read. The models
-named in data/object_models.json are written to data/models (models.bin, models.json, textures.bin); the Island
-Map's 3D view draws placed objects with them when they are there. Needs Pillow.
+ROMFS_DIR is a dumped romfs folder (the one holding motor_asset_re), or a dump folder holding romfs/ or
+updates/<version>/romfs/. The game files are only read. The models named in data/object_models.json are written to
+OUT_DIR (models.bin, textures.bin, models.json). Needs Pillow.
 
 How the game stores them (own findings, 2026-12-02; Koei Tecmo "motor" engine, Switch 2):
   fdata      PDRK archives of IDRK entries (u64 entry size, packed size, size; u32 id at 0x24, type at 0x28), zlib.
@@ -35,13 +37,11 @@ import struct
 import sys
 import zlib
 
-try:
-    from PIL import Image
-except ImportError:
-    sys.exit('Pillow is needed: py -m pip install pillow')
+from PIL import Image
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'data', 'models')
+HERE = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.abspath(__file__))
+MAPPING = os.path.join(HERE, 'data', 'object_models.json')
+FORMAT = 1                   # bump when the output files change shape
 TEX = 128
 T_G1M, T_G1T, T_KTID, T_KOD = 0x563bdef1, 0xafbec60c, 0x8e39aa37, 0x20a6a0bb
 T_DISPLAYSET, T_MODEL, T_TEXSTATE, T_TEXOBJ = 0x7eda1fc0, 0xd40b3c8f, 0x3059b9c3, 0xff7dbfd4
@@ -286,19 +286,101 @@ def _unorm(v):
     return max(0, min(255, round(v * 127.5 + 127.5)))
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit('Usage: py tools\\extract_object_models.py ROMFS_DIR')
-    romfs = sys.argv[1]
-    if not os.path.isdir(os.path.join(romfs, 'motor_asset_re')):
-        sys.exit(f'No motor_asset_re folder in {romfs}; point this at the dumped romfs folder.')
-    with open(os.path.join(ROOT, 'data', 'object_models.json'), encoding='utf-8') as f:
+class Cancelled(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------------------------------- game files
+def romfs_ok(path):
+    """True if path is a romfs folder with the game's assets and tables."""
+    return bool(path) and os.path.isdir(os.path.join(path, 'motor_asset_re')) and \
+        os.path.isfile(os.path.join(path, 'LI_C0_R.IDX'))
+
+
+def normalize(path):
+    """The romfs folder for a folder the user picked: the romfs itself, a folder holding romfs/, or a dump folder
+    with updates/<version>/romfs (the newest update first) or base/romfs. None if there is none."""
+    if not path:
+        return None
+    path = os.path.normpath(path)
+    cands = [path, os.path.join(path, 'romfs')]
+    for up in (os.path.join(path, 'updates'), os.path.join(os.path.dirname(path), 'updates')):
+        try:
+            vers = sorted((d for d in os.listdir(up) if d.isdigit()), key=int, reverse=True)
+        except OSError:
+            vers = []
+        cands += [os.path.join(up, v, 'romfs') for v in vers]
+    cands.append(os.path.join(path, 'base', 'romfs'))
+    return next((c for c in cands if romfs_ok(c)), None)
+
+
+def recompia_romfs():
+    """romfs folders Recompia is set up with: the "romfs =" line of <drive>/Recomp Library/recompia/pkp.ini."""
+    out = []
+    try:
+        import pokopia_extras as px
+        drives = px._drives()
+    except Exception:
+        drives = []
+    for d in drives:
+        ini = os.path.join(d, 'Recomp Library', 'recompia', 'pkp.ini')
+        try:
+            with open(ini, encoding='utf-8', errors='replace') as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            k, _, v = line.partition('=')
+            if k.strip().lower() == 'romfs' and v.strip():
+                r = normalize(v.strip().strip('"'))
+                if r and r not in out:
+                    out.append(r)
+    return out
+
+
+def find_romfs(remembered=None):
+    """The game files to build from: the folder the user picked before, else Recompia's. None if neither."""
+    r = normalize(remembered)
+    if r:
+        return r
+    found = recompia_romfs()
+    return found[0] if found else None
+
+
+def stamp(romfs):
+    """What built models depend on: the file format, the item -> model list and the game files' version."""
+    parts = [f'format {FORMAT}']
+    try:
+        with open(MAPPING, 'rb') as f:
+            parts.append('mapping ' + format(zlib.crc32(f.read()), '08x'))
+    except OSError:
+        parts.append('mapping ?')
+    for n in ('LI_C0_R.IDX', os.path.join('motor_asset_re', 'KIDS_PLATFORM_OUNCE', 'root.rdb')):
+        try:
+            parts.append(f'{os.path.basename(n)} {os.stat(os.path.join(romfs or "", n)).st_size}')
+        except OSError:
+            parts.append(f'{os.path.basename(n)} ?')
+    return ' | '.join(parts)
+
+
+# ---------------------------------------------------------------------------------------------------- build
+def build(romfs, out_dir, progress=None, cancel=None):
+    """Build the models from romfs into out_dir. progress(fraction 0..1, text) is called now and then; cancel() returning
+    True stops the build (Cancelled). The files are replaced only when the whole build worked. Returns a summary."""
+    def step(f, text):
+        if cancel and cancel():
+            raise Cancelled()
+        if progress:
+            progress(f, text)
+    romfs = normalize(romfs)
+    if not romfs:
+        raise ValueError('That folder does not hold the game files (no romfs folder with motor_asset_re in it).')
+    with open(MAPPING, encoding='utf-8') as f:
         wanted = sorted({int(v[0], 16) for v in json.load(f)['items'].values()})
-    print('Indexing the archives...')
+    step(0.0, 'Looking through the game files')
     arc = Archives(romfs)
-    print('Reading the object databases...')
+    step(0.12, 'Reading the object lists')
     objs = read_objects(arc)
-    print(f'Building {len(wanted)} models...')
     verts, inds = bytearray(), bytearray()
     layers = [Image.new('RGBA', (TEX, TEX), (215, 210, 200, 255))]
     layer_of = {}
@@ -306,6 +388,8 @@ def main():
     pack_v = struct.Struct('<3f4B2fI').pack
     nverts = 0
     for n, ds in enumerate(wanted):
+        if n % 10 == 0:
+            step(0.4 + 0.58 * n / len(wanted), f'Building models ({n} of {len(wanted)})')
         dobj = objs.get(ds)
         if not dobj:
             continue
@@ -319,17 +403,20 @@ def main():
             ts = objs.get((mo.get(P_TEXSTATE) or [0])[0], {})
             kt = (ts.get(P_KTID) or [0])[0]
             if arc.has(T_KTID, kt):
-                w = struct.unpack_from(f'<{len(arc.load(T_KTID, kt)) // 4}I', arc.load(T_KTID, kt))
+                raw = arc.load(T_KTID, kt)
+                w = struct.unpack_from(f'<{len(raw) // 4}I', raw)
                 slots = dict(zip(w[0::2], w[1::2]))
             try:
                 meshes = g1m_meshes(arc.load(T_G1M, g1m))
-            except (struct.error, KeyError, IndexError, ValueError) as e:
-                print(f'  model {g1m:08x}: {e}')
+            except (struct.error, KeyError, IndexError, ValueError, zlib.error):
                 continue
-            lods.append((meshes, slots))
+            if meshes:
+                lods.append((meshes, slots))
         if not lods:
             continue
         pts = [q for m in lods[0][0] for q in m[0]]
+        if not pts:
+            continue
         lo = [min(q[i] for q in pts) for i in range(3)]
         hi = [max(q[i] for q in pts) for i in range(3)]
         cx, cz = (lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2
@@ -345,7 +432,7 @@ def main():
                         try:
                             layers.append(g1t_image(arc.load(T_G1T, t)).resize((TEX, TEX), Image.LANCZOS))
                             layer_of[t] = len(layers) - 1
-                        except ValueError:
+                        except (ValueError, struct.error, zlib.error):
                             layer_of[t] = 0
                     layer = layer_of.get(t, 0)
                 base = nverts - first_vertex
@@ -359,19 +446,42 @@ def main():
                     inds += struct.pack('<3I', *(base + i for i in t3))
             rec['lods'].append([first_index, len(inds) // 4 - first_index, first_vertex])
         models[f'{ds:08x}'] = rec
-        if n % 100 == 0:
-            print(f'  {n} / {len(wanted)}')
-    os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, 'models.bin'), 'wb') as f:
-        f.write(struct.pack('<4sII', b'PKM1', nverts, len(inds) // 4))
-        f.write(verts)
-        f.write(inds)
-    with open(os.path.join(OUT, 'textures.bin'), 'wb') as f:
-        f.write(struct.pack('<4sII', b'PKT1', TEX, len(layers)))
-        f.write(zlib.compress(b''.join(im.convert('RGBA').tobytes() for im in layers), 6))
-    with open(os.path.join(OUT, 'models.json'), 'w', encoding='utf-8') as f:
-        json.dump({'models': models}, f)
-    print(f'{len(models)} models, {nverts} vertices, {len(inds) // 12} triangles, {len(layers)} textures -> {OUT}')
+    if not models:
+        raise ValueError('No models found in those game files (Pokopia 2.0.1 or later is needed).')
+    step(0.98, 'Saving')
+    os.makedirs(out_dir, exist_ok=True)
+    files = {
+        'models.bin': struct.pack('<4sII', b'PKM1', nverts, len(inds) // 4) + bytes(verts) + bytes(inds),
+        'textures.bin': struct.pack('<4sII', b'PKT1', TEX, len(layers)) +
+                        zlib.compress(b''.join(im.convert('RGBA').tobytes() for im in layers), 6),
+        'models.json': json.dumps({'stamp': stamp(romfs), 'romfs': romfs, 'models': models}).encode('utf-8'),
+    }
+    for name, data in files.items():          # write everything first, then swap it in (models.json last)
+        with open(os.path.join(out_dir, name + '.new'), 'wb') as f:
+            f.write(data)
+    for name in ('models.bin', 'textures.bin', 'models.json'):
+        os.replace(os.path.join(out_dir, name + '.new'), os.path.join(out_dir, name))
+    step(1.0, 'Done')
+    return f'{len(models)} models, {nverts} vertices, {len(inds) // 12} triangles, {len(layers)} textures'
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        sys.exit('Usage: py pokopia_models.py ROMFS_DIR [OUT_DIR]')
+    out = sys.argv[2] if len(sys.argv) == 3 else None
+    if out is None:
+        from gui.models3d import models_dir
+        out = models_dir()
+    last = [-1]
+
+    def show(f, text):
+        if int(f * 20) != last[0]:
+            last[0] = int(f * 20)
+            print(f'{int(f * 100):3}%  {text}')
+    try:
+        print(build(sys.argv[1], out, show), '->', out)
+    except ValueError as ex:
+        sys.exit(str(ex))
 
 
 if __name__ == '__main__':

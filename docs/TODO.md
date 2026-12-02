@@ -7,8 +7,8 @@
   standing icon card; building parts without one are stone-coloured blocks over the cells they fill.
 - **3D view: game models.** Item -> model matches beyond the 55 checked by eye are about 80% right
   (`data/object_models.json`, scripts in `re/models`); the exact rule the game uses was not found (no table holds
-  it). Dyeable furniture shows its grey base texture (paint not applied). Exe users need a way to build the models
-  without Python (a button that runs the extractor on a chosen RomFS folder).
+  it). Dyeable furniture shows its grey base texture (paint not applied). The automatic build (Recompia's pkp.ini,
+  picked folder, rebuild after a game update) was tested from source only, not yet in the built exe.
 - **Check in game: 3D edits** (test save `test_saves/test_map_H_3d_edits`, notes inside): a wall, an overhang, a
   tunnel, a raised platform with objects on it (one dragged there in 3D) and a torch in the tunnel.
 - **Check in game** (test save `test_saves/test_map_G_new_tools`, notes inside): blocks on one layer (floating
