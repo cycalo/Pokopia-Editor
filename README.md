@@ -171,6 +171,18 @@ island), right-drag or middle-drag to move, wheel to zoom towards the pointer, d
 (Select), `W` `A` `S` `D` and `Q` `E` to move (`Shift` faster; so `S` does not pick Blueprints there), `Home` to see
 the whole area.
 
+**Game models.** The 3D view can draw placed objects as the game's own 3D models instead of icons. They come from your
+own RomFS dump and are built once (about 30 seconds, nothing is downloaded and the game files are only read):
+
+```bash
+py tools\extract_object_models.py "PATH\TO\romfs"
+```
+
+This writes `data\models`. The **Game models** switch on the 3D view's card turns them on or off. Which model goes
+with which item was worked out by comparing renders of every model with the item icons (`data/object_models.json`):
+the 55 most placed items were checked by eye, the rest are right about four times in five. Items without a model
+(grass, flowers, loose materials and some building parts) keep their icons and boxes.
+
 ---
 
 <details>

@@ -1861,11 +1861,20 @@ class MapPage(Page):
         self.hour_slider.valueChanged.connect(self.set_hour3d)
         c.body.addWidget(self.hour_slider)
         self.rows3d = {}
-        for key, text, note in (('shadows', 'Sun shadows', ''), ('animate', 'Moving water', ''),
+        from gui import models3d
+        built = models3d.available()
+        for key, text, note in (('models_on', 'Game models',
+                                 "Placed objects as the game's 3D models, matched to items by their icons "
+                                 '(some may be wrong); off shows icons' if built else
+                                 'Build them once from your RomFS dump: py tools\\extract_object_models.py ROMFS'),
+                                ('shadows', 'Sun shadows', ''), ('animate', 'Moving water', ''),
                                 ('turntable', 'Turn slowly', 'For screenshots and showing off')):
             r = W.ToggleRow(text, note)
             r.toggle.set_quiet(key != 'turntable')
             r.toggle.toggled.connect(lambda on, k=key: self.set_opt3d(k, on))
+            if key == 'models_on':
+                r.toggle.setChecked(built)
+                r.setEnabled(built)
             c.body.addWidget(r)
             self.rows3d[key] = r
         bl = QHBoxLayout()
@@ -1885,7 +1894,9 @@ class MapPage(Page):
             self.view3d.set_hour(h)
 
     def set_opt3d(self, key, on):
-        if self.view3d:
+        if self.view3d and key == 'models_on':
+            self.view3d.set_models(on)
+        elif self.view3d:
             setattr(self.view3d, key, on)
             if key == 'shadows':
                 self.view3d._shadow_dirty = True

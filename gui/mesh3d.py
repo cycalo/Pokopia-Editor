@@ -488,16 +488,18 @@ _PAD = 2
 
 class ObjectMeshes:
     """Instances that draw a zone's placed objects, and the atlas of the item icons they use."""
-    __slots__ = ('boxes', 'cards', 'atlas', 'atlas_size', 'version')
+    __slots__ = ('boxes', 'cards', 'atlas', 'atlas_size', 'version', 'models')
 
-    def __init__(self, boxes, cards, atlas, atlas_size, version):
+    def __init__(self, boxes, cards, atlas, atlas_size, version, models=()):
         self.boxes, self.cards, self.atlas, self.atlas_size, self.version = boxes, cards, atlas, atlas_size, version
+        self.models = models      # [(model index, instance bytes)] (gui/models3d.py)
 
 
-def object_meshes(isl, zone, version=0):
+def object_meshes(isl, zone, version=0, lib=None):
     """Placed objects of a zone as boxes and icon cards (positions zone-local):
     plants are two crossed cards, other small things one card that faces the camera, fences thin posts, paths and
-    rugs flat tiles, and roofs, building parts and big structures tinted boxes over the cells they fill."""
+    rugs flat tiles, and roofs, building parts and big structures tinted boxes over the cells they fill.
+    With a model library (gui/models3d.Library), objects whose item has a game model are model instances instead."""
     import struct
     from PIL import Image
     from gui import maprender as mr
@@ -506,9 +508,15 @@ def object_meshes(isl, zone, version=0):
     boxes = bytearray()
     cards = []          # (x, y, z, w, h, item, mode)
     pack_box = struct.Struct('<6f4BI').pack
+    models = {}
     for o in isl.objects:
         if (o.x >> 5, o.z >> 5) not in zone.chunks:
             continue
+        if lib is not None and o.item:
+            hit = lib.instance(o, ox, oz)
+            if hit is not None:
+                models.setdefault(hit[0], bytearray()).extend(hit[1])
+                continue
         st = mr.object_style(o)
         x0, z0, x1, z1 = o.box
         w, d = x1 - x0 + 1, z1 - z0 + 1
@@ -562,7 +570,8 @@ def object_meshes(isl, zone, version=0):
     for x, y, z, cw, ch, item, mode in cards:
         if item in rect:
             out += pack_card(x, y, z, cw, ch, *rect[item], 255, 255, 255, 255, mode)
-    return ObjectMeshes(bytes(boxes), bytes(out), atlas.tobytes(), size, version)
+    return ObjectMeshes(bytes(boxes), bytes(out), atlas.tobytes(), size, version,
+                        [(m, bytes(b)) for m, b in sorted(models.items())])
 
 
 # ---------------------------------------------------------------------------------------------------- textures

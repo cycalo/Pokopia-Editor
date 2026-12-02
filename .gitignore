@@ -7,3 +7,6 @@ settings.json
 bag_preset.json
 blueprints/
 .tools-venv/
+
+# 3D object models built from your own RomFS (tools/extract_object_models.py)
+data/models/

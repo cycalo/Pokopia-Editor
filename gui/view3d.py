@@ -2,8 +2,9 @@
 
 The island's blocks are meshed in a worker thread (gui/mesh3d.py), nearest chunks first, and drawn as instanced quads:
 every face record is one instance of six vertices, built on the GPU (gui/shaders, compiled to data/shaders/*.qsb by
-tools/build_shaders.py). Block textures come from the item icons, like the 2D map's. Placed objects are tinted boxes
-and icon cards, the sea runs out to the horizon, and the sun casts shadows (a shadow map drawn again only when the
+tools/build_shaders.py). Block textures come from the item icons, like the 2D map's. Placed objects are the game's
+own models where they have been built (gui/models3d.py, one instanced draw per model) and the item has one, otherwise
+tinted boxes and icon cards. The sea runs out to the horizon, and the sun casts shadows (a shadow map drawn again only when the
 blocks, the sun or the look-inside height change). Resident homes and habitat names float above the island.
 
 Editing: the map page (self.editor) gets the same press / move / release as on the 2D map, with an m3.Hit that also
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import QLabel, QRhiWidget, QWidget
 
 import pokopia_island as pi
 from gui import mesh3d as m3
+from gui import models3d as md
 
 HERE = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHADERS = os.path.join(HERE, 'data', 'shaders')
@@ -263,6 +265,9 @@ class View3D(QRhiWidget):
         self.objects = None
         self._obj_dirty = False
         self.show_objects = True
+        self.models_on = True                  # placed objects as game models (when built), else icons and boxes
+        self._lib = None                       # the model library uploaded to the GPU
+        self._model_draws = []                 # (model index, instance byte offset, instance count)
         self._cver, self._over = {}, 1        # versions of each chunk's blocks and of the objects
         self._pending, self._pending_obj = set(), False
         self._part_busy = False                # a worker is meshing edited chunks (the next edits wait for it)
@@ -357,10 +362,11 @@ class View3D(QRhiWidget):
         if not part:
             self.loading = True
             self._show_msg('Building the 3D view…')
-        threading.Thread(target=self._work, args=(gen, isl, zone, order, vers, known, objects and over, part),
+        lib = self._lib if self.models_on else None
+        threading.Thread(target=self._work, args=(gen, isl, zone, order, vers, known, objects and over, part, lib),
                          daemon=True).start()
 
-    def _work(self, gen, isl, zone, order, vers, known, objects, part):
+    def _work(self, gen, isl, zone, order, vers, known, objects, part, lib=None):
         try:
             mesher = m3.Mesher(isl)
             batch, texs, t0 = [], {}, time.perf_counter()
@@ -378,12 +384,12 @@ class View3D(QRhiWidget):
             if part:
                 # an update: objects first, so the last signal tells the view this worker is done
                 if objects and gen == self._gen:
-                    self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects))
+                    self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects, lib))
                 self._bridge.meshed.emit(gen, batch, texs, PART)
                 return
             self._bridge.meshed.emit(gen, batch, texs, DONE)
             if objects and gen == self._gen:
-                self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects))
+                self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects, lib))
         except Exception as ex:      # keep the window alive; show what went wrong
             self._bridge.meshed.emit(gen, [], {'error': str(ex) or ex.__class__.__name__}, PART if part else DONE)
 
@@ -407,6 +413,12 @@ class View3D(QRhiWidget):
         self._pending_obj = self._pending_obj or objects
         if self.isVisible():
             self._flush()
+
+    def set_models(self, on):
+        """Draw placed objects as game models (on) or as icon cards and boxes."""
+        if on != self.models_on:
+            self.models_on = on
+            self.edited((), objects=True)
 
     def _flush(self):
         # one update at a time: edits made meanwhile (a stroke) wait and go together in the next one
@@ -872,6 +884,11 @@ class View3D(QRhiWidget):
         r['clamp'].create()
         r['shadow_tex'] = rhi.newTexture(T.Format.D32F, QSize(SHADOW, SHADOW), 1, T.Flag.RenderTarget)
         r['shadow_tex'].create()
+        lib = md.library()
+        r['mtex'] = rhi.newTextureArray(T.Format.RGBA8, lib.layers if lib else 1,
+                                        QSize(lib.tex_size, lib.tex_size) if lib else QSize(4, 4), 1,
+                                        T.Flag.MipMapped | T.Flag.UsedWithGenerateMips | T.Flag.sRGB)
+        r['mtex'].create()
         srb = rhi.newShaderResourceBindings()
         srb.setBindings([
             QRhiShaderResourceBinding.uniformBuffer(0, VS | FS, r['ubuf']),
@@ -879,6 +896,7 @@ class View3D(QRhiWidget):
             QRhiShaderResourceBinding.sampledTexture(2, FS, r['tex'], r['smp']),
             QRhiShaderResourceBinding.sampledTexture(3, FS, r['shadow_tex'], r['cmp']),
             QRhiShaderResourceBinding.sampledTexture(4, FS, r['heights'], r['near']),
+            QRhiShaderResourceBinding.sampledTexture(5, FS, r['mtex'], r['smp']),
             QRhiShaderResourceBinding.sampledTexture(6, FS, r['atlas'], r['clamp']),
             QRhiShaderResourceBinding.sampledTexture(7, FS, r['cap'], r['near']),
         ])
@@ -926,6 +944,19 @@ class View3D(QRhiWidget):
                              QRhiVertexInputAttribute(0, 4, A.UInt, 40)])
         r['cards'] = self._pipeline(rhi, 'cards', srb, rpd, cards, depth=True)
         r['capps'] = self._pipeline(rhi, 'cap', srb, rpd, None, depth=True)
+        # game models: per vertex the model, per instance where it stands (gui/models3d.py)
+        models = QRhiVertexInputLayout()
+        models.setBindings([QRhiVertexInputBinding(md.VERTEX), QRhiVertexInputBinding(md.INSTANCE.size, inst)])
+        models.setAttributes([QRhiVertexInputAttribute(0, 0, A.Float3, 0),
+                              QRhiVertexInputAttribute(0, 1, A.UNormByte4, 12),
+                              QRhiVertexInputAttribute(0, 2, A.Float2, 16),
+                              QRhiVertexInputAttribute(0, 3, A.UInt, 24),
+                              QRhiVertexInputAttribute(1, 4, A.Float3, 0),
+                              QRhiVertexInputAttribute(1, 5, A.Float2, 12),
+                              QRhiVertexInputAttribute(1, 6, A.UNormByte4, 20)])
+        r['models'] = self._pipeline(rhi, 'models', srb, rpd, models, depth=True)
+        r['modelshadow'] = self._pipeline(rhi, 'modelshadow', r['shadow_srb'], r['shadow_rpd'], models, depth=True,
+                                          samples=1, bias=True)
         # edit previews: once where the island hides them (faint), once where it does not
         ghosts = QRhiVertexInputLayout()
         ghosts.setBindings([QRhiVertexInputBinding(GHOST.size, inst)])
@@ -938,7 +969,7 @@ class View3D(QRhiWidget):
         r['ghost'] = self._pipeline(rhi, 'ghost', srb, rpd, ghosts, depth=True, blend=True,
                                     cull=QRhiGraphicsPipeline.CullMode.Back, depth_op=C.LessOrEqual)
         self._cap_dirty = True
-        for k in ('v', 'w', 'b', 'c', 'p'):
+        for k in ('v', 'w', 'b', 'c', 'p', 'm'):
             r[k + 'buf'], r[k + 'cap'] = None, 0
         self._obj_dirty = self._prev_dirty = True
         self._res = r
@@ -955,6 +986,29 @@ class View3D(QRhiWidget):
         desc.setEntries(entries)
         rub.uploadTexture(r['tex'], desc)
         rub.generateMips(r['tex'])
+        r['mvbuf'] = r['mibuf'] = None
+        if lib:
+            B = QRhiBuffer
+            r['mvbuf'] = rhi.newBuffer(B.Type.Immutable, B.UsageFlag.VertexBuffer, len(lib.vertices))
+            r['mibuf'] = rhi.newBuffer(B.Type.Immutable, B.UsageFlag.IndexBuffer, len(lib.indices))
+            if not (r['mvbuf'].create() and r['mibuf'].create()):
+                raise RuntimeError('out of graphics memory for the object models')
+            rub.uploadStaticBuffer(r['mvbuf'], 0, lib.vertices)
+            rub.uploadStaticBuffer(r['mibuf'], 0, lib.indices)
+            n = lib.tex_size * lib.tex_size * 4
+            entries = []
+            for i in range(lib.layers):
+                img = QImage(lib.textures[i * n:(i + 1) * n], lib.tex_size, lib.tex_size,
+                             QImage.Format.Format_RGBA8888).copy()
+                entries.append(QRhiTextureUploadEntry(i, 0, QRhiTextureSubresourceUploadDescription(img)))
+            desc = QRhiTextureUploadDescription()
+            desc.setEntries(entries)
+            rub.uploadTexture(r['mtex'], desc)
+            rub.generateMips(r['mtex'])
+        if lib is not self._lib:          # first time: the objects are meshed again with the models
+            self._lib = lib
+            if self.isl and self.models_on:
+                QTimer.singleShot(0, lambda: self.edited((), objects=True))
         cb.resourceUpdate(rub)
         self._lut_dirty = True
         self._geo_dirty = True
@@ -1029,9 +1083,16 @@ class View3D(QRhiWidget):
             self._obj_dirty = False
             om = self.objects
             nb = nc = 0
+            self._model_draws = []
             if om is not None:
                 nb = self._upload_buf(rhi, rub, 'b', om.boxes) // m3.BOX
                 nc = self._upload_buf(rhi, rub, 'c', om.cards) // m3.CARD
+                if om.models and self._lib is not None and r['mvbuf'] is not None:
+                    off = 0
+                    for m, data in om.models:
+                        self._model_draws.append((m, off, len(data) // md.INSTANCE.size))
+                        off += len(data)
+                    self._upload_buf(rhi, rub, 'm', b''.join(d for _, d in om.models))
                 img = QImage(om.atlas, m3.ATLAS, m3.ATLAS, QImage.Format.Format_RGBA8888).copy()
                 rub.uploadTexture(r['atlas'], img)
                 rub.generateMips(r['atlas'])
@@ -1116,6 +1177,15 @@ class View3D(QRhiWidget):
         data += struct.pack('<32f', *(v for t in vec for v in t))
         return data
 
+    def _draw_models(self, cb, lod):
+        """One instanced draw per model in use: detail level lod (0 detailed, -1 the lightest)."""
+        r = self._res
+        U32 = cb.IndexFormat.IndexUInt32
+        for m, off, count in self._model_draws:
+            first, n, base = self._lib.models[m][1][lod]
+            cb.setVertexInput(0, [(r['mvbuf'], 0), (r['mbuf'], off)], r['mibuf'], 0, U32)
+            cb.drawIndexed(n, count, first, base)
+
     def render(self, cb):
         r = self._res
         rhi = self.rhi()
@@ -1153,6 +1223,10 @@ class View3D(QRhiWidget):
                 cb.setShaderResources(r['shadow_srb'])
                 cb.setVertexInput(0, [(r['bbuf'], 0)])
                 cb.draw(36, nb)
+            if self.show_objects and self._model_draws:
+                cb.setGraphicsPipeline(r['modelshadow'])
+                cb.setShaderResources(r['shadow_srb'])
+                self._draw_models(cb, -1)
             cb.endPass()
             rub = None
         cb.beginPass(self.renderTarget(), QColor(140, 170, 210), QRhiDepthStencilClearValue(1.0, 0), rub)
@@ -1180,6 +1254,10 @@ class View3D(QRhiWidget):
             cb.setShaderResources(r['srb'])
             cb.setVertexInput(0, [(r['cbuf'], 0)])
             cb.draw(6, nc)
+        if self.show_objects and self._model_draws:
+            cb.setGraphicsPipeline(r['models'])
+            cb.setShaderResources(r['srb'])
+            self._draw_models(cb, 0)
         if self.ocean:
             cb.setGraphicsPipeline(r['ocean'])
             cb.setShaderResources(r['srb'])

@@ -5,6 +5,10 @@
 - **3D view: looks.** Block ids the game does not name (235, 144, 335, 2027, 2033: some carry liquid levels) are
   drawn as plain blocks, as on the 2D map. Stairs and slopes are full cubes. Big buildings with an item icon are a
   standing icon card; building parts without one are stone-coloured blocks over the cells they fill.
+- **3D view: game models.** Item -> model matches beyond the 55 checked by eye are about 80% right
+  (`data/object_models.json`, scripts in `re/models`); the exact rule the game uses was not found (no table holds
+  it). Dyeable furniture shows its grey base texture (paint not applied). Exe users need a way to build the models
+  without Python (a button that runs the extractor on a chosen RomFS folder).
 - **Check in game: 3D edits** (test save `test_saves/test_map_H_3d_edits`, notes inside): a wall, an overhang, a
   tunnel, a raised platform with objects on it (one dragged there in 3D) and a torch in the tunnel.
 - **Check in game** (test save `test_saves/test_map_G_new_tools`, notes inside): blocks on one layer (floating
