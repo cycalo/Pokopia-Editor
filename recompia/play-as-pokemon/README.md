@@ -17,6 +17,7 @@ The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](h
 | **ZR** (Pokémon that can't fly) or **ZL + D-pad Down** (any) | Use the Pokémon's ability on what is in front of you. Not ZL + D-pad Down while you hold a block or other item: the game raises and lowers it with ZL + D-pad Up / Down (1.7.1) |
 | **A** | Open doors, use the crafting bench and boxes, pick things up, as the human does (1.7.0); headbutt a fruit tree so its fruit falls (1.7.1) |
 | **The bag** | Opens while flying too (1.7.1) |
+| **Pick up** while flying | Items lying around show their Pick Up prompt while you fly next to them (1.7.12) |
 | **Left stick tilted all the way** | Fly and swim at full speed at once (1.7.1) |
 | **ZL** while swimming | Dive under the surface; **ZR** rises again, and at the surface does what it does on land (1.7.1) |
 | **D-pad Up** facing a resident | Ask it to follow you, as the human does; **hold D-pad Up** to send your followers back (1.7.7) |
@@ -26,11 +27,11 @@ Keyboard players can also set a key for "turn into", "turn back" and the ability
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.7.11.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.7.12.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, and 1.7.8 to 1.7.11 add none, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, and 1.7.12 adds `air_act`, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.7.11 started` and `[play_as_pokemon] ready: ZL + L3 turns into Ditto and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.7.12 started` and `[play_as_pokemon] ready: ZL + L3 turns into Ditto and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -149,6 +150,8 @@ Some of the human's things don't suit a Pokémon, so the mod keeps them away:
 **Stuck after transforming** (fixed in 1.7.2): turning into a Pokémon plays the transform action (946) for about 0.2 s. Taking off straight away, and sometimes after a game restart, it never ended, and while it plays the game refuses every new action: nothing could be placed, and opening the bag on the ground was the only thing that ended it. The mod now ends it with the game's own cancel once it has played for 1 second with your Pokémon form in place (`the transform action was still playing after 1000 ms: ended`).
 
 **The phantom gift fruit** (fixed in 1.7.2): after showing a resident food ("look at this") as a Pokémon, the fruit stayed in your hand, invisible, with eat / put away prompts, even after turning back. The game puts the shown food away from an event in the human's animations, which a Pokémon's don't have. The mod puts it away itself once the talk has been over for half a second; a dialogue has short gaps between its lines, and putting the food away in one of those ended the dialogue early. Food you were already holding before the talk is left alone (`gift: the food shown in the talk was still in hand: put away`).
+
+**Picking things up while flying** (1.7.12): no Pick Up prompt showed in the air, and the button did nothing. The prompt finder (`main+0x3FE150`) asks the player's "can interact now" (`main+0x2F1740`, vfunc 0x4B0) first, and that answers no while the body is in the air (bit 0 of the body flags), except for Ditto's own air forms. A new hook point, `air_act` (`main+0x2F1844`, its in-air test), lets your Pokémon through while it is flying. If the game picks a pick-up animation your Pokémon doesn't have in the air, `place_motion` swaps in the one used on the ground (745). Found with memory snapshots with and without the prompt (the player's `+0x2460`, 9 with the prompt) and a write watchpoint on it. Tested in game. One cosmetic gap: flying towards an item, the prompt may not show, but the button still picks it up (taking off beside an item keeps the prompt).
 
 **The bag while flying** (1.7.1): the game ignores every button while the player is in the air (bit 0 of the body flags), unless it is the Ditto blob, so the bag didn't open while flying. A new hook point, `air_menu` (`main+0x3164A4`, the in-air test in the player's button handler), lets your Pokémon's buttons through while it is flying. A jump in the air still ignores them, as for the human.
 

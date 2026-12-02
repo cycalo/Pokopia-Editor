@@ -2927,6 +2927,22 @@ CAVE2_FN static int h_air_menu(MtHookCtx *c, void *u) {
     return MT_CONTINUE;
 }
 
+/* 1.7.12: picking things up while flying. The prompt finder (FUN_71003FE150 -> FUN_71003FFA84, case 3 = an item lying in the
+   world, which sets bit 3 of P+0x2460 and stores the target) first asks FUN_71003FC81C, which asks the player's vfunc 0x4B0
+   (FUN_71002F1740, "can interact now"). That refuses while the body is in the air (bit 0 of u16 [P+0x18A8]+0xB8) unless the form
+   is one of Ditto's own air forms (0x99, 0x1F, 0x128) or P+0x5355 is set, so no Pick Up prompt showed in flight and the button
+   did nothing. Found live 2026-12-02: memory snapshots with and without the prompt (re/live/promptsnap.py: P+0x2460 9 / 1),
+   then a write watchpoint on it. Hook point: main+0x2F1844 `tbz w8, #0, ...` with w8 = those flags and x19 = the player: as
+   with air_menu, the game sees bit 0 clear for the local player flying as the mod's Pokemon. */
+CAVE2_FN static int h_air_act(MtHookCtx *c, void *u) {
+    (void)u;
+    uint64_t P = player();
+    if (!P || H->reg_get(c, 19) != P || !atomic_load(&g_form) || !atomic_load(&g_interact) || !in_flight()) return MT_CONTINUE;
+    uint64_t w8 = H->reg_get(c, 8);
+    if (w8 & BODY_AIR) H->reg_set(c, 8, w8 & ~(uint64_t)BODY_AIR);
+    return MT_CONTINUE;
+}
+
 /* 1.7.2: building while flying. The action starter FUN_710027DA60 (player vfunc 0x338, x19 = the action controller, ctrl+0x978 =
    the character) picks a motion for the action from the target, then refuses when a transformed character's form lacks it
    (FUN_710071BA40(form, motion) at main+0x27E570, then FUN_710027B1E0). For placing a block (action 1) beside the body it picks
@@ -2938,13 +2954,17 @@ CAVE2_FN static int h_air_menu(MtHookCtx *c, void *u) {
 #define FN_FORM_HAS_MOT  0x71BA40   /* bool FUN_710071BA40(u16 form, u32 motion) */
 #define MOT_PLACE_A      793
 #define MOT_PLACE_B      794
+#define ACT_PICK_UP      877   /* 1.7.12: picking up an item (motion 745 on the ground); the same swap in case the air picks another */
+#define MOT_PICK_UP      745
 CAVE2_FN static int h_place_motion(MtHookCtx *c, void *u) {
     (void)u;
     uint64_t P = player(), ctrl = H->reg_get(c, 19);
     uint32_t mot = (uint32_t)H->reg_get(c, 22) & 0xFFFF, form = (uint32_t)H->reg_get(c, 27) & 0xFFFF;
-    if (((uint32_t)H->reg_get(c, 28) & 0xFFFF) != ACT_PLACE || !P || r64(ctrl + 0x978) != P || !atomic_load(&g_form)) return MT_CONTINUE;
+    uint32_t act = (uint32_t)H->reg_get(c, 28) & 0xFFFF;
+    if ((act != ACT_PLACE && act != ACT_PICK_UP) || !P || r64(ctrl + 0x978) != P || !atomic_load(&g_form)) return MT_CONTINUE;
     if (form == 0xFFFF || mot - 1 >= 2000 || (call(FN_FORM_HAS_MOT, form, mot, 0) & 1)) return MT_CONTINUE;
-    uint32_t sub = (call(FN_FORM_HAS_MOT, form, MOT_PLACE_A, 0) & 1) ? MOT_PLACE_A
+    uint32_t sub = (act == ACT_PICK_UP && (call(FN_FORM_HAS_MOT, form, MOT_PICK_UP, 0) & 1)) ? MOT_PICK_UP
+                 : (call(FN_FORM_HAS_MOT, form, MOT_PLACE_A, 0) & 1) ? MOT_PLACE_A
                  : (call(FN_FORM_HAS_MOT, form, MOT_PLACE_B, 0) & 1) ? MOT_PLACE_B : 0;
     if (!sub) return MT_CONTINUE;
     H->reg_set(c, 22, sub);
@@ -2968,7 +2988,7 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
         {"motion_reset", h_motion_reset}, {"face", h_face}, {"chair_use", h_chair_use}, {"bed_use", h_bed_use},
         {"attach", h_attach},           {"air_menu", h_air_menu}, {"drown", h_drown},
         {"can_dive", h_can_dive},       {"flag_get", h_flag_get}, {"place_motion", h_place_motion},
-        {"emote", h_emote},             {"remote_motion", h_remote_motion},
+        {"emote", h_emote},             {"remote_motion", h_remote_motion}, {"air_act", h_air_act},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
         int rc = H->hook(M, hooks[i].point, hooks[i].fn, NULL);
@@ -3015,4 +3035,5 @@ PAP_POINT(flag_get, h_flag_get)
 PAP_POINT(place_motion, h_place_motion)
 PAP_POINT(emote, h_emote)
 PAP_POINT(remote_motion, h_remote_motion)
+PAP_POINT(air_act, h_air_act)
 #endif
