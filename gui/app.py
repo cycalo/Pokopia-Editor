@@ -38,7 +38,7 @@ class Bridge(QObject):
 
 def page_classes():
     from gui.pages.overview import OverviewPage
-    from gui.pages.bag import BagPage, CatalogPage
+    from gui.pages.bag import BagPage
     from gui.pages.residents import ResidentsPage
     from gui.pages.moves import MovesPage
     from gui.pages.wardrobe import WardrobePage
@@ -51,7 +51,7 @@ def page_classes():
     from gui.pages.quests import QuestsPage
     # grouped by what the player wants to change: the save itself, their character, their island, and extras
     return [('Save', [OverviewPage, PhotosPage, BackupsPage]),
-            ('Player', [BagPage, CatalogPage, WardrobePage, MovesPage]),
+            ('Player', [BagPage, WardrobePage, MovesPage]),
             ('Island', [MapPage, ResidentsPage, QuestsPage, CollectionPage]),
             ('Extras', [ModsPage, AdvancedPage])]
 
