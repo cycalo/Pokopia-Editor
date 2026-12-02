@@ -32,7 +32,7 @@ def state_text(st):
 
 
 def quest_title(q):
-    return ps.quest_name(q) or 'Untitled quest'
+    return ps.quest_name(q) or f'Quest {q}'
 
 
 class QuestDelegate(QStyledItemDelegate):

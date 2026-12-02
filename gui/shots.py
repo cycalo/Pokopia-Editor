@@ -20,8 +20,6 @@ def run_screenshots(win, outdir):
             p.browser.q.setText('berry')
             p.grid.sel = {0}
             p.grid.changed()
-        elif name == 'Item Catalog':
-            p.cats.setCurrentRow(6)
         elif name == 'Residents':
             if p.model.rows:
                 p.tv.selectRow(0)
