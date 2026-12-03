@@ -51,8 +51,10 @@ MT_DECLARE_MOD()
    (build_emulator.py places .text2.* there). Nothing on Recompia. */
 #ifdef PAP_SWITCH
 #define CAVE2_FN __attribute__((section(".text2.moved"), noinline))
+#define CAVE3_FN __attribute__((section(".text3.moved"), noinline))   /* 1.7.14: the third cave (build_emulator.py) */
 #else
 #define CAVE2_FN
+#define CAVE3_FN
 #endif
 
 /* ---------------------------------------------------------------- game offsets (main-relative, 2.0.1) */
@@ -123,6 +125,8 @@ MT_DECLARE_MOD()
 #define ACT_GENERATE  709
 #define ACT_BUBBLE    705            /* a resident's Bubble: the animation for it */
 #define ACT_HEADBUTT  917            /* a fruit tree's "Headbutt" prompt asks the player for it (tree vfunc 0x28, message 0x400) */
+#define ACT_PLACE        1
+#define ACT_PICK_UP      877   /* 1.7.12: picking up an item (motion 745 on the ground) */
 #define ACT_TRANSFORM 946            /* a form change (in a Pokemon form it plays the form's stand-in motion: Cramorant 242) */
 #define A_MOTION      0x9DA          /* action controller: the motion its last action started (u16, main+0x27DA60) */
 #define FN_HIT_OBJECT 0x77CAA0ull    /* (objects, w1 kind 1..0xFFF, x, y, z, by, w6 hit type) -> the object anchored at the cell: its
@@ -1551,7 +1555,9 @@ static void fly(uint64_t P) {
     cur = r64(E + E_MOTION), ci = cur ? r64(cur + 8) : 0, idle = r64(recs + 8 * MOTION_IDLE);
     if (!ci || !rd(ci, &motion, 1)) goto still;
     if (motion != INFO_FLYING) {   /* on foot or falling: ZR pressed (not just still held) takes off */
-        if (g_takeoff && !zl && !swim_under()) w64(E + E_MOTION, hover);   /* under water ZR rises (swim_tick) */
+        /* under water ZR rises (swim_tick); 1.7.14: also mid-jump under water (motion kind 0x02, not swimming), which took off
+           into the flying pose there (tester report 2026-12-03) */
+        if (g_takeoff && !zl && !swim_under() && !water_deep()) w64(E + E_MOTION, hover);
         goto still;
     }
     fly_starts(recs, count, hover);
@@ -2523,6 +2529,46 @@ CAVE2_FN static void transform_tick(uint64_t P) {
             action_now(P) == ACT_TRANSFORM ? ", but it still plays" : "");
 }
 
+/* 1.7.14: placing and picking up in the air or on the water (tester report 2026-12-03, re/live/pickrec_air.txt).
+   - Placing (action 1) pulls the body down whatever motion it plays (the emote menu's action 1015, same motion, does not), so the
+     player dropped to the ground, or sank a little on the water. place_motion notes such an action (g_ap_*); while it plays the
+     height is held, and once it ends the hover (or swim) motion it started from plays again.
+   - Taking off while placing on the ground: the take-off puts the hover motion in place of the action's, so the action never ends
+     (listed as playing for 20 s, until the landing) and the game refuses every next action: no placing, no pick-up in flight.
+     Placing or picking up still listed while the flying motion plays is ended after AIR_STUCK_MS with the game's own cancel. */
+#define AIR_STUCK_MS 300
+static uint64_t g_ap_rec, g_ap_stuck;
+static float g_ap_y;
+static uint16_t g_ap_act;
+CAVE3_FN static void air_act_tick(uint64_t P) {
+    uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0, now = now_ms(), ci;
+    uint16_t a = action_now(P);
+    uint8_t kind = 0;
+    if (!E) return;
+    if (g_ap_act) {
+        if (a == g_ap_act) {
+            wf(E + E_Y, g_ap_y), wf(E + E_VY, 0.0f);
+            return;
+        }
+        ci = r64(r64(E + E_MOTION) + 8);
+        if (atomic_load(&g_form) && (!ci || !rd(ci, &kind, 1) || (kind != INFO_FLYING && kind != INFO_SWIMMING))) w64(E + E_MOTION, g_ap_rec);
+        g_ap_act = 0;
+        return;
+    }
+    if (!atomic_load(&g_form) || (a != ACT_PLACE && a != ACT_PICK_UP) || !in_flight()) {
+        g_ap_stuck = 0;
+        return;
+    }
+    if (!g_ap_stuck) g_ap_stuck = now;
+    if (now - g_ap_stuck < AIR_STUCK_MS) return;
+    g_ap_stuck = 0;
+    MtCall c;
+    memset(&c, 0, sizeof c);
+    c.x[0] = r64(P + P_ACTIONS), c.x[1] = 1;
+    if (c.x[0]) H->call_guest(MAIN + FN_END_ACTION, &c);
+    mt_logf(H, M, MT_LOG_INFO, "action %u was still listed after the take-off: ended (so the next one can start)", a);
+}
+
 /* 1.7.2: the phantom gift fruit. Giving a resident food ("look at this") runs the script command FUN_710044C55C: it sets
    P+0x5AF7 = 1 (holding food) and takes the item out. Putting it away is the request byte P+0x5A3D, handled each frame by
    FUN_71002DBFD0; for the human an animation event writes it (FUN_71006FA330, main+0x6FAE90), but a Pokemon's animations have no
@@ -2821,6 +2867,7 @@ static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of th
     load_tick(P);
     keep_form(P);
     transform_tick(P);
+    air_act_tick(P);
     gift_tick(P);
     interact_tick(P);
     drown_tick(P);
@@ -2960,7 +3007,7 @@ CAVE2_FN static int h_air_act(MtHookCtx *c, void *u) {
 
 /* 1 when an entity's motion set has a record for this global motion (what the motion player looks for: info +0x36). FUN_71BA40
    is not that test: the bag asks it before it plays and it said yes (1.7.13 test 2026-12-03: the stand-in still played). */
-CAVE2_FN static int set_has_global(uint64_t E, uint32_t g) {   /* E 0 (no entity): 0 */
+CAVE3_FN static int set_has_global(uint64_t E, uint32_t g) {   /* E 0 (no entity): 0 */
     uint64_t set = E ? r64(E + E_MSET) : 0, recs = set ? r64(set + 0xC8) : 0;
     uint32_t count = 0;
     if (recs) rd(set + 0xD0, &count, 4);
@@ -2975,28 +3022,40 @@ CAVE2_FN static int set_has_global(uint64_t E, uint32_t g) {   /* E 0 (no entity
    2026-11-27 (re/live/watchw.py with WATCH_CTX=1: the motion is u16 [x29-0x14] when P+0x2464 is written at main+0x27E554).
    Hook point: main+0x27E540 `sub w8, w22, #1`, right after the motion is loaded into w22 (w27 = the form or 0xFFFF, w28 = the
    action): for the local player as the mod's Pokemon placing something, a motion the form lacks becomes one it has. */
-#define ACT_PLACE        1
 #define FN_FORM_HAS_MOT  0x71BA40   /* bool FUN_710071BA40(u16 form, u32 motion) */
 #define MOT_PLACE_A      793
 #define MOT_PLACE_B      794
-#define ACT_PICK_UP      877   /* 1.7.12: picking up an item (motion 745 on the ground); the same swap in case the air picks another */
 #define MOT_PICK_UP      745
 /* 1.7.13: placing under water ended in motion 793, which for Cramorant is a long war cry (record 246, ~1.9 s per item; recorded
    2026-12-03, re/live/pickrec_swimplace.txt), while on land the game picks 13 (record 90, a quick peck). Placing as the mod's
    Pokemon now uses 13 whenever the form has it, whatever the game picked; 793 / 794 stay the fallbacks. */
 #define MOT_PLACE_QUICK  13
-CAVE2_FN static int h_place_motion(MtHookCtx *c, void *u) {
+/* 1.7.14: placing in flight or while swimming used 13, a motion on foot, so the player dropped (tester report 2026-12-03). There it
+   plays emote 31's motion (action 1015; Cramorant global 814), which the tester saw keep a Pokemon in the air and on the water. */
+#define ACT_PLACE_AIR    1015
+CAVE3_FN static int h_place_motion(MtHookCtx *c, void *u) {
     (void)u;
     uint64_t P = player(), ctrl = H->reg_get(c, 19);
     uint32_t mot = (uint32_t)H->reg_get(c, 22) & 0xFFFF, form = (uint32_t)H->reg_get(c, 27) & 0xFFFF;
     uint32_t act = (uint32_t)H->reg_get(c, 28) & 0xFFFF;
     if ((act != ACT_PLACE && act != ACT_PICK_UP) || !P || r64(ctrl + 0x978) != P || !atomic_load(&g_form)) return MT_CONTINUE;
     if (form == 0xFFFF || mot - 1 >= 2000) return MT_CONTINUE;
+    uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0, ci = E ? r64(r64(E + E_MOTION) + 8) : 0;
+    uint8_t kind = 0;
+    int up = ci && rd(ci, &kind, 1) && (kind == INFO_FLYING || kind == INFO_SWIMMING);
+    if (up) g_ap_act = (uint16_t)act, g_ap_rec = r64(E + E_MOTION), rd(E + E_Y, &g_ap_y, 4);   /* air_act_tick holds the height */
+    uint16_t air = act == ACT_PLACE && up ? action_motion(ACT_PLACE_AIR) : 0;
+    if (air && set_has_global(E, air)) {
+        if (mot != air) {
+            H->reg_set(c, 22, air);
+            w16(H->reg_get(c, 29) - 0x14, air);
+        }
+        return MT_CONTINUE;
+    }
     int quick = act == ACT_PLACE && (call(FN_FORM_HAS_MOT, form, MOT_PLACE_QUICK, 0) & 1);
     /* 1.7.13: a pick-up checks the form's own records. Picking up some objects (a utility pole) picks motion 736, which
        FUN_71BA40 says Cramorant has though no record plays it: the stand-in played (land: the happy dance, record 242, also what
        Link Play showed; under water: the war cry, record 246). Recorded 2026-12-03, re/live/pickrec_swimpick.txt. */
-    uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0;
     int pick = act == ACT_PICK_UP;
     if (quick ? mot == MOT_PLACE_QUICK : pick ? set_has_global(E, mot) : (call(FN_FORM_HAS_MOT, form, mot, 0) & 1)) return MT_CONTINUE;
     uint32_t sub = quick ? MOT_PLACE_QUICK
@@ -3019,7 +3078,7 @@ CAVE2_FN static int h_place_motion(MtHookCtx *c, void *u) {
 #define MOT_BAG_LO    980
 #define MOT_BAG_HI    989
 #define E_MOTION_PART 0x1B0
-CAVE2_FN static int h_bag_motion(MtHookCtx *c, void *u) {
+CAVE3_FN static int h_bag_motion(MtHookCtx *c, void *u) {
     (void)u;
     uint64_t P = player(), t, E;
     uint32_t mot = (uint32_t)H->reg_get(c, 1) & 0xFFFF, mode = 0;

@@ -35,6 +35,9 @@ CHEAT_NAMES = {'76A489F3BD3642FA.txt': 'Play as Pokemon - the chosen Pokemon', '
 CAVE, CAVE_END = 0x6B32C0, 0x6B7A58
 CAVE2, CAVE2_END = 0x6B8BA0, 0x6BD338
 CAVE_HEAD = bytes.fromhex('7f2303d5eb2bb86d')    # pacibsp; stp d11, d10, [sp, #-0x80]! (both)
+# 1.7.14: a third, found the same way (re/dead_more2.txt, find8: none): FUN_7101B0B2E4, 0x13F8 bytes. Mod code marked CAVE3_FN.
+CAVE3, CAVE3_END = 0x1B0B2E4, 0x1B0C6DC
+CAVE3_HEAD = bytes.fromhex('fd7bbfa9fd030091')   # stp x29, x30, [sp, #-0x10]!; mov x29, sp
 RAM, RAM_END = 0x3D15000, 0x3D16000           # bss nothing refers to (re/dump.ps1 refsin:)
 FORM, SELECTED = 0x3D14C00, 0x3D14C06
 HID = {'hid_style_set': 0x27468A0, 'hid_state_fullkey': 0x27468B0, 'hid_state_handheld': 0x27468C0, 'hid_state_joydual': 0x27468D0}
@@ -144,8 +147,8 @@ def main():
     text = open(MAIN_TEXT, 'rb').read()
     for name, off, word, _ in rb.HOOKS:   # the game instructions the hooks replace must be the ones the Recompia mod expects
         assert struct.unpack_from('<I', text, off)[0] == word, f'{name}: main+{off:#x} is not {word:#x}'
-    for at in (CAVE, CAVE2):
-        assert text[at:at + len(CAVE_HEAD)] == CAVE_HEAD, f'the unused function at main+{at:#x} is not where it should be'
+    for at, head in ((CAVE, CAVE_HEAD), (CAVE2, CAVE_HEAD), (CAVE3, CAVE3_HEAD)):
+        assert text[at:at + len(head)] == head, f'the unused function at main+{at:#x} is not where it should be'
 
     build = os.path.join(HERE, 'build')
     os.makedirs(build, exist_ok=True)
@@ -182,6 +185,7 @@ def main():
                 '  pap_data_load = ALIGN(16);\n'
                 f'  .data {RAM:#x} : AT(pap_data_load) {{ pap_data_start = .; *(.data .data.*) . = ALIGN(16); pap_data_end = .; }}\n'
                 '  .bss (NOLOAD) : { *(.bss .bss.*) *(COMMON) pap_bss_end = .; }\n'
+                f'  .text3 {CAVE3:#x} : {{ *(.text3.*) }}\n'   # 1.7.14: mod code marked CAVE3_FN
                 '  /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.ARM.attributes) *(.llvm_addrsig) }\n}\n')
     elf = os.path.join(build, 'play_as_pokemon.elf')
     run([tool('ld.lld'), '-T', script, '-nostdlib', '--no-undefined', '--gc-sections', '-o', elf, *objs])
@@ -194,7 +198,7 @@ def main():
         if len(p) >= 2 and len(p[0]) == 16 and all(ch in '0123456789abcdef' for ch in p[0]):
             table[p[-1]] = int(p[0], 16)
     blobs = []
-    for secs, at, end in ((('.text',), CAVE, CAVE_END), (('.text2', '.data'), CAVE2, CAVE2_END)):
+    for secs, at, end in ((('.text',), CAVE, CAVE_END), (('.text2', '.data'), CAVE2, CAVE2_END), (('.text3',), CAVE3, CAVE3_END)):
         binf = os.path.join(build, f'cave_{at:x}.bin')
         run([tool('llvm-objcopy'), '-O', 'binary', *[x for sec in secs for x in ('-j', sec)], elf, binf])
         blob = open(binf, 'rb').read()
@@ -206,7 +210,7 @@ def main():
 
     recs = blobs + [(off, struct.pack('<I', branch(off, table[f'tramp_{name}']))) for name, off, _, _ in rb.HOOKS]
     for off, data in recs:   # nothing else in the game is touched
-        assert off in (CAVE, CAVE2) or len(data) == 4
+        assert off in (CAVE, CAVE2, CAVE3) or len(data) == 4
     with open(os.path.join(FILES, IPS_NAME), 'wb') as f:
         f.write(write_ips32(recs))
     assert read_ips(open(os.path.join(FILES, IPS_NAME), 'rb').read())   # it reads back
@@ -214,7 +218,8 @@ def main():
         with open(os.path.join(FILES, file), 'w', newline='') as f:
             f.write(cheat(file))
     print(f'mod {len(blobs[0][1])} of {CAVE_END - CAVE} bytes at main+{CAVE:#x}; trampolines, host, read-only data and data image '
-          f'{len(blobs[1][1])} of {CAVE2_END - CAVE2} at main+{CAVE2:#x}; variables main+{RAM:#x}..main+{bss_end:#x} '
+          f'{len(blobs[1][1])} of {CAVE2_END - CAVE2} at main+{CAVE2:#x}; more mod code {len(blobs[2][1])} of {CAVE3_END - CAVE3} '
+          f'at main+{CAVE3:#x}; variables main+{RAM:#x}..main+{bss_end:#x} '
           f'({data_size} initialised); {len(rb.HOOKS)} hook points')
     for name, off, _, _ in rb.HOOKS:
         print(f'  main+{off:#x} {name} -> main+{table[f"tramp_{name}"]:#x}')
