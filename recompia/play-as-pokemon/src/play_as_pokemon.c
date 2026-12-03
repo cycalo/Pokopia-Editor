@@ -2537,7 +2537,11 @@ CAVE2_FN static void transform_tick(uint64_t P) {
      (listed as playing for 20 s, until the landing) and the game refuses every next action: no placing, no pick-up in flight.
      Placing or picking up still listed while the flying motion plays is ended after AIR_STUCK_MS with the game's own cancel. */
 #define AIR_STUCK_MS 300
-static uint64_t g_ap_rec, g_ap_stuck;
+/* 1.7.14.1: the hold ends as soon as the action's motion is replaced (ZL + ZR dropped the player mid pick-up: the pick-up stayed
+   listed, so the height was held for good while the fall played; tester report 2026-12-03), and after AIR_HOLD_MS at most; the
+   action, if still listed, is then ended. */
+#define AIR_HOLD_MS  450    /* 1.7.15: also how long it plays: the tester wants placing as fast as the human (emote 31 lasts ~2 s) */
+static uint64_t g_ap_rec, g_ap_stuck, g_ap_mrec, g_ap_at;
 static float g_ap_y;
 static uint16_t g_ap_act;
 CAVE3_FN static void air_act_tick(uint64_t P) {
@@ -2546,6 +2550,20 @@ CAVE3_FN static void air_act_tick(uint64_t P) {
     uint8_t kind = 0;
     if (!E) return;
     if (g_ap_act) {
+        uint64_t rec = r64(E + E_MOTION);
+        if (a == g_ap_act && !g_ap_mrec && rec != g_ap_rec) g_ap_mrec = rec;   /* the action's own motion, once it plays */
+        if (a == g_ap_act && ((g_ap_mrec && rec != g_ap_mrec) || now - g_ap_at > AIR_HOLD_MS)) {   /* replaced, or too long */
+            uint64_t set = r64(E + E_MSET), recs = set ? r64(set + 0xC8) : 0;
+            MtCall c;
+            memset(&c, 0, sizeof c);
+            c.x[0] = r64(P + P_ACTIONS), c.x[1] = 1;
+            if (c.x[0]) H->call_guest(MAIN + FN_END_ACTION, &c);
+            g_ap_act = 0;
+            /* the drop (ZL + ZR) puts the idle in place: the player falls. Anything else is the action's own end (the game shows
+               the fall a frame before it clears the action; 1.7.15 dropped the player there): back to the hover / swim. */
+            if (!recs || rec != r64(recs + 8 * MOTION_IDLE)) w64(E + E_MOTION, g_ap_rec);
+            return;
+        }
         if (a == g_ap_act) {
             wf(E + E_Y, g_ap_y), wf(E + E_VY, 0.0f);
             return;
@@ -3043,8 +3061,23 @@ CAVE3_FN static int h_place_motion(MtHookCtx *c, void *u) {
     uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0, ci = E ? r64(r64(E + E_MOTION) + 8) : 0;
     uint8_t kind = 0;
     int up = ci && rd(ci, &kind, 1) && (kind == INFO_FLYING || kind == INFO_SWIMMING);
-    if (up) g_ap_act = (uint16_t)act, g_ap_rec = r64(E + E_MOTION), rd(E + E_Y, &g_ap_y, 4);   /* air_act_tick holds the height */
-    uint16_t air = act == ACT_PLACE && up ? action_motion(ACT_PLACE_AIR) : 0;
+    if (up) g_ap_act = (uint16_t)act, g_ap_rec = r64(E + E_MOTION), g_ap_mrec = 0, g_ap_at = now_ms(), rd(E + E_Y, &g_ap_y, 4);
+    uint16_t air = up ? action_motion(ACT_PLACE_AIR) : 0;   /* 1.7.14.1: picking up there too (it used the motion on foot) */
+    /* 1.7.15: the emote's own variant for the state: the game plays 820 for emote 31 in flight (Cramorant records 195-197, flying),
+       818 on the water (199-200, swimming); 814 is the one on foot. The first motion from 814 on with the current motion's kind. */
+    if (air) {
+        uint64_t set = r64(E + E_MSET), recs = set ? r64(set + 0xC8) : 0;
+        uint32_t count = 0;
+        uint16_t pick = 0;
+        if (recs) rd(set + 0xD0, &count, 4);
+        for (uint32_t i = 0; i < count && i < 2000; i++) {
+            uint64_t inf = r64(r64(recs + 8ull * i) + 8);
+            uint16_t g = 0;
+            uint8_t k = 0;
+            if (inf && r16(inf + 0x36, &g) && g >= air && g < air + 12 && rd(inf, &k, 1) && k == kind && (!pick || g < pick)) pick = g;
+        }
+        if (pick) air = pick;
+    }
     if (air && set_has_global(E, air)) {
         if (mot != air) {
             H->reg_set(c, 22, air);
