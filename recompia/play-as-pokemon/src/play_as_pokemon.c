@@ -1797,12 +1797,16 @@ static int in_flight(void) {
     return E && motion_kind(r64(E + E_MOTION), &kind) && kind == INFO_FLYING;
 }
 
+/* 1.7.13: Water sprays all three heights. The Water Gun's hit (FUN_71003694C0) answers 1 for any cell once the waterer's id is
+   known (it does not tell whether anything got wet), so stopping at the first cell watered only the ground below the cell in
+   front: a burning item lying in front of the player (user report 2026-12-02, a Rainbow Feather on sand) was never reached. */
 static void ability_effect(uint64_t P, int kind, const Target *t) {
     static const int DY[3] = {0, -1, 1}, DY_WATER[3] = {-1, 0, 1};
     static const char *const DONE[] = {"Grow: the plants grew", "Burn: it worked", "Water: watered", "Generate: powered"};
     static const char *const NONE[] = {"Grow: nothing in front of you to grow (or it grew already)", "Burn: nothing in front of you burns",
                                        "Water: sprayed (no soil or plants to water in front of you)", "Generate: nothing in front of you to power"};
     uint16_t form = atomic_load(&g_form), by = 0;
+    int watered = 0;
     if (kind == AB_BURN || kind == AB_GENERATE) {
         by = burner_id(form);
         if (!by) {
@@ -1820,11 +1824,22 @@ static void ability_effect(uint64_t P, int kind, const Target *t) {
             mt_logf(H, M, MT_LOG_WARN, "ability %s: the game call failed", AB_NAMES[kind]);
             return;
         }
+        if (r && kind == AB_WATER) {   /* 1.7.13: every height (see above) */
+            watered++;
+            continue;
+        }
         if (r) {
             mt_logf(H, M, MT_LOG_INFO, "ability %s: worked at (%d, %d, %d)%s", AB_NAMES[kind], t->x, y, t->z, by ? " (as a town Pokemon)" : "");
             tell(DONE[kind]);
             return;
         }
+    }
+    if (watered) {
+#ifndef PAP_SWITCH
+        mt_logf(H, M, MT_LOG_INFO, "ability Water: sprayed (%d, %d to %d, %d)", t->x, t->y - 1, t->y + 1, t->z);
+#endif
+        tell(DONE[AB_WATER]);
+        return;
     }
     mt_logf(H, M, MT_LOG_INFO, "ability %s: nothing at (%d, %d to %d, %d)", AB_NAMES[kind], t->x, t->y - 1, t->y + 1, t->z);
     tell(NONE[kind]);
@@ -2943,6 +2958,16 @@ CAVE2_FN static int h_air_act(MtHookCtx *c, void *u) {
     return MT_CONTINUE;
 }
 
+/* 1 when an entity's motion set has a record for this global motion (what the motion player looks for: info +0x36). FUN_71BA40
+   is not that test: the bag asks it before it plays and it said yes (1.7.13 test 2026-12-03: the stand-in still played). */
+CAVE2_FN static int set_has_global(uint64_t E, uint32_t g) {   /* E 0 (no entity): 0 */
+    uint64_t set = E ? r64(E + E_MSET) : 0, recs = set ? r64(set + 0xC8) : 0;
+    uint32_t count = 0;
+    if (recs) rd(set + 0xD0, &count, 4);
+    for (uint32_t i = 0; i < count && i < 2000; i++)
+        if (motion_global(r64(recs + 8ull * i)) == g) return 1;
+    return 0;
+}
 /* 1.7.2: building while flying. The action starter FUN_710027DA60 (player vfunc 0x338, x19 = the action controller, ctrl+0x978 =
    the character) picks a motion for the action from the target, then refuses when a transformed character's form lacks it
    (FUN_710071BA40(form, motion) at main+0x27E570, then FUN_710027B1E0). For placing a block (action 1) beside the body it picks
@@ -2956,14 +2981,26 @@ CAVE2_FN static int h_air_act(MtHookCtx *c, void *u) {
 #define MOT_PLACE_B      794
 #define ACT_PICK_UP      877   /* 1.7.12: picking up an item (motion 745 on the ground); the same swap in case the air picks another */
 #define MOT_PICK_UP      745
+/* 1.7.13: placing under water ended in motion 793, which for Cramorant is a long war cry (record 246, ~1.9 s per item; recorded
+   2026-12-03, re/live/pickrec_swimplace.txt), while on land the game picks 13 (record 90, a quick peck). Placing as the mod's
+   Pokemon now uses 13 whenever the form has it, whatever the game picked; 793 / 794 stay the fallbacks. */
+#define MOT_PLACE_QUICK  13
 CAVE2_FN static int h_place_motion(MtHookCtx *c, void *u) {
     (void)u;
     uint64_t P = player(), ctrl = H->reg_get(c, 19);
     uint32_t mot = (uint32_t)H->reg_get(c, 22) & 0xFFFF, form = (uint32_t)H->reg_get(c, 27) & 0xFFFF;
     uint32_t act = (uint32_t)H->reg_get(c, 28) & 0xFFFF;
     if ((act != ACT_PLACE && act != ACT_PICK_UP) || !P || r64(ctrl + 0x978) != P || !atomic_load(&g_form)) return MT_CONTINUE;
-    if (form == 0xFFFF || mot - 1 >= 2000 || (call(FN_FORM_HAS_MOT, form, mot, 0) & 1)) return MT_CONTINUE;
-    uint32_t sub = (act == ACT_PICK_UP && (call(FN_FORM_HAS_MOT, form, MOT_PICK_UP, 0) & 1)) ? MOT_PICK_UP
+    if (form == 0xFFFF || mot - 1 >= 2000) return MT_CONTINUE;
+    int quick = act == ACT_PLACE && (call(FN_FORM_HAS_MOT, form, MOT_PLACE_QUICK, 0) & 1);
+    /* 1.7.13: a pick-up checks the form's own records. Picking up some objects (a utility pole) picks motion 736, which
+       FUN_71BA40 says Cramorant has though no record plays it: the stand-in played (land: the happy dance, record 242, also what
+       Link Play showed; under water: the war cry, record 246). Recorded 2026-12-03, re/live/pickrec_swimpick.txt. */
+    uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0;
+    int pick = act == ACT_PICK_UP;
+    if (quick ? mot == MOT_PLACE_QUICK : pick ? set_has_global(E, mot) : (call(FN_FORM_HAS_MOT, form, mot, 0) & 1)) return MT_CONTINUE;
+    uint32_t sub = quick ? MOT_PLACE_QUICK
+                 : (pick && set_has_global(E, MOT_PICK_UP)) ? MOT_PICK_UP
                  : (call(FN_FORM_HAS_MOT, form, MOT_PLACE_A, 0) & 1) ? MOT_PLACE_A
                  : (call(FN_FORM_HAS_MOT, form, MOT_PLACE_B, 0) & 1) ? MOT_PLACE_B : 0;
     if (!sub) return MT_CONTINUE;
@@ -2982,17 +3019,6 @@ CAVE2_FN static int h_place_motion(MtHookCtx *c, void *u) {
 #define MOT_BAG_LO    980
 #define MOT_BAG_HI    989
 #define E_MOTION_PART 0x1B0
-/* 1 when an entity's motion set has a record for this global motion (what the motion player looks for: info +0x36). FUN_71BA40
-   is not that test: the bag asks it before it plays and it said yes (1.7.13 test 2026-12-03: the stand-in still played). */
-CAVE2_FN static int set_has_global(uint64_t E, uint32_t g) {
-    uint64_t set = r64(E + E_MSET), recs = set ? r64(set + 0xC8) : 0;
-    uint32_t count = 0;
-    if (!recs || !rd(set + 0xD0, &count, 4)) return -1;
-    if (count > 2000) count = 2000;
-    for (uint32_t i = 0; i < count; i++)
-        if (motion_global(r64(recs + 8ull * i)) == g) return 1;
-    return 0;
-}
 CAVE2_FN static int h_bag_motion(MtHookCtx *c, void *u) {
     (void)u;
     uint64_t P = player(), t, E;
@@ -3006,14 +3032,15 @@ CAVE2_FN static int h_bag_motion(MtHookCtx *c, void *u) {
     uint64_t set = r64(E + E_MSET), recs = set ? r64(set + 0xC8) : 0;
     uint32_t count = 0;
     uint16_t idle = recs && rd(set + 0xD0, &count, 4) && count > 1 ? motion_global(r64(recs + 8)) : 0;   /* record 1: the idle */
-    int has = set_has_global(E, mot);
-    if (has || !idle || idle == mot) return MT_CONTINUE;
+    if (!idle || idle == mot || set_has_global(E, mot)) return MT_CONTINUE;
+#ifndef PAP_SWITCH   /* no log on a Switch (the emulator build's caves are full) */
     static uint64_t logged;   /* the game asks again each frame while the bag is open: one line a second at most */
     uint64_t now = now_ms();
     if (now - logged >= 1000)
         mt_logf(H, M, MT_LOG_INFO, "bag: %s has no motion %u (bag %u): its idle (global %u) instead of the stand-in", form_name(cur), mot,
                 mode, idle);
     logged = now;
+#endif
     H->reg_set(c, 1, idle);
     return MT_CONTINUE;
 }
