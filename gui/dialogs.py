@@ -89,13 +89,10 @@ class SavePicker(Dialog):
             QApplication.restoreOverrideCursor()
         self.fill(rows)
         if rows:
-            self.info.setText(f'Found {len(rows)} Pokopia save{"s" if len(rows) != 1 else ""} in the usual emulator '
-                              'folders, newest first. Pick one, or browse for another folder.')
+            self.info.setText(f'Found {len(rows)} Pokopia save{"s" if len(rows) != 1 else ""}, newest first')
         else:
-            self.info.setText('No Pokopia save was found in the usual folders of Eden, Yuzu, Suyu, Sudachi, Citron, '
-                              'Torzu or Ryujinx (including a NAND folder moved in the emulator settings). Use "Browse for '
-                              f'a folder" and pick the folder that contains G00 (in yuzu-family emulators it is named '
-                              f'{px.TITLE_ID}).')
+            self.info.setText(W.bullet_text(['No Pokopia save found in the usual folders',
+                                             f'Browse for the folder that holds G00 (named {px.TITLE_ID})']))
         self.update_buttons()
 
     def update_buttons(self):
@@ -220,6 +217,8 @@ class ShortcutSheet(Dialog):
                 ('Ctrl+D', 'Duplicate the selection'), ('Arrows', 'Move the selection one block'),
                 ('Ctrl+C / X / V', 'Copy, cut, paste a build'), ('Esc', 'Back to Select / clear the selection'),
                 ('+ / − / 0', 'Zoom in / out / fit'), ('Space + drag', 'Pan the map'),
+                ('Right-click an object', 'Grab or copy it, click to put it down'),
+                ('3D: right + left drag', 'Turn the camera'),
                 ('3D: W A S D, Q / E', 'Fly the camera (Shift: faster)')]),
         ]
         rows = []

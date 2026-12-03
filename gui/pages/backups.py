@@ -13,7 +13,7 @@ from gui.pages.base import Page
 
 class BackupsPage(Page):
     title, nav, glyph = 'Backups', 'Backups', T.G['history']
-    subtitle = 'Every save from the editor is backed up first. Compare, restore and delete backups here.'
+    subtitle = 'Compare, restore and delete the backups made before each save'
 
     def build(self):
         self.rows = []
@@ -158,7 +158,7 @@ class BackupsPage(Page):
         box.setDefaultButton(QMessageBox.No)
         keep = QCheckBox('Back up the current save first')
         keep.setChecked(True)
-        keep.setToolTip('Untick to skip the safety copy. The current save is then lost unless it is already in the list.')
+        keep.setToolTip('Untick to skip it: the current save is then lost unless it is in the list')
         box.setCheckBox(keep)
         if box.exec() != QMessageBox.Yes:
             return

@@ -13,7 +13,7 @@ takes starts its drag (a stroke, a move, a box); drags that keep to one height f
 The page shows what an edit would do with set_previews: translucent boxes with crisp edges, drawn a second time faintly
 where the island hides them.
 
-Mouse: drag to orbit (Alt + drag while a tool covers the island), right or middle drag (or Shift + drag) to pan, a
+Mouse: drag to orbit (right + left drag, or Alt + drag, while a tool covers the island), right or middle drag (or Shift + drag) to pan, a
 right click is the tool's second action, wheel to zoom towards the pointer, double-click to look at a spot (Select
 tool). Keys: W A S D move, Q E down / up, Shift faster, Home shows the whole area.
 Rendering stops while nothing moves (except the water, when its animation is on).
@@ -662,7 +662,8 @@ class View3D(QRhiWidget):
     def _hover(self, pos):
         ed = self.editor
         if ed and self.isl and pos is not None and not self._editing:
-            ed.move3d(self.hit_at(pos, *ed.pick_mode()), None)
+            # an object carried without a button held (Grab, Copy) keeps to its own height
+            ed.move3d(self._drag_hit(pos), None)
         self._place_tag()
 
     def rehover(self):
@@ -700,6 +701,17 @@ class View3D(QRhiWidget):
         self._mouse = pos
         self._press = (pos, btn, mods)
         ed = self.editor
+        both = (e.buttons() & (Qt.LeftButton | Qt.RightButton)) == (Qt.LeftButton | Qt.RightButton)
+        if both:
+            # right + left held together turn the camera: end what the first button started
+            self._press = None
+            if self._editing:
+                self._editing = False
+                if ed:
+                    ed.release3d(self._drag_hit(pos), _Btn(Qt.LeftButton, mods))
+            self._drag = (pos, e.buttons(), mods)
+            e.accept()
+            return
         if btn == Qt.LeftButton and ed and self.isl and not mods & Qt.AltModifier:
             # the tool first (a stroke, a move, a box selection); what it leaves turns the camera
             if ed.press3d(self.hit_at(pos, *ed.pick_mode()), _Btn(btn, mods)):
@@ -722,12 +734,14 @@ class View3D(QRhiWidget):
             return
         if self._press and (pos - self._press[0]).manhattanLength() > 4:
             self._press = None
-        p0, btns, mods = self._drag
+        p0, _, mods = self._drag
+        btns = e.buttons()
         p = pos
         dx, dy = p.x() - p0.x(), p.y() - p0.y()
         self._drag = (p, btns, mods)
         t, yaw, pitch, dist = self.cam.goal_values()
-        pan = btns & (Qt.MiddleButton | Qt.RightButton) or mods & Qt.ShiftModifier
+        both = (btns & (Qt.LeftButton | Qt.RightButton)) == (Qt.LeftButton | Qt.RightButton)
+        pan = not both and (btns & (Qt.MiddleButton | Qt.RightButton) or mods & Qt.ShiftModifier)
         if pan:
             r, fw = self.cam.basis()
             s = dist * 0.0016
@@ -745,6 +759,11 @@ class View3D(QRhiWidget):
             if ed:
                 ed.release3d(self._drag_hit(pos), e)
             self._hover(pos)
+            return
+        if self._drag and e.buttons() & (Qt.LeftButton | Qt.RightButton | Qt.MiddleButton):
+            # one of two held buttons came up: the other keeps moving the camera
+            self._drag = (pos, e.buttons(), self._drag[2])
+            self._press = None
             return
         self._drag = None
         pr, self._press = self._press, None

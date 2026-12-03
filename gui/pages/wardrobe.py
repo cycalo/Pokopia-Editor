@@ -90,12 +90,11 @@ class WardrobePage(Page):
         self.all_btn = W.button('Unlock all', T.G['unlock'], lambda: self.unlock(ps.WARDROBE_IDS, 'Unlock all outfits & hairstyles'),
                                 accent=True)
         allc.actions.addWidget(self.all_btn)
-        allc.body.addWidget(W.label(
-            'Click an outfit or hairstyle to unlock it; click a highlighted one to remove it again. Familiar 1/2 and the '
-            'starting hairstyles (grey tick) are always there. Change clothes in the game before removing the '
-            'outfit you are wearing. "Unlock all" also sets the unnamed wardrobe entries; that was tested in game with no '
-            'side effects. IDs follow the in-game mirror order, spot-checked in game for 7 outfits and 5 hairstyles.',
-            'muted', wrap=True))
+        allc.body.addWidget(W.bullets([
+            'Click: unlock  ·  Click a highlighted one: remove',
+            'Familiar 1/2 and starting hairstyles (grey tick) are always there',
+            'Change clothes in the game before removing what you wear',
+            'Unlock all: tested in game, no side effects']))
         lay.insertWidget(0, allc)          # how it works and the one big button first
         lay.addStretch(1)
         self.allc = allc

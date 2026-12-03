@@ -58,9 +58,9 @@ class ModsPage(Page):
                 card.body.addLayout(row)
             for issue in m.get('known_issues', []):
                 card.body.addWidget(W.label('Known issue: ' + issue, 'warn', wrap=True))
-            card.body.addWidget(W.label(f'Made for Pokopia {m.get("game_update", "")} (build {mod.build_id[:16]}); on '
-                                        'other versions it is not applied. After installing, tick it in the game\'s '
-                                        'Properties → Add-Ons, and keep Enable GDB Stub off.', 'small', wrap=True))
+            card.body.addWidget(W.bullets([f'For Pokopia {m.get("game_update", "")} (build {mod.build_id[:16]}) only',
+                                           'After installing: tick it in Properties → Add-Ons',
+                                           'Keep Enable GDB Stub off'], 'small'))
             if m.get('controls'):
                 card.body.addWidget(self.controls_box(m['controls']))
             if mod.any_label:
@@ -106,11 +106,11 @@ class ModsPage(Page):
     def build_live(self, card, mod):
         card.body.addWidget(W.hline())
         card.body.addWidget(W.label('Change Pokémon while playing', 'h3'))
-        card.body.addWidget(W.label(
-            'With the game running in your emulator on this PC, pick a Pokémon and press Transform. No restart '
-            'is needed. ZL + L3 then turns you into the last Pokémon you picked here, and ZL + D-pad Left / Right '
-            'go on from it in A to Z order. Until you pick one, ZL + L3 uses the Pokémon you installed '
-            f'(Ditto for "{mod.any_label}").', 'small', wrap=True))
+        card.body.addWidget(W.bullets([
+            'Game running in your emulator: pick a Pokémon, press Transform',
+            'ZL + L3: the last one picked here',
+            'ZL + D-pad Left / Right: the next one A to Z',
+            f'Nothing picked yet: the installed one (Ditto for "{mod.any_label}")'], 'small'))
         names = list(mod.numbers)
         card.live = QComboBox()
         card.live.setEditable(True)
@@ -135,10 +135,8 @@ class ModsPage(Page):
         card.exp = None
         if mod.experimental:
             card.body.addWidget(W.label('Experimental forms', 'h3'))
-            card.body.addWidget(W.label(
-                'Forms in the game that are not Pokémon: story objects such as the Master Ball, and the shapes Ditto '
-                'takes for its moves. They were found by trying unused form numbers. Some are very large or behave '
-                'oddly; press Turn back to return to your character.', 'small', wrap=True))
+            card.body.addWidget(W.bullets(['Forms that are not Pokémon: story objects, Ditto\'s move shapes',
+                                           'Some are huge or odd: Turn back returns you'], 'small'))
             card.exp = QComboBox()
             card.exp.addItems(list(mod.experimental))
             card.exp.setMinimumWidth(190)

@@ -497,9 +497,8 @@ class PaintBox(QWidget):
             cb.addItem(swatch_icon(0), 'none', 0)
             for v, (n, _c) in ps.PAINT_COLORS.items():
                 cb.addItem(swatch_icon(v), n, v)
-            cb.setToolTip('The main color dyes the first part only. Two-color furniture such as the plate needs '
-                          'Part 2 as well to change all of it; a few items have a third part. '
-                          'Leave it at "none" to keep that part\'s own color.')
+            cb.setToolTip(W.bullet_text(['Main: the first part', 'Part 2 / 3: two- and three-colour furniture',
+                                         '"none" keeps the item\'s own colour']))
             cb.currentIndexChanged.connect(lambda *_: self._changed())
             self.parts.append(cb)
         for cb in self.parts:
@@ -529,7 +528,7 @@ class PaintBox(QWidget):
 
 class BagPage(Page):
     title, nav, glyph = 'Bag', 'Bag', T.G['bag']
-    subtitle = 'Every item in the game, and your bag: drag items in, drag slots to swap them'
+    subtitle = 'Drag items into your bag  ·  Drag slots to swap them'
 
     def build(self):
         lay = QHBoxLayout(self)
@@ -556,9 +555,9 @@ class BagPage(Page):
         bagc.body.addWidget(self.grid, 1)
         tip = W.label('Click, Ctrl- or Shift-click to select · drag to swap · right-click for more · F1: shortcuts',
                       'small', wrap=True)
-        tip.setToolTip('Click, Ctrl- or Shift-click, or drag across empty space to select. Drag a slot onto another to '
-                       'swap (hold Ctrl to copy), or onto the item list to remove it. Del clears, + / - change the '
-                       'amount, Ctrl+C / Ctrl+V copy slots.')
+        tip.setToolTip(W.bullet_text(['Click, Ctrl-, Shift-click or drag on empty space: select',
+                                      'Drag onto a slot: swap  ·  hold Ctrl: copy', 'Drag onto the item list: remove',
+                                      'Del: clear  ·  + / -: amount  ·  Ctrl+C / Ctrl+V: copy slots']))
         bagc.body.addWidget(tip)
         self.bagc = bagc
         lay.addWidget(bagc)
@@ -603,10 +602,10 @@ class BagPage(Page):
         grid.setColumnStretch(1, 1)
         act.body.addLayout(grid)
         self.b_put = W.button('Put in selected', T.G['add'], self.put, accent=True,
-                              tip='Put the chosen item, amount and colour into the selected slots (or the first empty '
-                                  'one when none is selected). Double-clicking an item does the same.')
+                              tip='Put the item into the selected slots (or the first empty one)  ·  '
+                                  'Double-click an item: same')
         self.b_paint = W.button('Paint', T.G['edit'], self.paint_selected,
-                                tip='Give the selected slots the chosen colour without changing the item or amount.')
+                                tip='Colour the selected slots; item and amount stay')
         act.body.addLayout(W.hbox(self.b_put,
                                   W.button('Add to bag', T.G['bag'], self.add, tip='Into the first empty slot'),
                                   None,
@@ -714,8 +713,7 @@ class BagPage(Page):
             filled = [s for s in sel if c.get_slot(s)[0]]
             self.sel_icon.setPixmap(T.glyph_pixmap(T.G['check'], 26, T.P['accent']))
             self.sel_title.setText(f'{len(sel)} slots selected')
-            self.sel_sub.setText(f'{len(filled)} filled, {len(sel) - len(filled)} empty. Put fills all of them; '
-                                 'dropping an item on a selected slot does too.')
+            self.sel_sub.setText(f'{len(filled)} filled, {len(sel) - len(filled)} empty  ·  Put fills them all')
 
     # ---------- actions ----------
     def _n(self, n):

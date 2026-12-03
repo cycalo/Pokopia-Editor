@@ -35,7 +35,7 @@ class MovesPage(Page):
         left = QVBoxLayout()
         left.setSpacing(14)
         # moves
-        mc = W.Card('Moves', 'Click a move to learn or unlearn it. Unlearning also switches off its extras.', T.G['play'])
+        mc = W.Card('Moves', 'Click: learn or unlearn  ·  Unlearning also removes its extras', T.G['play'])
         g = QGridLayout()
         g.setSpacing(8)
         self.move_t = {}
@@ -46,8 +46,8 @@ class MovesPage(Page):
             g.addWidget(t, n // 2, n % 2)
             self.move_t[i] = t
         mc.body.addLayout(g)
-        mc.body.addWidget(W.label('Learning or unlearning moves against the story can confuse quests. '
-                                  'Undo works until you save.', 'small', wrap=True))
+        mc.body.addWidget(W.bullets(['Changing moves against the story can confuse quests',
+                                     'Undo works until you save'], 'small'))
         left.addWidget(mc)
         ex = W.Card('Move extras', 'Food boosts and upgrades. Each one needs its move first.', T.G['star'])
         eg = QGridLayout()
@@ -121,8 +121,8 @@ class MovesPage(Page):
             row.set_note(block)
         self.wheel.set_values(c.wheel())
         learned = [i for i in ps.PUBLIC_REACTIONS if c.reaction_learned(i)]
-        self.em_count.set_subtitle(f'{len(learned)} of {len(ps.PUBLIC_REACTIONS)} learned. Click to learn or unlearn; '
-                                   'drag a learned one onto the wheel.')
+        self.em_count.set_subtitle(f'{len(learned)} of {len(ps.PUBLIC_REACTIONS)} learned  ·  Click: learn or '
+                                   'unlearn  ·  Drag onto the wheel')
         for i, t in self.em_t.items():
             t.set_state(i in learned, tip=f'{emote_name(i)}: {"learned" if i in learned else "click to learn"}')
         self.rwheel.set_values(c.reaction_wheel())

@@ -246,33 +246,38 @@ SKY = ('skyland', 'iron pipe', 'pink tall grass', 'blue-green', 'robust flowers'
 PC_ITEMS = ('Pokémon Center counter', 'healing machine', 'Pokémon Center counter')
 
 
+def decode(blob):
+    """The raw island data of an island file (STGDAT): checks the header, unpacks the zlib stream."""
+    o = blob
+    if len(o) < HEADER:
+        raise ps.FormatError('Island file too small')
+    magic, ver = struct.unpack_from('<II', o, 0)
+    if magic != ps.MAGIC:
+        raise ps.FormatError(f'Bad magic {magic:#x}')
+    if ver != VERSION:
+        raise ps.FormatError(f'Unsupported island version {ver:#010x}')
+    length = struct.unpack_from('<I', o, 0x10)[0]
+    if not (HEADER < length <= len(o)):
+        raise ps.FormatError('Compressed length field is invalid')
+    try:
+        raw = zlib.decompress(o[HEADER:length])
+    except zlib.error as e:
+        raise ps.FormatError(f'zlib error: {e}')
+    if len(raw) != DATA_SIZE:
+        raise ps.FormatError(f'Island size {len(raw)} != expected {DATA_SIZE}')
+    return raw
+
+
 class Island:
     def __init__(self, path, area, progress=None):
         self.path, self.area = path, area
         self.name = ps.name_of(ps.AREA_NAMES, area, 'Area')
         with open(path, 'rb') as f:
             self.original = f.read()
-        o = self.original
-        if len(o) < HEADER:
-            raise ps.FormatError('Island file too small')
-        magic, ver = struct.unpack_from('<II', o, 0)
-        if magic != ps.MAGIC:
-            raise ps.FormatError(f'Bad magic {magic:#x}')
-        if ver != VERSION:
-            raise ps.FormatError(f'Unsupported island version {ver:#010x}')
-        length = struct.unpack_from('<I', o, 0x10)[0]
-        if not (HEADER < length <= len(o)):
-            raise ps.FormatError('Compressed length field is invalid')
-        try:
-            raw = zlib.decompress(o[HEADER:length])
-        except zlib.error as e:
-            raise ps.FormatError(f'zlib error: {e}')
-        if len(raw) != DATA_SIZE:
-            raise ps.FormatError(f'Island size {len(raw)} != expected {DATA_SIZE}')
-        self.d = bytearray(raw)
-        del raw
+        self.d = bytearray(decode(self.original))
         self._undo, self._redo, self._op = [], [], []
         self._dirty_cols, self._objs_dirty = set(), False
+        self._hab_dirty = self._relearn = False
         self.cut = 127            # look-inside height: blocks and objects above it are ignored by the surface
         self._read_chunks()
         self._read_objects()
@@ -660,25 +665,18 @@ class Island:
             objs = sum(cnt.values())
             text = ' '.join(cnt).lower()
             if n == 0:
-                z = Zone('island', self.name, 'The island you explore and build on.', gs, box, objs)
+                z = Zone('island', self.name, 'The island you explore and build on', gs, box, objs)
             elif any(k in cnt for k in PC_ITEMS) or 'counter' in cnt or (min(xs) >= 56 and min(zs) >= 60):
-                z = Zone('center', 'Pokémon Center interior',
-                         'Inside the Pokémon Center: the ground floor with the counter and healing machine, '
-                         'the bedroom upstairs, and the building\'s other stages stacked underneath. '
-                         'It sits far from the island because buildings in this game are entered like separate rooms.',
+                z = Zone('center', 'Pokémon Center interior', 'Pokémon Center rooms, stored far from the island',
                          gs, box, objs)
             elif len(g) >= 16:
-                z = Zone('dream', 'Dream Island',
-                         'A second island stored in this file, far from the first. Its shape and contents match the '
-                         'Dream Islands Drifloon takes you to; the game replaces it when you visit a new one.',
+                z = Zone('dream', 'Dream Island', 'Probably the current Dream Island; replaced on your next visit',
                          gs, box, objs)
             else:
                 biome = max((sum(k in text for k in BEACH), 'Beach'), (sum(k in text for k in MOUNTAIN), 'Mountain'),
                             (sum(k in text for k in SKY), 'Skyland'))
                 title = f'{biome[1]} plot' if biome[0] else 'Small plot'
-                z = Zone('plot', title,
-                         'A small scenery plot that was part of this island from the start. Nothing connects it to the '
-                         'island, so it cannot be reached on foot.', gs, box, objs)
+                z = Zone('plot', title, 'Small scenery plot, not reachable on foot', gs, box, objs)
             zones.append(z)
         self.zones = zones
 
@@ -700,6 +698,25 @@ class Island:
             self._mark_cell_ofs(ofs)
         elif PART_COUNT <= ofs < POINTS + PART_CAP * 4:
             self._objs_dirty = True
+
+    def _mark_range(self, ofs, n):
+        """Something changed at [ofs, ofs + n): which columns, objects, habitats need reading again. A whole
+        layer or more (a loaded layout) marks every column of the chunks it touches."""
+        if ofs < HABITATS + HABITAT_CAP * HABITAT_SIZE and ofs + n > HABITATS:
+            self._hab_dirty = True
+        if ofs < POINTS + PART_CAP * 4 and ofs + n > PART_COUNT:
+            self._objs_dirty = True
+        if ofs + n <= GRID:
+            return
+        if n <= 3:
+            return self._mark_cell_ofs(ofs)
+        self._relearn = True
+        a, b = max(ofs, GRID) - GRID, ofs + n - GRID
+        for s in range(a // CHUNK_BYTES, (b - 1) // CHUNK_BYTES + 1):
+            ci = self.slot_chunk.get(s)
+            if ci is not None:
+                cx, cz = (ci & 63) * 32, (ci >> 6) * 32
+                self._dirty_cols.update((cx + i, cz + j) for j in range(32) for i in range(32))
 
     def _mark_cell_ofs(self, ofs):
         rel = ofs - GRID
@@ -740,10 +757,7 @@ class Island:
     def rollback(self):
         for ofs, old, _ in reversed(self._op):
             self.d[ofs:ofs + len(old)] = old
-            if ofs >= GRID:
-                self._mark_cell_ofs(ofs)
-            else:
-                self._objs_dirty = True
+            self._mark_range(ofs, len(old))
         self._op = []
         self.refresh()
 
@@ -753,7 +767,7 @@ class Island:
         label, op = self._undo.pop()
         for ofs, old, _ in reversed(op):
             self.d[ofs:ofs + len(old)] = old
-            self._mark_any(ofs)
+            self._mark_range(ofs, len(old))
         self._redo.append((label, op))
         self.refresh()
         return label
@@ -764,26 +778,49 @@ class Island:
         label, op = self._redo.pop()
         for ofs, _, new in op:
             self.d[ofs:ofs + len(new)] = new
-            self._mark_any(ofs)
+            self._mark_range(ofs, len(new))
         self._undo.append((label, op))
         self.refresh()
         return label
-
-    def _mark_any(self, ofs):
-        if ofs >= GRID:
-            self._mark_cell_ofs(ofs)
-        elif PART_COUNT <= ofs < POINTS + PART_CAP * 4:
-            self._objs_dirty = True
 
     def refresh(self):
         """Bring the object list and surface back in step with the raw data. Returns the columns that changed."""
         if self._objs_dirty:
             self._read_objects()
+        relearn, self._relearn = self._relearn, False
+        if relearn:
+            self._learn_proxies()          # a loaded layout may hold objects with collision blocks new here
         cols, self._dirty_cols = self._dirty_cols, set()
         for wx, wz in cols:
             self._scan_column(wx, wz)
+        if self._hab_dirty:
+            self._hab_dirty = False
+            self._read_habitats()
+        if relearn:
+            self._make_zones()
         self.last_dirty = cols
         return cols
+
+    # ------------------------------------------------------------------ whole layouts
+    def load_layout(self, blob):
+        """Replace everything on this island (ground, blocks, objects, habitats) with another copy of the same
+        island: an island file from another save, a backup, or a saved layout. One undoable edit; commit it after.
+        Returns how many bytes changed."""
+        raw = decode(blob)
+        a, b = CHUNK_MAP, CHUNK_MAP + 4096 * 2
+        if raw[a:b] != self.d[a:b]:
+            raise EditError('That layout is from a different island: its shape does not match this one.')
+        d, mv, n = self.d, memoryview(raw), 0
+        for ofs in range(0, len(d), PLANE):
+            new = mv[ofs:ofs + PLANE]
+            if d[ofs:ofs + PLANE] != new:
+                old = bytes(d[ofs:ofs + PLANE])
+                new = bytes(new)
+                self._op.append((ofs, old, new))
+                d[ofs:ofs + len(new)] = new
+                self._mark_range(ofs, len(new))
+                n += len(new)
+        return n
 
     def summary(self):
         """Readable lines describing the edits made so far."""
@@ -1365,12 +1402,12 @@ class Island:
                 own[(u, v, t)] = c
         return own
 
-    def duplicate_objects(self, handles, dx, dz):
-        """Copy objects, shifted by (dx, dz). Returns the new handles."""
+    def duplicate_objects(self, handles, dx, dz, dy=0):
+        """Copy objects, shifted by (dx, dy, dz). Returns the new handles."""
         src = [self.by_handle[h] for h in handles if h in self.by_handle]
         out = []
         for o in sorted(src, key=lambda o: o.y):
-            out.append(self.add_object(o.var, o.x + dx, o.y, o.z + dz, o.dir,
+            out.append(self.add_object(o.var, o.x + dx, o.y + dy, o.z + dz, o.dir,
                                        state=(o.kind, o.flags, o.extra), tpl=self.own_cells(o)))
         return out
 

@@ -61,7 +61,7 @@ class KindRow(QFrame):
 
 class CollectionPage(Page):
     title, nav, glyph = 'Collection', 'Collection', T.G['star']
-    subtitle = 'Complete the Pokédex, habitats, recipes, item list, records, artifacts, photo styles and upgrades'
+    subtitle = 'Pokédex, habitats, recipes, items, records, artifacts, photo styles, upgrades'
     scrollable = True
 
     def build(self):
@@ -82,7 +82,7 @@ class CollectionPage(Page):
             self.sum[kind] = r
         side.body.addStretch(1)
         self.all_btn = W.button('Unlock everything', T.G['unlock'], self.unlock_everything,
-                                tip='Completes every collection in one step. Upgrades and Life Coins are separate, below.')
+                                tip='Complete every collection (upgrades and Life Coins are below)')
         side.body.addWidget(self.all_btn)
         row.addWidget(side)
 
@@ -116,8 +116,8 @@ class CollectionPage(Page):
         lay.addWidget(holder)
 
         # upgrades (function flags)
-        up = W.Card('Upgrades & features', 'Bag and PP upgrades, Jump, painting and Poké Center PC features. Switching one '
-                    'on also switches on what it builds on.', T.G['flag'])
+        up = W.Card('Upgrades & features', 'Bag, PP, Jump, painting, PC  ·  Also switches on what each needs',
+                    T.G['flag'])
         g = QGridLayout()
         g.setHorizontalSpacing(28)
         g.setVerticalSpacing(4)
@@ -130,9 +130,8 @@ class CollectionPage(Page):
         up.body.addLayout(g)
         self.up_all = W.button('Switch all on', T.G['unlock'], self.all_upgrades)
         up.actions.addWidget(self.up_all)
-        up.body.addWidget(W.label('These are story switches the game normally sets itself. Their meaning has not '
-                                  'been checked in game by this editor: keep a backup, and switch one off '
-                                  'again if something looks wrong.', 'small', wrap=True))
+        up.body.addWidget(W.bullets(['Story switches the game sets itself; not checked in game',
+                                     'Keep a backup  ·  Switch one off if something looks wrong'], 'small'))
         lay.addWidget(up)
 
         co = W.Card('Life Coins', '', T.G['gift'])
@@ -147,13 +146,13 @@ class CollectionPage(Page):
         co.actions.addWidget(W.button('Max', slot=lambda: (self.coins.setValue(ps.COINS_MAX), self.set_coins())))
         lay.addWidget(co)
 
-        lay.addWidget(W.label(
-            'Bubbly Basin Pokémon and habitats are counted on their own tab in the game, so its main totals stay lower '
-            'than the ones here. Marking an item obtained fills the item list; it does not put the item in your bag. '
-            'A Highlight Reel entry completed here has no photo of its own. '
-            'The lists only ever gain entries here; use Undo (or a backup) to take something back. Registering a Pokémon '
-            'fills its Pokédex page but does not make it move in, and marking a habitat built does not place it on the '
-            'island. Crafting recipes are added after the ones you already know, in list order.', 'muted', wrap=True))
+        lay.addWidget(W.bullets([
+            'Bubbly Basin has its own tab in the game, so the game\'s totals look lower',
+            'Items: fills the item list, not your bag',
+            'Pokémon: fills the Pokédex; nobody moves in',
+            'Habitats: marked built, nothing placed on the island',
+            'Highlight Reel entries get no photo',
+            'Lists only gain entries: Undo takes them back']))
         lay.addStretch(1)
         self.sum['dex'].set_selected(True)
 
@@ -237,8 +236,8 @@ class CollectionPage(Page):
         extra = f' · {part - full} {pname}' if part > full and pname else ''
         title = dict((k, t) for k, t, _, _ in KINDS)[kind]
         self.browse.title_lbl.setText(title)
-        self.browse.set_subtitle(f'{full} of {total} {fname}{extra} · showing {self.list.count()}. Select entries '
-                                 '(Ctrl or Shift for several) or double-click one.')
+        self.browse.set_subtitle(f'{full} of {total} {fname}{extra} · showing {self.list.count()}  ·  '
+                                 'Ctrl / Shift: several  ·  Double-click: mark')
         self.kind_all.setText(dict((k, a) for k, _, _, a in KINDS)[kind])
         self.kind_all.setEnabled(full < total)
         self.update_buttons()

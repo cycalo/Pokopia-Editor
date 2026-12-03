@@ -33,6 +33,7 @@ class GameModels(QObject):
         self.settings = settings
         self.state = 'idle'          # idle, building, loading, ready, missing, error
         self.text = ''
+        self.fraction = 0.0          # how far a build is, 0..1
         self._job = 0
         self._cancel = False
         self._progress.connect(self._on_progress)
@@ -108,6 +109,7 @@ class GameModels(QObject):
     def _build(self, romfs):
         self._job += 1
         job, self._cancel = self._job, False
+        self.fraction = 0.0
         self._set('building', 'Building the game models… 0%')
 
         def work():
@@ -149,6 +151,7 @@ class GameModels(QObject):
 
     def _on_progress(self, job, f, text):
         if job == self._job and self.state == 'building':
+            self.fraction = max(0.0, min(1.0, f))
             self._set('building', f'{text}… {int(f * 100)}%')
 
     def _on_finished(self, job, ok, err):

@@ -19,15 +19,15 @@ class WelcomePage(QWidget):
         t = W.label('Pokopia Editor', 'h1')
         t.setAlignment(Qt.AlignCenter)
         lay.addWidget(t)
-        s = W.label('Open your Pokopia save to edit your bag, residents, moves, emotes and wardrobe, and to explore '
-                    'your islands and photos. Every save is backed up before it is overwritten.', 'muted', wrap=True)
+        s = W.label('Edit your bag, residents, moves, wardrobe and islands.\nEvery save is backed up first.',
+                    'muted', wrap=True)
         s.setAlignment(Qt.AlignCenter)
         s.setFixedWidth(540)
         lay.addLayout(W.hbox(None, s, None))
         lay.addSpacing(14)
         row = W.hbox(None, W.button('Find my save…', T.G['search'], app.open_dialog, accent=True), None)
         lay.addLayout(row)
-        tip = W.label('Supports Eden, Yuzu, Suyu, Sudachi, Citron, Torzu and Ryujinx saves of Pokopia 2.0.x.', 'small')
+        tip = W.label('Pokopia 2.0.x saves from Recompia, Eden, Yuzu, Ryujinx and others', 'small')
         tip.setAlignment(Qt.AlignCenter)
         lay.addSpacing(6)
         lay.addWidget(tip)

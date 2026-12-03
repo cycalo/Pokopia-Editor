@@ -100,13 +100,37 @@ class OverviewPage(Page):
             qa.body.addWidget(b)
             self.quick[key] = b
         left.addWidget(qa)
-        sf = W.Card('This save', None, T.G['folder'])
-        self.emu = W.Pill('')
-        sf.body.addWidget(self.emu, 0, Qt.AlignLeft)
+        sf = W.Card('Save folder', None, T.G['folder'])
+        self.folder = W.label('')
+        self.folder.setMinimumWidth(10)
+        sf.body.addWidget(self.folder)
         self.ver = W.label('', 'small', wrap=True)
         sf.body.addWidget(self.ver)
-        sf.body.addLayout(W.hbox(W.button('Open in Explorer', T.G['folder'], self.open_folder),
+        self.emu = W.Pill('')
+        sf.body.addWidget(self.emu, 0, Qt.AlignLeft)
+        sf.body.addLayout(W.hbox(W.button('Open a save…', T.G['open'], a.open_dialog),
+                                 W.button('Open Folder', T.G['folder'], self.open_folder),
                                  W.button('Reload from disk', T.G['refresh'], a.reload), None))
+        sf.body.addWidget(W.label('USE THE SAVE FROM', 'caps'))
+        srow = QHBoxLayout()
+        srow.setSpacing(6)
+        self.start_btns = {}
+        grp = QButtonGroup(self)
+        grp.setExclusive(True)
+        for key, text, tip in (('emulator', 'Emulator', 'Newest save from Eden, Ryujinx or another emulator'),
+                               ('recompia', 'Recompia', 'Newest save in Recomp Library\\recompia\\save'),
+                               ('last', 'Last opened', 'Whichever save you opened last')):
+            b = W.chip(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=key: self.use_save(k))
+            grp.addButton(b)
+            srow.addWidget(b)
+            self.start_btns[key] = b
+        srow.addStretch(1)
+        sf.body.addLayout(srow)
+        self.start_note = W.label('', 'small')
+        self.start_note.setMinimumWidth(10)
+        sf.body.addWidget(self.start_note)
         left.addStretch(1)
         row.addLayout(left, 1)
         right = QVBoxLayout()
@@ -126,8 +150,8 @@ class OverviewPage(Page):
         self.pc_review = W.button('Review all changes', T.G['list'], a.review)
         pc.body.addLayout(W.hbox(self.pc_undo, None, W.button('Backups', T.G['history'], lambda: a.show_page('Backups')),
                                  self.pc_review))
-        right.addWidget(pc, 1)
         right.addWidget(sf)
+        right.addWidget(pc, 1)
         row.addLayout(right, 1)
         lay.addLayout(row)
         lay.addStretch(1)
@@ -135,6 +159,42 @@ class OverviewPage(Page):
     def apply_name(self):
         if self.app.need():
             self.app.do('Rename player', lambda: setattr(self.c, 'player_name', self.name.text()))
+
+    @staticmethod
+    def newest(kind):
+        """The newest supported save of one kind ('emulator' or 'recompia'), or None (no fallback to the other)."""
+        try:
+            rows = [e for e in px.find_saves() if e['supported']]
+        except Exception:
+            return None
+        return next((e['folder'] for e in rows if (e['emulator'] == 'Recompia') == (kind == 'recompia')), None)
+
+    def use_save(self, key):
+        """Switch to the emulator's or Recompia's save now, and open that one at the next start too."""
+        a = self.app
+        a.settings['start_with'] = key
+        a.write_settings()
+        if key != 'last':
+            f = self.newest(key)
+            kind = 'Recompia' if key == 'recompia' else 'emulator'
+            if not f:
+                a.toast(f'No {kind} save found.', 'err')
+            elif not a.save or os.path.normcase(f) != os.path.normcase(a.save.folder):
+                if a.discard_ok():
+                    a.load(f)
+        self.show_start()
+
+    def show_start(self):
+        key = self.app.settings.get('start_with', 'emulator')
+        self.start_btns.get(key, self.start_btns['emulator']).setChecked(True)
+        if key == 'last':
+            self.start_note.setText('Opens the save you used last time.')
+            return
+        f = self.newest(key)
+        kind = 'Recompia' if key == 'recompia' else 'emulator'
+        fm = self.start_note.fontMetrics()
+        self.start_note.setText(fm.elidedText(f'Next start: {f}', Qt.ElideMiddle, 520) if f else f'No {kind} save found.')
+        self.start_note.setToolTip(f or '')
 
     def open_folder(self):
         if self.app.save:
@@ -185,8 +245,13 @@ class OverviewPage(Page):
         self.tiles['Photos'].set(len(a) if a is not None else ('…' if app.album_state == 'loading' else '-'),
                                  'in the album' if a is not None else app.album_state)
         self.tiles['Play time'].set(ps.fmt_playtime(pt) if pt is not None else '-', 'read from the save')
-        self.ver.setText(f'Game save version {ps.VERSION:#010x} (Pokopia 2.0.x). Only G00\\CMNDAT.BIN and islands you '
-                         'edit on the Island Map are written; photos and the game\'s own backup slot are copied untouched.')
+        self.ver.setText(W.bullet_text([f'Save version {ps.VERSION:#010x} (Pokopia 2.0.x)',
+                                        'Writes only G00\\CMNDAT.BIN and islands you edit',
+                                        'Photos and the game\'s backup slot stay untouched']))
+        fm = self.folder.fontMetrics()
+        self.folder.setText(fm.elidedText(app.save.folder, Qt.ElideMiddle, 520))
+        self.folder.setToolTip(app.save.folder)
+        self.show_start()
         if app.emus:
             self.emu.set(f'●  {", ".join(app.emus)} is running. Close it before overwriting the save.', 'pillwarn')
         else:

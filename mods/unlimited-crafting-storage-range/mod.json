@@ -3,7 +3,7 @@
   "name": "Unlimited Crafting Storage Range",
   "version": "1.0",
   "status": "stable",
-  "summary": "Crafting stations use the items in all your storage boxes, chests and crates, wherever they are. No more keeping a box next to the workbench.",
+  "summary": "Crafting uses the items in all your storage, wherever it is.",
   "controls": [],
   "known_issues": [],
   "game_update": "2.0.0 (update 655360)",
