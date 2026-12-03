@@ -2972,6 +2972,52 @@ CAVE2_FN static int h_place_motion(MtHookCtx *c, void *u) {
     return MT_CONTINUE;
 }
 
+/* 1.7.13: the bag's motions. Opening the bag (or the main menu: P+0x53A8 = 1, FUN_71002F8168) plays the human's bag motions
+   (records 982 / 984, closing 985 / 986: recorded 2026-12-03, re/live/pickrec_furn.txt), which a Pokemon form has not got, so the
+   motion player FUN_71006D0858 (x0 = the entity's motion part, entity+0x1B0; w1 = the global motion asked for) played the form's
+   stand-in (global 0x2FF: Cramorant 242, a happy dance). The other games copy that record, so in Link Play the player danced each
+   time the bag opened (and a host could take it for a headbutt). Hook point: its entry (main+0x6D0858). For the local player as
+   the mod's Pokemon, with the bag open or a bag motion asked for, a motion the form lacks becomes its idle: the global its record 1
+   plays (Cramorant: global 3; the bag asks for 773, read live 2026-12-03). */
+#define MOT_BAG_LO    980
+#define MOT_BAG_HI    989
+#define E_MOTION_PART 0x1B0
+/* 1 when an entity's motion set has a record for this global motion (what the motion player looks for: info +0x36). FUN_71BA40
+   is not that test: the bag asks it before it plays and it said yes (1.7.13 test 2026-12-03: the stand-in still played). */
+CAVE2_FN static int set_has_global(uint64_t E, uint32_t g) {
+    uint64_t set = r64(E + E_MSET), recs = set ? r64(set + 0xC8) : 0;
+    uint32_t count = 0;
+    if (!recs || !rd(set + 0xD0, &count, 4)) return -1;
+    if (count > 2000) count = 2000;
+    for (uint32_t i = 0; i < count; i++)
+        if (motion_global(r64(recs + 8ull * i)) == g) return 1;
+    return 0;
+}
+CAVE2_FN static int h_bag_motion(MtHookCtx *c, void *u) {
+    (void)u;
+    uint64_t P = player(), t, E;
+    uint32_t mot = (uint32_t)H->reg_get(c, 1) & 0xFFFF, mode = 0;
+    uint16_t cur = 0;
+    if (!P || !atomic_load(&g_form) || mot - 1 >= 2000) return MT_CONTINUE;
+    if (!(t = r64(MAIN + ENTITY_TABLE)) || !(E = r64(t + 0x58)) || H->reg_get(c, 0) != E + E_MOTION_PART) return MT_CONTINUE;
+    rd(P + P_HAND_MODE, &mode, 4);
+    if (mode != 1 && (mot < MOT_BAG_LO || mot > MOT_BAG_HI)) return MT_CONTINUE;
+    if (!r16(P + P_FORM_NOW, &cur) || !mod_form(cur)) return MT_CONTINUE;
+    uint64_t set = r64(E + E_MSET), recs = set ? r64(set + 0xC8) : 0;
+    uint32_t count = 0;
+    uint16_t idle = recs && rd(set + 0xD0, &count, 4) && count > 1 ? motion_global(r64(recs + 8)) : 0;   /* record 1: the idle */
+    int has = set_has_global(E, mot);
+    if (has || !idle || idle == mot) return MT_CONTINUE;
+    static uint64_t logged;   /* the game asks again each frame while the bag is open: one line a second at most */
+    uint64_t now = now_ms();
+    if (now - logged >= 1000)
+        mt_logf(H, M, MT_LOG_INFO, "bag: %s has no motion %u (bag %u): its idle (global %u) instead of the stand-in", form_name(cur), mot,
+                mode, idle);
+    logged = now;
+    H->reg_set(c, 1, idle);
+    return MT_CONTINUE;
+}
+
 /* ---------------------------------------------------------------- entry */
 #ifndef PAP_SWITCH
 MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
@@ -2989,6 +3035,7 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
         {"attach", h_attach},           {"air_menu", h_air_menu}, {"drown", h_drown},
         {"can_dive", h_can_dive},       {"flag_get", h_flag_get}, {"place_motion", h_place_motion},
         {"emote", h_emote},             {"remote_motion", h_remote_motion}, {"air_act", h_air_act},
+        {"bag_motion", h_bag_motion},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
         int rc = H->hook(M, hooks[i].point, hooks[i].fn, NULL);
@@ -3036,4 +3083,5 @@ PAP_POINT(place_motion, h_place_motion)
 PAP_POINT(emote, h_emote)
 PAP_POINT(remote_motion, h_remote_motion)
 PAP_POINT(air_act, h_air_act)
+PAP_POINT(bag_motion, h_bag_motion)
 #endif

@@ -18,7 +18,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.7.12'
+VERSION = '1.7.13'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability (the in-game specialty lists; the game's own table for it is not found yet). A Pokemon in none of
@@ -60,6 +60,7 @@ HOOKS = [
     ('emote', 0x2DF014, 0xF9400268, 'ldr x8, [x19] before the emote wheel starts its emote (w1 = the human emote action, w22 = the emote id): a Pokemon emote while transformed'),
     ('remote_motion', 0x71B590, 0xD503237F, 'plays another player motion (entry; w2 = the record id its game sent): the global id of that record, so a transformed player emotes and poses show right'),
     ('air_act', 0x2F1844, 0x36000308, 'tbz w8, #0 in the player\'s "can interact now" (vfunc 0x4B0; w8 = body flags, bit 0 in the air): the Pick Up prompt while flying'),
+    ('bag_motion', 0x6D0858, 0xD503237F, 'the motion player (entry; x0 = the entity motion part, w1 = the motion asked for): the bag as a Pokemon plays its idle, not its stand-in (a happy dance in Link Play)'),
 ]
 
 DESCRIPTION = (
