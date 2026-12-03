@@ -1512,6 +1512,26 @@ static void swim_tick(uint64_t P) {   /* cave 1 since 1.7.7 (cave 2 full) */
     }
 }
 
+/* 1.7.16: the take-off's flying animation at once. Writing the hover record (E_MOTION) changes what the game does (no gravity, the
+   speed moves the player) but not the animation playing: the clip changes only when the one playing ends. Taking off from the swim
+   idle at the surface, or from the idle after placing an item, the player rose in the standing pose for up to a second or two
+   (tester clip 2026-12-03, Cramorant). FUN_6D6708 is the game's own motion change, what the motion player (main+0x6D0858) and the
+   transitions end in: (motion part E+0x1B0, w1 the record's info +0x24 = the key of the set's table +0xD4, w2 0 = blend in), and
+   it starts the clip with the record. The key is checked against the table first; when the call changes nothing, the old write. */
+#define FN_PLAY_MOTION 0x6D6708ull
+#define E_MOTION_PART  0x1B0
+CAVE3_FN static void play_motion(uint64_t E, uint64_t rec, uint32_t pos) {
+    uint64_t set = r64(E + E_MSET), info = rec ? r64(rec + 8) : 0;
+    uint16_t key = 0xFFFF, at = 0xFFFF;
+    if (set && info && r16(info + 0x24, &key) && key < 2000 && r16(set + 0xD4 + 2ull * key, &at) && at == pos) {
+        MtCall c;
+        memset(&c, 0, sizeof c);
+        c.x[0] = E + E_MOTION_PART, c.x[1] = key;
+        if (H->call_guest(MAIN + FN_PLAY_MOTION, &c) == MT_OK && r64(E + E_MOTION) == rec) return;
+    }
+    w64(E + E_MOTION, rec);
+}
+
 static void fly(uint64_t P) {
     (void)P;
     /* The emulator version saw the buttons about 12 times a second; here they are read every frame, so a few frames of
@@ -1557,7 +1577,7 @@ static void fly(uint64_t P) {
     if (motion != INFO_FLYING) {   /* on foot or falling: ZR pressed (not just still held) takes off */
         /* under water ZR rises (swim_tick); 1.7.14: also mid-jump under water (motion kind 0x02, not swimming), which took off
            into the flying pose there (tester report 2026-12-03) */
-        if (g_takeoff && !zl && !swim_under() && !water_deep()) w64(E + E_MOTION, hover);
+        if (g_takeoff && !zl && !swim_under() && !water_deep()) play_motion(E, hover, MOTION_HOVER);
         goto still;
     }
     fly_starts(recs, count, hover);
@@ -3110,7 +3130,6 @@ CAVE3_FN static int h_place_motion(MtHookCtx *c, void *u) {
    plays (Cramorant: global 3; the bag asks for 773, read live 2026-12-03). */
 #define MOT_BAG_LO    980
 #define MOT_BAG_HI    989
-#define E_MOTION_PART 0x1B0
 CAVE3_FN static int h_bag_motion(MtHookCtx *c, void *u) {
     (void)u;
     uint64_t P = player(), t, E;
