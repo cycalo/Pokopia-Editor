@@ -469,8 +469,37 @@ class Pill(QLabel):
         set_role(self, kind)
 
 
+def clean_env():
+    """The environment for programs the editor starts. In the Linux AppImage, PyInstaller points LD_LIBRARY_PATH
+    and Qt's plugin paths at the editor's own bundled libraries; another program (the file manager, the
+    emulator) must get the system's."""
+    import os, sys
+    env = os.environ.copy()
+    if getattr(sys, 'frozen', False) and sys.platform.startswith('linux'):
+        if env.get('LD_LIBRARY_PATH_ORIG'):
+            env['LD_LIBRARY_PATH'] = env['LD_LIBRARY_PATH_ORIG']
+        else:
+            env.pop('LD_LIBRARY_PATH', None)
+        bundle = getattr(sys, '_MEIPASS', '')
+        for var in ('QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'QML2_IMPORT_PATH'):
+            if bundle and bundle in env.get(var, ''):
+                env.pop(var, None)
+    return env
+
+
 def open_path(path):
-    """Open a folder or file with the system's own app (Explorer on Windows, the file manager on Linux)."""
+    """Open a folder or file with the system's own app (Explorer on Windows, the file manager on Linux).
+
+    On Linux it is xdg-open in a session of its own with the system's libraries: closing the file manager, or it
+    crashing on the AppImage's libraries, can never take the editor with it."""
+    import os, subprocess, sys
+    if sys.platform.startswith('linux'):
+        try:
+            subprocess.Popen(['xdg-open', path], env=clean_env(), start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            pass  # no xdg-open: let Qt try
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QDesktopServices
     QDesktopServices.openUrl(QUrl.fromLocalFile(path))

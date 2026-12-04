@@ -6,7 +6,7 @@ files are only decoded for viewing/exporting.
 The photo layout, and the meaning of
 block id 349 (sea water), are own findings from a real save.
 """
-import array, datetime, glob, io, os, shutil, struct, subprocess, sys, unicodedata, zlib
+import array, datetime, glob, io, os, re, shutil, struct, subprocess, sys, unicodedata, zlib
 import pokopia_save as ps
 
 try:
@@ -436,7 +436,14 @@ def list_backups(root=None):
         f = os.path.join(p, 'G00', 'CMNDAT.BIN')
         if not os.path.isfile(f):
             continue
-        e = dict(path=p, name=name, when=datetime.datetime.fromtimestamp(os.path.getmtime(f)),
+        # when: when the game wrote this save (its CMNDAT time, copied with it); made: when the backup was taken
+        m = re.search(r'(\d{8}_\d{6})', name)
+        try:
+            made = datetime.datetime.strptime(m.group(1), '%Y%m%d_%H%M%S') if m else None
+        except ValueError:
+            made = None
+        made = made or datetime.datetime.fromtimestamp(os.path.getmtime(p))
+        e = dict(path=p, name=name, when=datetime.datetime.fromtimestamp(os.path.getmtime(f)), made=made,
                  player='?', items=0, residents=0, playtime=None, error='')
         try:
             c = ps.CommonSave(f)
@@ -444,7 +451,7 @@ def list_backups(root=None):
         except Exception as ex:
             e['error'] = str(ex)
         out.append(e)
-    out.sort(key=lambda e: e['when'], reverse=True)
+    out.sort(key=lambda e: e['made'], reverse=True)
     return out
 
 

@@ -233,7 +233,7 @@ py -m PyInstaller PokopiaEditor.spec --noconfirm
 
 The exe stores its settings in `%APPDATA%\Pokopia Editor`.
 
-Linux: `python3 -m venv .build-venv && .build-venv/bin/pip install -r packaging/requirements-linux.txt`, then
+Linux: `sudo apt install python3-venv libpython3-dev`, `python3 -m venv .build-venv && .build-venv/bin/pip install -r packaging/requirements-linux.txt`, then
 `bash tools/build_appimage.sh` (needs [appimagetool](https://github.com/AppImage/appimagetool)). The
 **Linux AppImage** GitHub workflow builds it on Ubuntu 22.04 and attaches it to each release.
 

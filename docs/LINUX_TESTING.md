@@ -12,12 +12,15 @@ and a 20-second start check, or it shows which step failed.
 
 ```sh
 git clone -b linux-support https://github.com/cycalo/Pokopia-Editor.git && cd Pokopia-Editor
-sudo apt install python3-venv libxcb-cursor0 libegl1 fonts-dejavu-core
+sudo apt install python3-venv libpython3-dev libxcb-cursor0 libegl1 fonts-dejavu-core
 python3 -m venv .build-venv && .build-venv/bin/pip install -r packaging/requirements-linux.txt
 QT_QPA_PLATFORM=offscreen .build-venv/bin/python -m unittest discover -s tests -t . -v
 curl -fsSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
 chmod +x appimagetool && APPIMAGETOOL=./appimagetool bash tools/build_appimage.sh
 ```
+
+`libpython3-dev` brings the shared `libpython3.X.so` of the system Python; PyInstaller stops without it (or install
+`libpython3.X` for the exact version, e.g. `libpython3.13` on Debian 13).
 
 Result: `dist/PokopiaEditor-1.10.0-x86_64.AppImage` (+ `.sha256`).
 

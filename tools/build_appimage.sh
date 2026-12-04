@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build dist/PokopiaEditor-<version>-x86_64.AppImage on Linux (x86-64).
 #
+#   sudo apt install python3-venv libpython3-dev   # PyInstaller needs the shared libpython3.X of the build Python
 #   python3 -m venv .build-venv && .build-venv/bin/pip install -r packaging/requirements-linux.txt
 #   bash tools/build_appimage.sh
 #
@@ -29,6 +30,8 @@ cp packaging/AppRun "$appdir/AppRun"
 chmod +x "$appdir/AppRun"
 cp packaging/pokopia-editor.desktop "$appdir/"
 cp data/app.png "$appdir/pokopia-editor.png"
+mkdir -p "$appdir/usr/share/metainfo"
+cp packaging/pokopia-editor.appdata.xml "$appdir/usr/share/metainfo/pokopia-editor.appdata.xml"
 
 docdir="$appdir/usr/share/doc/pokopia-editor"
 mkdir -p "$docdir/licenses"

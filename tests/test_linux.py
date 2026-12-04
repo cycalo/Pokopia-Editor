@@ -48,11 +48,37 @@ class LinuxTests(unittest.TestCase):
                 (conf / 'eden' / 'qt-config.ini').write_text('load_directory=/games/load\n')
                 self.assertEqual(pm.find_load_dirs(), [('eden', '/games/load')])
 
-    def test_open_path_uses_a_file_url(self):
+    def test_open_path_runs_xdg_open_on_its_own(self):
+        # its own session and the system's libraries: closing the file manager can never take the editor with it
         from gui import widgets as W
-        with patch('PySide6.QtGui.QDesktopServices.openUrl') as open_url:
+        with patch('gui.widgets.sys.frozen', True, create=True), \
+                patch('gui.widgets.sys._MEIPASS', '/bundle', create=True), \
+                patch.dict(os.environ, {'LD_LIBRARY_PATH': '/bundle', 'LD_LIBRARY_PATH_ORIG': '/system/lib'}), \
+                patch('subprocess.Popen') as popen:
             W.open_path('/tmp/save with spaces')
-            self.assertEqual(open_url.call_args.args[0].toLocalFile(), '/tmp/save with spaces')
+            self.assertEqual(popen.call_args.args[0], ['xdg-open', '/tmp/save with spaces'])
+            self.assertTrue(popen.call_args.kwargs['start_new_session'])
+            self.assertEqual(popen.call_args.kwargs['env']['LD_LIBRARY_PATH'], '/system/lib')
+
+    def test_theme_switch_repaints_the_new_theme(self):
+        from PySide6.QtWidgets import QApplication
+        from gui import app as A, theme as T
+        qa = QApplication.instance() or QApplication([])
+        with patch.object(A.App, 'read_settings', lambda self: {'theme': 'light', 'check_updates': False,
+                                                                 'whats_new_seen': A.VERSION_STR}), \
+                patch.object(A.App, 'write_settings', lambda self: None):
+            win = A.App(None, 'light', persist=False)
+            try:
+                win.show()
+                qa.processEvents()
+                win.toggle_theme()
+                self.assertEqual(T.NAME, 'dark')
+                self.assertTrue(win.updatesEnabled())
+                bg = win.grab().toImage().pixelColor(win.width() // 2, win.height() - 5)
+                self.assertLess(bg.lightness(), 100, 'the window still shows the light theme')
+            finally:
+                win.shutdown()
+                win.close()
 
     def test_launch_emulator_drops_the_appimage_libraries(self):
         from gui.app import App
