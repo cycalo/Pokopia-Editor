@@ -116,6 +116,14 @@ def dyeable(item):
         return True
     return item < len(_DYEABLE) and bool(_DYEABLE[item])
 
+
+def paint_parts(item):
+    """How many paint parts a dyeable item has (1-3, from its game model), None if not known, 0 if it can't be dyed."""
+    if not dyeable(item):
+        return 0
+    n = _DYEABLE[item] if item < len(_DYEABLE) else 0
+    return n if 1 <= n <= 3 else None
+
 # block kinds (data/blocks.bin)
 K_NONE, K_TERRAIN, K_BUILD, K_LIQUID = 0, 1, 2, 3
 # cell classes used while scanning

@@ -166,6 +166,14 @@ def dyeable(item_id):
     return 0 < item_id < len(_PAINT) and bool(_PAINT[item_id]) and placeable(item_id) is not None
 
 
+def paint_parts(item_id):
+    """How many paint parts a dyeable item has (1-3, from its game model), None if not known, 0 if it can't be dyed."""
+    if not dyeable(item_id):
+        return 0
+    n = _PAINT[item_id]
+    return n if 1 <= n <= 3 else None
+
+
 def has_icon(item_id):
     return meta().icons.has_item_icon(item_id)
 

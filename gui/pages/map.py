@@ -2486,9 +2486,9 @@ class MapPage(Page):
         prow.addStretch(1)
         self.paint_parts = QButtonGroup(self)
         self.paint_parts.setExclusive(True)
-        for k, text, tip in ((0, 'Main', 'The paint: the whole item, or its first part'),
-                             (1, 'Part 2', 'Second colour of two-colour furniture'),
-                             (2, 'Part 3', 'Third part, on the few items that have one')):
+        for k, text, tip in ((0, 'Part 1', 'First paint part (the only one on one-colour items)'),
+                             (1, 'Part 2', 'Second paint part'),
+                             (2, 'Part 3', 'Third paint part')):
             b = W.chip(text)
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, k=k: self.set_paint_part(k))
@@ -3898,6 +3898,12 @@ class MapPage(Page):
         self.paint_box.setVisible(bool(dye))
         if not dye:
             return
+        n = max(pi.paint_parts(o.item) or 3 for o in dye)        # not known: offer all three
+        if self.paint_part >= n:
+            self.paint_part = 0
+            self.paint_parts.button(0).setChecked(True)
+        for k in range(3):
+            self.paint_parts.button(k).setVisible(n > 1 and k < n)
         part = self.paint_part
         vals = {o.paint[part] for o in dye}
         cur = next(iter(vals)) if len(vals) == 1 else 0
@@ -3925,7 +3931,8 @@ class MapPage(Page):
         isl = self.isl()
         if not isl:
             return
-        dye = [h for h in self.selection if h in isl.by_handle and pi.dyeable(isl.by_handle[h].item)]
+        dye = [h for h in self.selection if h in isl.by_handle and pi.dyeable(isl.by_handle[h].item)
+               and self.paint_part < (pi.paint_parts(isl.by_handle[h].item) or 3)]    # only items with that part
         if not dye:
             return
         try:

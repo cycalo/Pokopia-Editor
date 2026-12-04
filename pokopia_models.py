@@ -18,6 +18,8 @@ How the game stores them (own findings, 2026-12-02; Koei Tecmo "motor" engine, S
              .KTGLModelDataResourceHash = G1M file, .TexturesRenderStateObjectHash -> (0x3059b9c3)
              .TextureBindTableCSVFileResourceHash = KTID file: (slot, texture object) pairs; texture object (0xff7dbfd4)
              .KTGLTexContextResourceHash = G1T file.
+             Model placeables (0xc4b9b28d: nature, building parts, buildings, props) name a displayset-like object
+             or a model object in their own DisplaysetObjectNameHash; data/object_models.json may name either kind.
   G1M        chunks G1MF/G1MS/G1MM/G1MG; G1MG sub-chunks 0x10002 materials (texture slot, layer, kind 1 = colour),
              0x10004 vertex buffers, 0x10005 vertex layouts, 0x10007 index buffers, 0x10008 meshes
              (layout r1, material r6, index buffer r7, primitive r9 3 = list / 4 = strip, first vertex r10, count r11,
@@ -50,8 +52,9 @@ FORMAT = 3                   # bump when the output files change shape
 TEX = 128
 T_G1M, T_G1T, T_KTID, T_KOD = 0x563bdef1, 0xafbec60c, 0x8e39aa37, 0x20a6a0bb
 T_DISPLAYSET, T_MODEL, T_TEXSTATE, T_TEXOBJ = 0x7eda1fc0, 0xd40b3c8f, 0x3059b9c3, 0xff7dbfd4
+T_PLACEABLE = 0xc4b9b28d     # model placeables: nature, buildings, building parts and props outside the displaysets
 KIND_PAINT_MASK = 29          # material texture kind of the paint mask (the shader's sCcrMap)
-WANT_TYPES = {T_DISPLAYSET, T_MODEL, T_TEXSTATE, T_TEXOBJ}
+WANT_TYPES = {T_DISPLAYSET, T_MODEL, T_TEXSTATE, T_TEXOBJ, T_PLACEABLE}
 
 
 def kth(name):
@@ -119,6 +122,20 @@ class Archives:
 
 # ---------------------------------------------------------------------------------------------------- objects
 _SIZE = {0: 1, 1: 1, 2: 1, 3: 2, 4: 4, 5: 4, 8: 4, 10: 16}
+
+
+def model_objects(objs, oid, depth=0):
+    """The model objects (detailed, then light) of a displayset or placeable: a placeable's DisplaysetObjectNameHash
+    names a displayset-like object (whose own list names the model objects) or a model object itself."""
+    o = objs.get(oid)
+    if not o or depth > 3:
+        return []
+    if P_G1M in o:
+        return [oid]
+    kids = o.get(P_DISPLAYSET, [])
+    if kids and P_G1M in objs.get(kids[0], {}):
+        return kids[:2]
+    return model_objects(objs, kids[0], depth + 1) if kids else []
 
 
 def read_objects(arc):
@@ -224,6 +241,24 @@ def _paint_parts(d, sub):
     except struct.error:
         pass
     return out
+
+
+def g1m_paint_parts(d):
+    """How many paint parts a G1M model takes: its shaders' ccrMCol, ccrMCol2, ccrMCol3 parameters (0 = none)."""
+    _, _, hsize, _, nch = struct.unpack_from('<8sIIII', d, 0)
+    o = hsize
+    for _ in range(nch):
+        m, _ver, sz = struct.unpack_from('<4s4sI', d, o)
+        if m[::-1] == b'G1MG':
+            p = o + 0x30
+            for _ in range(struct.unpack_from('<I', d, o + 0x2c)[0]):
+                t, ssz, cnt = struct.unpack_from('<III', d, p)
+                if t == 0x10003:
+                    return max(_paint_parts(d, (p + 12, cnt)) + [0])
+                p += ssz
+            return 0
+        o += sz
+    return 0
 
 
 def g1m_meshes(d):
@@ -441,11 +476,8 @@ def build(romfs, out_dir, progress=None, cancel=None):
     for n, ds in enumerate(wanted):
         if n % 10 == 0:
             step(0.4 + 0.58 * n / len(wanted), f'Building models ({n} of {len(wanted)})')
-        dobj = objs.get(ds)
-        if not dobj:
-            continue
         lods = []
-        for mid in dobj.get(P_DISPLAYSET, [])[:2]:
+        for mid in model_objects(objs, ds):
             mo = objs.get(mid, {})
             g1m = (mo.get(P_G1M) or [0])[0]
             if not arc.has(T_G1M, g1m):

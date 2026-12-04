@@ -356,7 +356,7 @@ class AmountBox(QWidget):
         lay.setSpacing(5)
         self.spin = QSpinBox()
         self.spin.setRange(1, 255)
-        self.spin.setValue(99)
+        self.spin.setValue(1)
         self.spin.setMinimumWidth(70)
         lay.addWidget(self.spin)
         for n in (1, 10, 50, 99, 255):
@@ -398,10 +398,12 @@ def swatch_icon(v, size=14):
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(QPen(T.c('line2'), 1))
     if v:
-        p.setBrush(QColor(ps.PAINT_COLORS[v][1]))
+        p.setBrush(QColor(ps.PAINT_COLORS[v][1]) if v in ps.PAINT_COLORS else T.c('accent'))
     else:
         p.setBrush(Qt.NoBrush)
     p.drawEllipse(QRectF(1, 1, size - 2, size - 2))
+    if not v:
+        p.drawLine(QPointF(size - 4, 4), QPointF(4, size - 4))
     p.end()
     return QIcon(pm)
 
@@ -416,8 +418,8 @@ class PaintPicker(QWidget):
         self.value, self.hover = 0, None
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.per_row = 10
-        self.setFixedHeight(2 * self.SIZE + self.GAP + 4)
+        self.per_row = 19
+        self.setFixedHeight(self.SIZE + 6)
         self.setMinimumWidth(self.per_row * (self.SIZE + self.GAP) + 4)
 
     def options(self):
@@ -441,6 +443,8 @@ class PaintPicker(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.3)
         for k, v in enumerate(self.options()):
             r = self.rect_of(k)
             on = v == self.value
@@ -473,57 +477,136 @@ class PaintPicker(QWidget):
 
     def mousePressEvent(self, e):
         v = self.at(e.position().toPoint())
-        if v is not None and e.button() == Qt.LeftButton:
+        if v is not None and e.button() == Qt.LeftButton and self.isEnabled():
             self.set_value(v)
             self.changed.emit(v)
 
 
+def parts_text(n):
+    """'1 paint part', '3 paint parts', or the note for an item whose parts are not known."""
+    if n is None:
+        return 'Paint parts not known'
+    return f'{n} paint part{"s" if n != 1 else ""}'
+
+
+def mask_paint(paint, n):
+    """Keep only the colours an item with n paint parts has (None = not known: keep all three)."""
+    n = 3 if n is None else n
+    return tuple(v if k < n else 0 for k, v in enumerate(paint))
+
+
 class PaintBox(QWidget):
-    """Main colour plus the colours of a second and third part (furniture with several paintable parts)."""
+    """The colours to paint with, one per paint part. The part chips show only the parts the item has; 'All parts'
+    puts one colour on every part (how most items are painted)."""
     changed = Signal()
+    ALL = -1
 
     def __init__(self):
         super().__init__()
+        self.vals = [0, 0, 0]
+        self.focus = self.ALL
+        self.n = None                  # paint parts of the item in view; None = not known / several items
+        self.dyeable = True
+        self.many = True               # no single item in view: show all three parts
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.main = PaintPicker()
-        self.main.changed.connect(lambda *_: self._changed())
-        lay.addWidget(self.main)
-        self.name = W.label('', 'small')
-        self.parts = []
-        for _ in range(2):
-            cb = QComboBox()
-            cb.addItem(swatch_icon(0), 'none', 0)
-            for v, (n, _c) in ps.PAINT_COLORS.items():
-                cb.addItem(swatch_icon(v), n, v)
-            cb.setToolTip(W.bullet_text(['Main: the first part', 'Part 2 / 3: two- and three-colour furniture',
-                                         '"none" keeps the item\'s own colour']))
-            cb.currentIndexChanged.connect(lambda *_: self._changed())
-            self.parts.append(cb)
-        for cb in self.parts:
-            cb.setFixedWidth(112)
-        lay.addLayout(W.hbox(W.label('Part 1:', 'small'), self.name, None, W.label('Part 2', 'small'), self.parts[0],
-                             W.label('Part 3', 'small'), self.parts[1], spacing=5))
-        self._changed(emit=False)
+        self.chips = []
+        row = QHBoxLayout()
+        row.setSpacing(5)
+        for k, text in ((self.ALL, 'All parts'), (0, 'Part 1'), (1, 'Part 2'), (2, 'Part 3')):
+            c = W.chip(text)
+            c.setIconSize(QSize(12, 12))
+            c.clicked.connect(lambda _=False, k=k: self.set_focus(k))
+            row.addWidget(c)
+            self.chips.append((k, c))
+        self.chip_row = QWidget()
+        self.chip_row.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.info = W.label('', 'small')
+        lay.addLayout(W.hbox(self.chip_row, self.info, None, spacing=10))
+        self.picker = PaintPicker()
+        self.picker.changed.connect(self.pick_colour)
+        lay.addWidget(self.picker)
+        self.show_state()
 
+    # what the item can take
+    def set_item(self, item, many=False):
+        """Fit the box to an item (its number of paint parts); many = several different items."""
+        self.dyeable = bool(many or not item or paintable(item))
+        self.many = many or not item
+        self.n = None if self.many else (pi.paint_parts(item) or None)
+        if self.n is not None and self.focus >= self.n:
+            self.focus = self.ALL
+        self.show_state()
+
+    def parts(self):
+        return 3 if self.n is None else self.n
+
+    # values
     def value(self):
-        return (self.main.value, self.parts[0].currentData(), self.parts[1].currentData())
+        return mask_paint(self.vals, self.n)
+
+    def for_item(self, item):
+        """The colours to give an item: the box's colours, cut to the item's own parts."""
+        return mask_paint(self.vals, pi.paint_parts(item) if paintable(item) else 0)
 
     def set_value(self, paint):
-        a, b, c = paint
-        self.main.set_value(a if a in ps.PAINT_COLORS else 0)
-        for cb, v in zip(self.parts, (b, c)):
-            cb.blockSignals(True)
-            cb.setCurrentIndex(max(0, cb.findData(v if v in ps.PAINT_COLORS else 0)))
-            cb.blockSignals(False)
-        self._changed(emit=False)
+        self.vals = list(paint)
+        self.show_state()
 
-    def _changed(self, emit=True):
-        a = self.main.value
-        self.name.setText(ps.PAINT_COLORS[a][0].capitalize() if a else 'Own colour')
-        if emit:
-            self.changed.emit()
+    def set_all(self, v):
+        self.vals = [v if k < self.parts() else 0 for k in range(3)]
+        self.show_state()
+
+    def set_focus(self, k):
+        self.focus = k
+        self.show_state()
+
+    def pick_colour(self, v):
+        if self.focus == self.ALL or self.parts() == 1:
+            self.vals = [v if k < self.parts() else 0 for k in range(3)]
+        else:
+            self.vals[self.focus] = v
+        self.show_state()
+        self.changed.emit()
+
+    # view
+    def show_state(self):
+        n = self.parts()
+        multi = n > 1
+        self.chip_row.setVisible(self.dyeable and multi)
+        self.picker.setEnabled(self.dyeable)
+        for k, c in self.chips:
+            c.setVisible(k < n)
+            c.setChecked(k == self.focus)
+            if k >= 0:
+                c.setIcon(swatch_icon(self.vals[k], 12))
+                c.setToolTip(f'Part {k + 1}: {colour_name(self.vals[k])}')
+            else:
+                c.setToolTip('One colour on every part')
+        vals = self.vals[:n]
+        if self.focus == self.ALL or not multi:
+            cur = vals[0] if len(set(vals)) == 1 else None
+        else:
+            cur = self.vals[self.focus]
+        self.picker.set_value(cur if self.dyeable else None)
+        if not self.dyeable:
+            text = 'Can’t be dyed'
+        elif self.many:
+            text = 'Per item: only its own parts'
+        elif self.n is None:
+            text = 'Parts not known for this item'
+        else:
+            text = parts_text(self.n)
+        if self.dyeable and any(vals):
+            text += '  ·  ' + ('all ' + colour_name(vals[0]) if multi and len(set(vals)) == 1
+                               else ' / '.join(colour_name(v) for v in vals))
+        self.info.setText(text)
+
+
+def colour_name(v):
+    return 'own colour' if not v else ps.paint_name(v)
 
 
 class BagPage(Page):
@@ -531,6 +614,7 @@ class BagPage(Page):
     subtitle = 'Drag items into your bag  ·  Drag slots to swap them'
 
     def build(self):
+        self._shown_slot = None
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
@@ -654,7 +738,7 @@ class BagPage(Page):
 
     def chosen_paint(self, item):
         """The colour picked in the COLOR box, or no paint for items that cannot take it."""
-        return self.paint.value() if paintable(item) else (0, 0, 0)
+        return self.paint.for_item(item)
 
     def update_put_label(self):
         i = self.pick
@@ -674,6 +758,8 @@ class BagPage(Page):
         c, sel = self.c, sorted(self.grid.sel)
         if not c:
             return
+        if len(sel) != 1:
+            self._shown_slot = None        # a slot chosen again later loads its colours again
         if not sel:
             i = self.pick
             if i:
@@ -686,12 +772,15 @@ class BagPage(Page):
                          'in your catalog' if c.catalog_state(i) else 'not in your catalog yet']
                 if have:
                     facts.append(f'{sum(c.get_slot(s_)[1] for s_ in have)} in your bag')
-                self.sel_sub.setText(' · '.join(facts) + '\n' + ('Dyeable: pick a colour below. ' if paintable(i) else '')
-                                     + 'Select slots and press Put, double-click it, or drag it onto the bag.')
+                self.sel_sub.setText(' · '.join(facts) + '\n'
+                                     + (f'Dyeable · {parts_text(pi.paint_parts(i) or None).lower()}' if paintable(i)
+                                        else 'Can’t be dyed'))
+                self.paint.set_item(i)
             else:
                 self.sel_icon.setPixmap(T.glyph_pixmap(T.G['bag'], 26, T.P['faint']))
                 self.sel_title.setText('Nothing selected')
                 self.sel_sub.setText('Click a slot in the bag, or pick an item above and drag it into the bag.')
+                self.paint.set_item(None)
             return
         if len(sel) == 1:
             s = sel[0]
@@ -702,18 +791,31 @@ class BagPage(Page):
                 p = ps.describe_paint(paint)
                 self.sel_icon.setPixmap(self.app.assets.item(iid, 48))
                 self.sel_title.setText(f'{ps.item_name(iid)}  ×{cnt}')
+                n = pi.paint_parts(iid) or None
                 self.sel_sub.setText(f'{where} · Item ID {iid} · {pi.CAT_LABEL[pi.category(iid)]}'
-                                     + (f'\nDyed {p}' if p else '\nDyeable · own colour' if paintable(iid)
+                                     + (f'\nDyed {p} · {parts_text(n).lower()}' if p and paintable(iid)
+                                        else f'\nDyeable · own colour · {parts_text(n).lower()}' if paintable(iid)
                                         else '\nCan’t be dyed'))
+                self.paint.set_item(iid)
+                if paintable(iid) and self._shown_slot != (s, raw):
+                    self.paint.set_value(paint)            # the slot's own colours, ready to change
+                self._shown_slot = (s, raw)
             else:
                 self.sel_icon.setPixmap(T.glyph_pixmap(T.G['add'], 24, T.P['faint']))
+                self._shown_slot = None
                 self.sel_title.setText(f'{where}: empty')
                 self.sel_sub.setText('Drag an item here, or choose one above and press Put.')
+                self.paint.set_item(self.pick)
         else:
             filled = [s for s in sel if c.get_slot(s)[0]]
             self.sel_icon.setPixmap(T.glyph_pixmap(T.G['check'], 26, T.P['accent']))
             self.sel_title.setText(f'{len(sel)} slots selected')
             self.sel_sub.setText(f'{len(filled)} filled, {len(sel) - len(filled)} empty  ·  Put fills them all')
+            kinds = {c.get_slot(s)[0] for s in filled}
+            if len(kinds) == 1:
+                self.paint.set_item(next(iter(kinds)))
+            else:
+                self.paint.set_item(self.pick if not kinds else None, many=len(kinds) > 1)
 
     # ---------- actions ----------
     def _n(self, n):
@@ -758,9 +860,9 @@ class BagPage(Page):
         ok = [s for s in sel if paintable(c.get_slot(s)[0])]
         if not ok:
             return self.app.toast('None of the selected items can be dyed.', 'err')
-        paint = self.paint.value()
-        p = ps.describe_paint(paint) or 'own colour'
-        self.app.do(f'Paint {self._n(len(ok))} {p}', lambda: [c.set_paint(s, *paint) for s in ok])
+        new = {s: self.paint.for_item(c.get_slot(s)[0]) for s in ok}
+        p = ps.describe_paint(new[ok[0]]) or 'own colour'
+        self.app.do(f'Paint {self._n(len(ok))} {p}', lambda: [c.set_paint(s, *new[s]) for s in ok])
         if len(ok) < len(sel):
             self.app.toast(f'Skipped {self._n(len(sel) - len(ok))} with items that can’t be dyed.', 'info')
 
@@ -870,7 +972,7 @@ class BagPage(Page):
         pm.setEnabled(any(paintable(self.c.get_slot(s)[0]) for s in filled))
         for v in [0] + list(ps.PAINT_COLORS):
             pm.addAction(swatch_icon(v), ps.PAINT_COLORS[v][0].capitalize() if v else 'Own colour (remove paint)',
-                         lambda v=v: (self.paint.set_value((v, 0, 0)), self.paint_selected()))
+                         lambda v=v: (self.paint.set_all(v), self.paint_selected()))
         m.addAction(T.glyph_icon(T.G['copy']), 'Copy into empty slots', self.duplicate).setEnabled(bool(filled))
         m.addAction('Copy (Ctrl+C)', self.grid.copy).setEnabled(bool(filled))
         m.addAction('Paste (Ctrl+V)', lambda: self.paste(self.grid.clip)).setEnabled(bool(self.grid.clip))
