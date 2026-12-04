@@ -11,6 +11,7 @@ WHATS_NEW = [
     ('Swimming and diving', 'A Pokemon no longer gets stuck drowning, and Dive works while transformed: ZL dives, ZR rises. Tilt the stick all the way to fly or swim fast at once.'),
     ("Fixes", "Abilities no longer work only once, blocks place every time while flying, eyes no longer go blank while swimming, food you show a resident no longer stays in your hand, and items no longer stick to other players' faces in co-op. ZL + D-pad moves and rotates a held block or object."),
     ('Quests (experimental)', 'A new page under Tools shows where every quest stands and can finish one that is stuck, for example after Link Play.'),
-    ('Reinstall the mod', 'The Mods page shows Play as Pokemon as outdated: install it again. Everyone in a Link Play session needs 1.7.2.'),
+    ('Unlimited Crafting Storage Range 1.1', 'Crafting stations also use your Portal Pods, at any distance.'),
+    ('Reinstall the mods', 'The Mods page shows the mods as outdated: install them again. Everyone in a Link Play session needs Play as Pokemon 1.7.17.'),
 ]
 WHATS_NEW_PAGE = 'Mods'

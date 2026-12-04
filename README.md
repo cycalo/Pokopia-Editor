@@ -109,7 +109,7 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 
 **Without the editor:** `z-PlayAsPokemon-emulator-<version>.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-<version>.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Recompia:** copy `recompia_play_as_pokemon-1.7.2.pkmod` into Recompia's `mods` folder. F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
+**Recompia:** copy `recompia_play_as_pokemon-1.7.17.pkmod` into Recompia's `mods` folder. F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
 
 If the camera judders while flying, turn off Running jump keeps speed (Settings > Game > Gameplay).
 
@@ -117,7 +117,7 @@ More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 
 ### Unlimited Crafting Storage Range
 
-Crafting stations use the items in every storage box, chest and crate you have placed, at any distance, not only the boxes right next to them. No buttons.
+Crafting stations use the items in every storage box, chest, crate and Portal Pod you have placed, at any distance, not only the boxes right next to them. No buttons.
 
 1. On the editor's **Mods** page, press **Install**.
 2. Restart the game and tick **Unlimited Crafting Storage Range** in its Properties → Add-Ons.

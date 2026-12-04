@@ -27,11 +27,11 @@ Keyboard players can also set a key for "turn into", "turn back" and the ability
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.7.12.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.7.17.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, and 1.7.12 adds `air_act`, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, and 1.7.17 adds `swim_cond`, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.7.12 started` and `[play_as_pokemon] ready: ZL + L3 turns into Ditto and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.7.17 started` and `[play_as_pokemon] ready: ZL + L3 turns into Ditto and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -63,7 +63,7 @@ A transformed Pokémon can use its town specialty: press **ZR**, or **ZL + D-pad
 |---|---|---|
 | **Grow** | Bulbasaur, Oddish, Snivy, Rowlet, ... (26) | The crops and plants in front of you grow a stage, each once, as when a resident uses Grow |
 | **Burn** | Charmander, Vulpix, Torchic, Litwick, ... (34) | The object in front of you is burnt: a campfire lights |
-| **Water** | Squirtle, Piplup, Marill, Lapras, ... (37) | Sludge that is not bubbled yet (Bleak Beach) gets Bubbled, with the Bubble animation. Otherwise the Water Gun: it waters soil and plants and washes bubbled sludge away |
+| **Water** | Squirtle, Piplup, Marill, Lapras, ... (37) | Sludge that is not bubbled yet (Bleak Beach) gets Bubbled, with the Bubble animation. Otherwise the Water Gun: it waters soil and plants, washes bubbled sludge away and puts out burning items in front of you (1.7.13) |
 | **Generate** | Pikachu, Pawmi, Mareep, Magnemite, ... (27) | The light or machine in front of you is powered |
 
 The setting **Ability** is `Auto` by default: each Pokémon uses its own specialty. Pick Grow, Burn, Water or Generate there to use that one with any Pokémon. A Pokémon without one of these says so when you press the button. Flying Pokémon with one of these (Charizard: Burn and Fly) fly with ZR and use the other with ZL + D-pad Down.
@@ -154,6 +154,10 @@ Some of the human's things don't suit a Pokémon, so the mod keeps them away:
 **The phantom gift fruit** (fixed in 1.7.2): after showing a resident food ("look at this") as a Pokémon, the fruit stayed in your hand, invisible, with eat / put away prompts, even after turning back. The game puts the shown food away from an event in the human's animations, which a Pokémon's don't have. The mod puts it away itself once the talk has been over for half a second; a dialogue has short gaps between its lines, and putting the food away in one of those ended the dialogue early. Food you were already holding before the talk is left alone (`gift: the food shown in the talk was still in hand: put away`).
 
 **Picking things up while flying** (1.7.12): no Pick Up prompt showed in the air, and the button did nothing. The prompt finder (`main+0x3FE150`) asks the player's "can interact now" (`main+0x2F1740`, vfunc 0x4B0) first, and that answers no while the body is in the air (bit 0 of the body flags), except for Ditto's own air forms. A new hook point, `air_act` (`main+0x2F1844`, its in-air test), lets your Pokémon through while it is flying. If the game picks a pick-up animation your Pokémon doesn't have in the air, `place_motion` swaps in the one used on the ground (745). Found with memory snapshots with and without the prompt (the player's `+0x2460`, 9 with the prompt) and a write watchpoint on it. Tested in game. One cosmetic gap: flying towards an item, the prompt may not show, but the button still picks it up (taking off beside an item keeps the prompt).
+
+**The bag's animation** (1.7.13): opening the bag asks for motion 773, which no Pokémon has, so the form's stand-in played (Cramorant: a happy dance, which Link Play showed to the others). A new hook point, `bag_motion` (`main+0x6D0858`, the motion player's entry), plays the form's idle instead while the bag is open. Tested solo; Link Play untested.
+
+**Quick placing and pick-ups** (1.7.13 to 1.7.16): placing plays the quick peck (motion 13) when the form has it; under water the game picked a long war cry. Pick-ups check the form's own motion records and use 745 instead of a motion only the stand-in plays. Placing or picking up while flying or swimming no longer drops or sinks you: the height is held while the action plays, emote 31's variant for the state plays (Cramorant: flying 820, swimming 818), it ends after 0.45 s, and the hover or swim comes back (1.7.14, 1.7.15). Taking off asks the game's own motion change (`main+0x6D6708`) for the hover, so the flying animation starts at once instead of after the idle ends (1.7.16). Tested in game.
 
 **The bag while flying** (1.7.1): the game ignores every button while the player is in the air (bit 0 of the body flags), unless it is the Ditto blob, so the bag didn't open while flying. A new hook point, `air_menu` (`main+0x3164A4`, the in-air test in the player's button handler), lets your Pokémon's buttons through while it is flying. A jump in the air still ignores them, as for the human.
 
