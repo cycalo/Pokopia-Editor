@@ -10,7 +10,7 @@
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)
 ![Pokopia](https://img.shields.io/badge/Pokopia-2.0.x-e74c3c?style=for-the-badge)
 
-<img src="docs/screenshots/island-3d.png" width="49%" alt="The Island Map in 3D, with the game's own models">
+<img src="docs/screenshots/island-3d-hero.png" width="49%" alt="The Island Map in 3D, with the game's own models">
 <img src="docs/charizard_fly.gif" width="49%" alt="Play as Pokemon: flying around town as Charizard">
 
 </div>
