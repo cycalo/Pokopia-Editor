@@ -14,7 +14,7 @@ No buttons: install it and craft as usual.
   (right-click the game → Open Mod Data Location), then tick **Unlimited Crafting Storage Range** in the game's
   Properties → Add-Ons.
 - **Switch with Atmosphère:** copy the `atmosphere` folder to the root of the SD card.
-- **Recompia (PC port):** use `recompia_unlimited_crafting_storage_range-1.0.0.pkmod` instead
+- **Recompia (PC port):** use `recompia_unlimited_crafting_storage_range-1.1.0.pkmod` instead
   ([install steps](../../recompia/unlimited-crafting-storage-range/README.md)).
 
 It works together with Play as Pokemon.

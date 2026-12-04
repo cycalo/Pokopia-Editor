@@ -12,7 +12,7 @@ or newer).
 
 ## Install
 
-1. Copy `recompia_unlimited_crafting_storage_range-1.0.0.pkmod` into Recompia's `mods` folder (on Windows, next to
+1. Copy `recompia_unlimited_crafting_storage_range-1.1.0.pkmod` into Recompia's `mods` folder (on Windows, next to
    `pkp.exe`).
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The mod adds new hook points, so the launcher rebuilds the game once before the next start (a few minutes). Then
