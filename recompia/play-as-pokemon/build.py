@@ -18,7 +18,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.7.16'
+VERSION = '1.7.17'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability (the in-game specialty lists; the game's own table for it is not found yet). A Pokemon in none of
@@ -44,6 +44,7 @@ HOOKS = [
     ('form_set', 0x6671BC, 0x528B48C8, 'desired-form setter (entry): stores the form while transformed'),
     ('request_state', 0x2F14E0, 0xD503237F, 'RequestState (entry): drops "back to human" while transformed'),
     ('probe', 0x6F2310, 0xD503237F, 'animation condition 0x56 (entry): no stand-up stretch for the player'),
+    ('swim_cond', 0x6F6150, 0xD503237F, "animation condition 0xAF (entry; a resident's, false for any player): as for a resident while transformed, so Totodile and the like swim"),
     ('char_setup', 0x27CBD0, 0x791D2B28, 'strh w8, [x25, #0xe94]: the model setup, loads the form\'s animations'),
     ('player_tick', 0x2FACE0, 0xD63F0100, 'blr x8 in the player update: buttons, animations, flying'),
     ('to_human', 0x455580, 0xD503237F, 'turns the player human for an interaction (entry): noted, the player turns back after it (talking)'),

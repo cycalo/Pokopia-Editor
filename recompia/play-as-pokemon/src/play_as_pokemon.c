@@ -15,6 +15,8 @@
  *   form_set       desired-form setter: stores g_form while transformed
  *   request_state  RequestState: drops the request for state 1 (human) while transformed
  *   probe          animation condition 0x56 (wall probe): true for the player while transformed (no stretch / flashing)
+ *   swim_cond      animation condition 0xAF (a resident's, always false for a player): as for a resident while transformed (1.7.17:
+ *                  Totodile's ways into its swim)
  *   to_human       the game's "turn the player human for an interaction" (talking): noted, the player turns back after it
  *   char_setup     the character's model setup: a player's model in one of this mod's forms is built only once the form's
  *                  animations are loaded (1.6), else as the human for the moment
@@ -2992,6 +2994,30 @@ static int h_probe(MtHookCtx *c, void *u) {
     return MT_HANDLED;
 }
 
+/* 1.7.17: swimming as Totodile (user report 2026-12-04). Animation condition 0xAF (main+0x6F6150; x0 = &controller, w1 = mode)
+   is a resident's: it asks the character's vfunc 0x1D8 (a resident, nonzero) and then a byte of the resident's record
+   ([vfunc 0x408] + 0x2830 + 0x115), and answers (mode == 1) != that byte. The player's class has 0x1D8 = return 0, so for a player
+   it is false whatever the mode. Totodile's motion set puts 0xAF(1) on every way into its swim (idle 1 -> 8, the walks 13-17 ->
+   20 / 32 / 38, the fall 42 -> 47) and 0xAF(0) on a second way out of it: as the player the game set the swim state (motion
+   controller +0x58 bit 43, which condition 0x12 reads) but the animations never left the ground, and Totodile walked on the lake
+   bed (recorded live, re/live/swimflags_toto.txt). Of the 20 motion sets loaded then only Totodile's used 0xAF (re/live/condscan.py).
+   For a player in one of this mod's forms (and another player shown in one) it answers as for a resident whose byte is clear, as
+   the residents that swim have it: mode 1 true, mode 0 false. Every species that has the condition swims then, not only Totodile. */
+CAVE3_FN static int h_swim_cond(MtHookCtx *c, void *u) {
+    (void)u;
+    int local = atomic_load(&g_form) != 0, remote = any_remote_shown();
+    if (!local && !remote) return MT_CONTINUE;
+    uint64_t ctl = r64(H->reg_get(c, 0)), owner = ctl ? r64(ctl + 8) : 0;
+    uint16_t idx = 0xFFFF;
+    if (!owner || !r16(owner + 0x1C, &idx) || idx >= 0x4B) return MT_CONTINUE;
+    if (!(local && idx == 0)) {
+        uint64_t t = remote ? r64(MAIN + ENTITY_TABLE) : 0, e = t ? r64(t + 0x58 + 8ull * idx) : 0;
+        if (!e || !remote_shown(r64(e + 0x10))) return MT_CONTINUE;
+    }
+    H->reg_set(c, 0, (uint32_t)H->reg_get(c, 1) == 1 ? 1 : 0);
+    return MT_HANDLED;
+}
+
 /* The face (1.6.1). Each frame the game picks a player character's face (main+0x266278) and sets it on the model (main+0x71B770:
    the model slot's +0xBE8, 1..30). In water, unless the form is Ditto's Magnet Rise one, it forces face 22, the human's and Surf
    Ditto's underwater face. A Pokemon's model has no such face: the eyes of Froakie, Greninja, Cramorant and others went blank
@@ -3167,7 +3193,7 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
     }
     static const struct { const char *point; MtHookFn fn; } hooks[] = {
         {"form_get", h_form_get},       {"form_set", h_form_set}, {"request_state", h_request_state},
-        {"probe", h_probe},
+        {"probe", h_probe},             {"swim_cond", h_swim_cond},
         {"char_setup", h_char_setup},   {"player_tick", h_player_tick}, {"to_human", h_to_human},
         {"motion_reset", h_motion_reset}, {"face", h_face}, {"chair_use", h_chair_use}, {"bed_use", h_bed_use},
         {"attach", h_attach},           {"air_menu", h_air_menu}, {"drown", h_drown},
@@ -3205,6 +3231,7 @@ PAP_POINT(form_get, h_form_get)
 PAP_POINT(form_set, h_form_set)
 PAP_POINT(request_state, h_request_state)
 PAP_POINT(probe, h_probe)
+PAP_POINT(swim_cond, h_swim_cond)
 PAP_POINT(char_setup, h_char_setup)
 PAP_POINT(player_tick, h_player_tick)
 PAP_POINT(to_human, h_to_human)

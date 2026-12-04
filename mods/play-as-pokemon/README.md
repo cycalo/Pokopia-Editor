@@ -58,6 +58,8 @@ Since 1.7.1 a Pokémon in deep water no longer gets stuck drowning, and Dive wor
 
 Since 1.7.9 R jumps while you swim forward at the surface too (before, you had to stop first). Since 1.7.11 the jump out of the water is as high as the jump on land, so Pokémon that swim low in the water can reach the shore.
 
+Since 1.7.17 Totodile swims: before, it sank and walked on the bottom of deep water. Its swim animations had a check only residents pass; the mod now lets your Pokémon pass it too, for every species that uses it.
+
 ## Headbutting fruit trees
 
 Since 1.7.1 headbutting a fruit tree as a Pokémon drops its fruit, as it does for your character. Before, only the animation played. Since 1.7.10 the Pokémon plays its "Powerful physical attack" (emote 32) for the headbutt instead of the transform animation.
