@@ -744,7 +744,11 @@ class App(QMainWindow):
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
-    shot = theme = None
+    shot = theme = launch = None
+    if '--launch-emulator' in args:  # start the emulator as the editor's child (Linux: needed for Transform)
+        i = args.index('--launch-emulator')
+        launch = args[i + 1]
+        del args[i:i + 2]
     if '--screenshot' in args:
         i = args.index('--screenshot')
         shot = args[i + 1]
@@ -761,6 +765,8 @@ def main(argv=None):
     qa.setFont(T.font(10))
     win = App(args[0] if args else None, theme, persist=not shot)
     win.show()
+    if launch:
+        win.launch_emulator(launch)
     if shot:
         from gui.shots import run_screenshots
         run_screenshots(win, shot)
