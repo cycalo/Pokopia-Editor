@@ -51,8 +51,8 @@ class LinuxTests(unittest.TestCase):
     def test_open_path_runs_xdg_open_on_its_own(self):
         # its own session and the system's libraries: closing the file manager can never take the editor with it
         from gui import widgets as W
-        with patch('gui.widgets.sys.frozen', True, create=True), \
-                patch('gui.widgets.sys._MEIPASS', '/bundle', create=True), \
+        with patch('sys.frozen', True, create=True), \
+                patch('sys._MEIPASS', '/bundle', create=True), \
                 patch.dict(os.environ, {'LD_LIBRARY_PATH': '/bundle', 'LD_LIBRARY_PATH_ORIG': '/system/lib'}), \
                 patch('subprocess.Popen') as popen:
             W.open_path('/tmp/save with spaces')
