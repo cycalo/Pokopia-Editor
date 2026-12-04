@@ -1,10 +1,13 @@
 # Builds the Linux AppImage on Ubuntu 22.04 (runs on that glibc and newer) and runs the Linux tests.
-# Run it by hand (Actions > Linux AppImage > Run workflow): the AppImage is kept as a download on the run.
+# Run it by hand (Actions > Linux AppImage > Run workflow), or push to linux-support: the AppImage is kept as a
+# download on the run.
 # Publishing a GitHub release runs it too and attaches the AppImage to that release.
 name: Linux AppImage
 
 on:
   workflow_dispatch:
+  push:
+    branches: [linux-support]   # builds while the Linux version is being tested
   release:
     types: [published]
 
