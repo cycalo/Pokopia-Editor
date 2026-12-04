@@ -38,13 +38,12 @@ If your save isn't found, click **Open → Browse for a folder**.
 | | Page | |
 |:-:|---|---|
 | 🏠 | **Overview** | Rename your player, see your stats, and use one-click actions: max friendship, learn every emote, unlock the wardrobe |
-| 🎒 | **Bag** | Drag items into your bag, swap slots, copy with Ctrl, set amounts |
-| 📖 | **Item Catalog** | Browse and search every item by category, then double-click to add it. Expansion Pass and event items are tagged and can be filtered |
+| 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 💛 | **Residents** | Set friendship, see when you met each resident, and find their home on the map |
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades and set your Life Coins |
-| 🗺️ | **Island Map** | Edit your islands: move, place, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. Work one layer at a time for caves and floating islands, save builds as blueprints to reuse in any save, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Export as PNG |
+| 🗺️ | **Island Map** | Edit your islands: move, place, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. Work one layer at a time for caves and floating islands, save builds as blueprints to reuse in any save, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Build in **3D** too: put blocks on any face for walls, bridges and overhangs, dig tunnels, place and drag objects onto platforms, with sun shadows, moving water and your residents over their homes. Export as PNG |
 | 📷 | **Photos** | Browse your in-game album and export full-size photos |
 | 🛟 | **Backups** | Make, compare, restore and delete backups |
 | 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range |
@@ -161,6 +160,30 @@ On the Island Map:
 | `Shift`-drag | Box-select a build (with its walls and floors) | | `Alt` + wheel | Layer up or down |
 | `Shift`-click | Paint a straight line | | `[` `]` | Brush size |
 | `R` | Turn | | `Esc` | Stop, or clear the selection |
+| `3` | 3D view on or off | | | |
+
+In the 3D view every tool works as on the map. Paint ground offers **Put blocks** (on the face you click: on top to
+build up, on a side to build out), **Remove blocks** (the block you click) and **Paint ground**; a stroke or box stays
+at the height it started at, and right-click does the opposite. Objects are placed where you point (also in caves and
+on platforms) and dragged along the height they stand at. Drag to turn around (`Alt`-drag while a tool covers the
+island), right-drag or middle-drag to move, wheel to zoom towards the pointer, double-click to look at a spot
+(Select), `W` `A` `S` `D` and `Q` `E` to move (`Shift` faster; so `S` does not pick Blueprints there), `Home` to see
+the whole area.
+
+**Game models.** The 3D view draws placed objects as the game's own 3D models. They are not part of the editor: it
+builds them once from your own copy of the game, in the background (about 30 seconds; nothing is downloaded and the
+game files are only read), and again by itself after a game update.
+
+- **Recompia:** nothing to do, the editor finds your game files through Recompia's settings.
+- **Eden or another emulator:** an NSP / XCI file has no folder to read, so dump it once (Eden: right-click Pokopia,
+  **Dump RomFS**, with the latest update installed), then pick that folder when the editor asks, or later with
+  **Game files…** on the 3D view's card.
+
+The **Game models** switch turns them off (icons and boxes, as before). The models are kept in
+`%APPDATA%\Pokopia Editor\models` (`models_cache` when running from source). Which model goes
+with which item was worked out by comparing renders of every model with the item icons (`data/object_models.json`):
+the 55 most placed items were checked by eye, the rest are right about four times in five. Items without a model
+(grass, flowers, loose materials and some building parts) keep their icons and boxes.
 
 ---
 

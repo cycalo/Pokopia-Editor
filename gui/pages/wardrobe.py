@@ -69,8 +69,7 @@ class WardrobePage(Page):
             bar = QProgressBar()
             bar.setTextVisible(False)
             bar.setFixedWidth(160)
-            card.actions.addWidget(bar)
-            b = W.button(f'Unlock all {title.lower()}', T.G['unlock'], accent=True,
+            b = W.button(f'Unlock all {title.lower()}', T.G['unlock'],
                          slot=lambda e=entries, t=title: self.unlock([i for i, _ in e if i], f'Unlock all {t.lower()}'))
             card.actions.addWidget(b)
             g = QGridLayout()
@@ -91,13 +90,12 @@ class WardrobePage(Page):
         self.all_btn = W.button('Unlock all', T.G['unlock'], lambda: self.unlock(ps.WARDROBE_IDS, 'Unlock all outfits & hairstyles'),
                                 accent=True)
         allc.actions.addWidget(self.all_btn)
-        allc.body.addWidget(W.label(
-            'Click an outfit or hairstyle to unlock it; click a highlighted one to remove it again. Familiar 1/2 and the '
-            'starting hairstyles (marked with a lock) are always there. Change clothes in the game before removing the '
-            'outfit you are wearing. "Unlock all" also sets the unnamed wardrobe entries; that was tested in game with no '
-            'side effects. IDs follow the in-game mirror order, spot-checked in game for 7 outfits and 5 hairstyles.',
-            'muted', wrap=True))
-        lay.addWidget(allc)
+        allc.body.addWidget(W.bullets([
+            'Click: unlock  ·  Click a highlighted one: remove',
+            'Familiar 1/2 and starting hairstyles (grey tick) are always there',
+            'Change clothes in the game before removing what you wear',
+            'Unlock all: tested in game, no side effects']))
+        lay.insertWidget(0, allc)          # how it works and the one big button first
         lay.addStretch(1)
         self.allc = allc
 
@@ -118,7 +116,7 @@ class WardrobePage(Page):
             if ps.item_tag(i):
                 checked += f' {ps.TAG_LONG[ps.item_tag(i)]} content.'
             if default:
-                t.set_state(True, badge=(T.G['lock'], 'faint'), locked=True, tip=f'{name}: always available.')
+                t.set_state(True, badge=(T.G['check'], 'faint'), locked=True, tip=f'{name}: always available.')
                 t.setCursor(Qt.ArrowCursor)
             else:
                 t.set_state(on, tip=f'{name} (item ID {i}): {"unlocked, click to remove" if on else "click to unlock"}.{checked}')

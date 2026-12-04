@@ -297,7 +297,7 @@ class ItemBrowser(QWidget):
     picked = Signal(int)
     activated = Signal(int)
 
-    def __init__(self, app, compact=True, icon_size=40):
+    def __init__(self, app, compact=True, icon_size=40, one_row=False):
         super().__init__()
         self.app, self.assets, self.compact = app, app.assets, compact
         self.icon_size = icon_size
@@ -352,16 +352,23 @@ class ItemBrowser(QWidget):
         self.c_dedupe.setToolTip('Some names exist many times (e.g. 100 jump rope trophies). Show each name once.')
         for c in (self.c_icons, self.c_catalog, self.c_dedupe):
             opts.addWidget(c)
-        opts.addStretch(1)
-        lay.addLayout(opts)
-        opts2 = QHBoxLayout()   # content tags get their own row: five chips do not fit the Bag page's side panel
-        opts2.setSpacing(6)
-        opts2.addWidget(self.c_dlc)
-        opts2.addWidget(self.c_event)
-        opts2.addStretch(1)
         self.count = W.label('', 'small')
-        opts2.addWidget(self.count)
-        lay.addLayout(opts2)
+        if one_row:
+            opts.addWidget(self.c_dlc)
+            opts.addWidget(self.c_event)
+            opts.addStretch(1)
+            opts.addWidget(self.count)
+            lay.addLayout(opts)
+        else:
+            opts.addStretch(1)
+            lay.addLayout(opts)
+            opts2 = QHBoxLayout()   # content tags get their own row in narrow panels
+            opts2.setSpacing(6)
+            opts2.addWidget(self.c_dlc)
+            opts2.addWidget(self.c_event)
+            opts2.addStretch(1)
+            opts2.addWidget(self.count)
+            lay.addLayout(opts2)
         self.model = ItemModel(self)
         self.view = ItemView(self)
         self.view.setModel(self.model)

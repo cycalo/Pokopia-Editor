@@ -26,6 +26,16 @@ def label(text='', role=None, wrap=False, sel=False):
     return w
 
 
+def bullet_text(lines):
+    """Short tips, one per line, each with a bullet."""
+    return chr(10).join(f'•  {t}' for t in lines if t)
+
+
+def bullets(lines, role='muted'):
+    """A label of short one-line tips."""
+    return label(bullet_text(lines), role, wrap=True)
+
+
 def set_role(w, role):
     w.setProperty('role', role)
     w.style().unpolish(w)

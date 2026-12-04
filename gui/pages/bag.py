@@ -1,15 +1,16 @@
-"""Bag page (custom bag grid with drag and drop + item browser) and the Item Catalog page."""
+"""Bag page: the bag grid with drag and drop, the full item list (once its own Item Catalog page) and what to do
+with the chosen item."""
 import json, os, sys
 from PySide6.QtCore import QByteArray, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal, QEvent
 from PySide6.QtGui import QColor, QDrag, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QKeySequence
-from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy,
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy,
                                QSpinBox, QToolTip, QVBoxLayout, QWidget, QInputDialog)
 
 import pokopia_items as pi
 import pokopia_save as ps
 from gui import theme as T
 from gui import widgets as W
-from gui.items import ITEM_MIME, SLOT_MIME, CategoryList, ItemBrowser, drag_pixmap, item_tooltip
+from gui.items import ITEM_MIME, SLOT_MIME, ItemBrowser, drag_pixmap, item_tooltip
 from gui.pages.base import Page
 
 HERE = (os.path.join(os.path.expanduser('~'), 'Documents') if getattr(sys, 'frozen', False)  # presets default folder
@@ -355,7 +356,7 @@ class AmountBox(QWidget):
         lay.setSpacing(5)
         self.spin = QSpinBox()
         self.spin.setRange(1, 255)
-        self.spin.setValue(99)
+        self.spin.setValue(1)
         self.spin.setMinimumWidth(70)
         lay.addWidget(self.spin)
         for n in (1, 10, 50, 99, 255):
@@ -397,10 +398,12 @@ def swatch_icon(v, size=14):
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(QPen(T.c('line2'), 1))
     if v:
-        p.setBrush(QColor(ps.PAINT_COLORS[v][1]))
+        p.setBrush(QColor(ps.PAINT_COLORS[v][1]) if v in ps.PAINT_COLORS else T.c('accent'))
     else:
         p.setBrush(Qt.NoBrush)
     p.drawEllipse(QRectF(1, 1, size - 2, size - 2))
+    if not v:
+        p.drawLine(QPointF(size - 4, 4), QPointF(4, size - 4))
     p.end()
     return QIcon(pm)
 
@@ -415,8 +418,8 @@ class PaintPicker(QWidget):
         self.value, self.hover = 0, None
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.per_row = 10
-        self.setFixedHeight(2 * self.SIZE + self.GAP + 4)
+        self.per_row = 19
+        self.setFixedHeight(self.SIZE + 6)
         self.setMinimumWidth(self.per_row * (self.SIZE + self.GAP) + 4)
 
     def options(self):
@@ -440,6 +443,8 @@ class PaintPicker(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(0.3)
         for k, v in enumerate(self.options()):
             r = self.rect_of(k)
             on = v == self.value
@@ -472,65 +477,144 @@ class PaintPicker(QWidget):
 
     def mousePressEvent(self, e):
         v = self.at(e.position().toPoint())
-        if v is not None and e.button() == Qt.LeftButton:
+        if v is not None and e.button() == Qt.LeftButton and self.isEnabled():
             self.set_value(v)
             self.changed.emit(v)
 
 
+def parts_text(n):
+    """'1 paint part', '3 paint parts', or the note for an item whose parts are not known."""
+    if n is None:
+        return 'Paint parts not known'
+    return f'{n} paint part{"s" if n != 1 else ""}'
+
+
+def mask_paint(paint, n):
+    """Keep only the colours an item with n paint parts has (None = not known: keep all three)."""
+    n = 3 if n is None else n
+    return tuple(v if k < n else 0 for k, v in enumerate(paint))
+
+
 class PaintBox(QWidget):
-    """Main colour plus the colours of a second and third part (furniture with several paintable parts)."""
+    """The colours to paint with, one per paint part. The part chips show only the parts the item has; 'All parts'
+    puts one colour on every part (how most items are painted)."""
     changed = Signal()
+    ALL = -1
 
     def __init__(self):
         super().__init__()
+        self.vals = [0, 0, 0]
+        self.focus = self.ALL
+        self.n = None                  # paint parts of the item in view; None = not known / several items
+        self.dyeable = True
+        self.many = True               # no single item in view: show all three parts
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.main = PaintPicker()
-        self.main.changed.connect(lambda *_: self._changed())
-        lay.addWidget(self.main)
-        self.name = W.label('', 'small')
-        self.parts = []
-        for _ in range(2):
-            cb = QComboBox()
-            cb.addItem(swatch_icon(0), 'none', 0)
-            for v, (n, _c) in ps.PAINT_COLORS.items():
-                cb.addItem(swatch_icon(v), n, v)
-            cb.setToolTip('The main color dyes the first part only. Two-color furniture such as the plate needs '
-                          'Part 2 as well to change all of it; a few items have a third part. '
-                          'Leave it at "none" to keep that part\'s own color.')
-            cb.currentIndexChanged.connect(lambda *_: self._changed())
-            self.parts.append(cb)
-        for cb in self.parts:
-            cb.setFixedWidth(118)
-        lay.addLayout(W.hbox(self.name, None, W.label('Part 2', 'small'), self.parts[0],
-                             W.label('3', 'small'), self.parts[1], spacing=5))
-        self._changed(emit=False)
+        self.chips = []
+        row = QHBoxLayout()
+        row.setSpacing(5)
+        for k, text in ((self.ALL, 'All parts'), (0, 'Part 1'), (1, 'Part 2'), (2, 'Part 3')):
+            c = W.chip(text)
+            c.setIconSize(QSize(12, 12))
+            c.clicked.connect(lambda _=False, k=k: self.set_focus(k))
+            row.addWidget(c)
+            self.chips.append((k, c))
+        self.chip_row = QWidget()
+        self.chip_row.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.info = W.label('', 'small')
+        lay.addLayout(W.hbox(self.chip_row, self.info, None, spacing=10))
+        self.picker = PaintPicker()
+        self.picker.changed.connect(self.pick_colour)
+        lay.addWidget(self.picker)
+        self.show_state()
 
+    # what the item can take
+    def set_item(self, item, many=False):
+        """Fit the box to an item (its number of paint parts); many = several different items."""
+        self.dyeable = bool(many or not item or paintable(item))
+        self.many = many or not item
+        self.n = None if self.many else (pi.paint_parts(item) or None)
+        if self.n is not None and self.focus >= self.n:
+            self.focus = self.ALL
+        self.show_state()
+
+    def parts(self):
+        return 3 if self.n is None else self.n
+
+    # values
     def value(self):
-        return (self.main.value, self.parts[0].currentData(), self.parts[1].currentData())
+        return mask_paint(self.vals, self.n)
+
+    def for_item(self, item):
+        """The colours to give an item: the box's colours, cut to the item's own parts."""
+        return mask_paint(self.vals, pi.paint_parts(item) if paintable(item) else 0)
 
     def set_value(self, paint):
-        a, b, c = paint
-        self.main.set_value(a if a in ps.PAINT_COLORS else 0)
-        for cb, v in zip(self.parts, (b, c)):
-            cb.blockSignals(True)
-            cb.setCurrentIndex(max(0, cb.findData(v if v in ps.PAINT_COLORS else 0)))
-            cb.blockSignals(False)
-        self._changed(emit=False)
+        self.vals = list(paint)
+        self.show_state()
 
-    def _changed(self, emit=True):
-        a = self.main.value
-        self.name.setText(ps.PAINT_COLORS[a][0].capitalize() if a else 'Own colour')
-        if emit:
-            self.changed.emit()
+    def set_all(self, v):
+        self.vals = [v if k < self.parts() else 0 for k in range(3)]
+        self.show_state()
+
+    def set_focus(self, k):
+        self.focus = k
+        self.show_state()
+
+    def pick_colour(self, v):
+        if self.focus == self.ALL or self.parts() == 1:
+            self.vals = [v if k < self.parts() else 0 for k in range(3)]
+        else:
+            self.vals[self.focus] = v
+        self.show_state()
+        self.changed.emit()
+
+    # view
+    def show_state(self):
+        n = self.parts()
+        multi = n > 1
+        self.chip_row.setVisible(self.dyeable and multi)
+        self.picker.setEnabled(self.dyeable)
+        for k, c in self.chips:
+            c.setVisible(k < n)
+            c.setChecked(k == self.focus)
+            if k >= 0:
+                c.setIcon(swatch_icon(self.vals[k], 12))
+                c.setToolTip(f'Part {k + 1}: {colour_name(self.vals[k])}')
+            else:
+                c.setToolTip('One colour on every part')
+        vals = self.vals[:n]
+        if self.focus == self.ALL or not multi:
+            cur = vals[0] if len(set(vals)) == 1 else None
+        else:
+            cur = self.vals[self.focus]
+        self.picker.set_value(cur if self.dyeable else None)
+        if not self.dyeable:
+            text = 'Can’t be dyed'
+        elif self.many:
+            text = 'Per item: only its own parts'
+        elif self.n is None:
+            text = 'Parts not known for this item'
+        else:
+            text = parts_text(self.n)
+        if self.dyeable and any(vals):
+            text += '  ·  ' + ('all ' + colour_name(vals[0]) if multi and len(set(vals)) == 1
+                               else ' / '.join(colour_name(v) for v in vals))
+        self.info.setText(text)
+
+
+def colour_name(v):
+    return 'own colour' if not v else ps.paint_name(v)
 
 
 class BagPage(Page):
     title, nav, glyph = 'Bag', 'Bag', T.G['bag']
-    subtitle = 'Drag items in from the browser, drag slots to swap them'
+    subtitle = 'Drag items into your bag  ·  Drag slots to swap them'
 
     def build(self):
+        self._shown_slot = None
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
@@ -553,21 +637,33 @@ class BagPage(Page):
         self.grid = BagGrid(self)
         self.grid.selection_changed.connect(self.show_selection)
         bagc.body.addWidget(self.grid, 1)
-        bagc.body.addWidget(W.label('Click, Ctrl- or Shift-click, or drag across empty space to select.  Drag a slot onto '
-                                    'another to swap (hold Ctrl to copy), or onto the item list to remove it.  '
-                                    'Del clears · +/− changes the amount · Ctrl+C / Ctrl+V copy slots.', 'small', wrap=True))
-        lay.addWidget(bagc, 3)
-        # right column
+        tip = W.label('Click, Ctrl- or Shift-click to select · drag to swap · right-click for more · F1: shortcuts',
+                      'small', wrap=True)
+        tip.setToolTip(W.bullet_text(['Click, Ctrl-, Shift-click or drag on empty space: select',
+                                      'Drag onto a slot: swap  ·  hold Ctrl: copy', 'Drag onto the item list: remove',
+                                      'Del: clear  ·  + / -: amount  ·  Ctrl+C / Ctrl+V: copy slots']))
+        bagc.body.addWidget(tip)
+        self.bagc = bagc
+        lay.addWidget(bagc)
+        # right: every item (what used to be the Item Catalog page), then what to do with the chosen one
         right = QVBoxLayout()
         right.setSpacing(12)
-        selc = W.Card(padding=14)
+        right.setContentsMargins(0, 0, 0, 0)
+        brc = W.Card('Items', None, T.G['grid'], padding=14)
+        self.browser = ItemBrowser(self.app, compact=True, icon_size=50, one_row=True)
+        self.browser.picked.connect(self.picked)
+        self.browser.activated.connect(lambda i: self.put())
+        self.browser.view.slots_dropped.connect(self.clear_slots)
+        brc.body.addWidget(self.browser, 1)
+        right.addWidget(brc, 1)
+        act = W.Card(padding=14, spacing=8)
         row = QHBoxLayout()
         row.setSpacing(12)
         self.sel_icon = QLabel()
-        self.sel_icon.setFixedSize(60, 60)
+        self.sel_icon.setFixedSize(56, 56)
         self.sel_icon.setAlignment(Qt.AlignCenter)
         self.sel_icon.setStyleSheet(f'background: {T.P["tile"]}; border: 1px solid {T.P["line"]}; border-radius: 12px;')
-        row.addWidget(self.sel_icon)
+        row.addWidget(self.sel_icon, 0, Qt.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(1)
         self.sel_title = W.label('', 'h3')
@@ -575,35 +671,45 @@ class BagPage(Page):
         col.addWidget(self.sel_title)
         col.addWidget(self.sel_sub)
         row.addLayout(col, 1)
-        selc.body.addLayout(row)
-        right.addWidget(selc)
-        brc = W.Card('Items', None, T.G['grid'], padding=14)
-        self.browser = ItemBrowser(self.app, compact=True, icon_size=38)
-        self.browser.picked.connect(self.picked)
-        self.browser.activated.connect(lambda i: self.put())
-        self.browser.view.slots_dropped.connect(self.clear_slots)
-        brc.body.addWidget(self.browser, 1)
-        right.addWidget(brc, 1)
-        act = W.Card(padding=14)
-        act.body.addWidget(W.label('AMOUNT', 'caps'))
+        act.body.addLayout(row)
+        act.body.addWidget(W.hline())
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+        grid.addWidget(W.label('AMOUNT', 'caps'), 0, 0, Qt.AlignVCenter)
         self.amount = AmountBox()
-        act.body.addWidget(self.amount)
-        act.body.addWidget(W.label('COLOR', 'caps'))
+        grid.addWidget(self.amount, 0, 1)
+        grid.addWidget(W.label('COLOR', 'caps'), 1, 0, Qt.AlignTop)
         self.paint = PaintBox()
         self.paint.changed.connect(self.paint_changed)
-        act.body.addWidget(self.paint)
-        self.b_put = W.button('Put in selected', T.G['add'], self.put, accent=True)
-        act.body.addLayout(W.hbox(self.b_put, W.button('Add to first empty', T.G['bag'], self.add)))
-        self.b_paint = W.button('Paint selected', T.G['edit'], self.paint_selected,
-                                tip='Give the selected slots the chosen colour without changing the item or amount.')
-        act.body.addLayout(W.hbox(W.button('Set amount only', T.G['edit'], self.set_count), self.b_paint,
-                                  W.button('Clear', T.G['delete'], self.clear, danger=True), None))
+        grid.addWidget(self.paint, 1, 1)
+        grid.setColumnStretch(1, 1)
+        act.body.addLayout(grid)
+        self.b_put = W.button('Put in selected', T.G['add'], self.put, accent=True,
+                              tip='Put the item into the selected slots (or the first empty one)  ·  '
+                                  'Double-click an item: same')
+        self.b_paint = W.button('Paint', T.G['edit'], self.paint_selected,
+                                tip='Colour the selected slots; item and amount stay')
+        act.body.addLayout(W.hbox(self.b_put,
+                                  W.button('Add to bag', T.G['bag'], self.add, tip='Into the first empty slot'),
+                                  None,
+                                  W.button('Set amount', T.G['edit'], self.set_count,
+                                           tip='Give the selected slots the chosen amount, keeping their items'),
+                                  self.b_paint,
+                                  W.button('Clear', T.G['delete'], self.clear, danger=True, tip='Empty the selected slots')))
         right.addWidget(act)
-        rw = QWidget()
-        rw.setLayout(right)
-        rw.setFixedWidth(420)
-        right.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(rw)
+        lay.addLayout(right, 1)
+
+    def resizeEvent(self, e):
+        """The bag card is as wide as its grid needs at this height, so the item list gets the rest."""
+        super().resizeEvent(e)
+        g, h = self.grid, self.height()
+        avail = h - 28 - 44 - 30 - 12                      # card padding, title row, the tip line, spacing
+        t = (avail - g.HEAD - g.BARHEAD - 6 - 6 * ROWS) / (ROWS + 1)
+        t = int(max(38, min(t, 64)))
+        w = COLS * t + (COLS - 1) * 6 + 8 + 30
+        w = min(w, max(420, self.width() - 520))            # leave the item list at least ~500 px
+        self.bagc.setFixedWidth(w)
 
     def save_changed(self):
         self.grid.sel = set()
@@ -632,7 +738,7 @@ class BagPage(Page):
 
     def chosen_paint(self, item):
         """The colour picked in the COLOR box, or no paint for items that cannot take it."""
-        return self.paint.value() if paintable(item) else (0, 0, 0)
+        return self.paint.for_item(item)
 
     def update_put_label(self):
         i = self.pick
@@ -652,18 +758,29 @@ class BagPage(Page):
         c, sel = self.c, sorted(self.grid.sel)
         if not c:
             return
+        if len(sel) != 1:
+            self._shown_slot = None        # a slot chosen again later loads its colours again
         if not sel:
             i = self.pick
             if i:
                 self.sel_icon.setPixmap(self.app.assets.item(i, 48))
                 self.sel_title.setText(ps.item_name(i))
-                self.sel_sub.setText(f'Chosen in the list · ID {i} · {pi.CAT_LABEL[pi.category(i)]}\n'
-                                     + ('Dyeable: pick a color below. ' if paintable(i) else '')
-                                     + 'Select slots, then Put — or drag it onto the bag.')
+                size = pi.placeable(i)
+                have = [s_ for s_ in c.filled_slots() if c.get_slot(s_)[0] == i]
+                facts = [f'ID {i}', pi.CAT_LABEL[pi.category(i)],
+                         f'{size[0]} × {size[2]} blocks, {size[1]} high' if size else 'not placeable',
+                         'in your catalog' if c.catalog_state(i) else 'not in your catalog yet']
+                if have:
+                    facts.append(f'{sum(c.get_slot(s_)[1] for s_ in have)} in your bag')
+                self.sel_sub.setText(' · '.join(facts) + '\n'
+                                     + (f'Dyeable · {parts_text(pi.paint_parts(i) or None).lower()}' if paintable(i)
+                                        else 'Can’t be dyed'))
+                self.paint.set_item(i)
             else:
                 self.sel_icon.setPixmap(T.glyph_pixmap(T.G['bag'], 26, T.P['faint']))
                 self.sel_title.setText('Nothing selected')
-                self.sel_sub.setText('Click a slot, or pick an item on the right and drag it into the bag.')
+                self.sel_sub.setText('Click a slot in the bag, or pick an item above and drag it into the bag.')
+                self.paint.set_item(None)
             return
         if len(sel) == 1:
             s = sel[0]
@@ -674,19 +791,31 @@ class BagPage(Page):
                 p = ps.describe_paint(paint)
                 self.sel_icon.setPixmap(self.app.assets.item(iid, 48))
                 self.sel_title.setText(f'{ps.item_name(iid)}  ×{cnt}')
+                n = pi.paint_parts(iid) or None
                 self.sel_sub.setText(f'{where} · Item ID {iid} · {pi.CAT_LABEL[pi.category(iid)]}'
-                                     + (f'\nDyed {p}' if p else '\nDyeable · own colour' if paintable(iid)
+                                     + (f'\nDyed {p} · {parts_text(n).lower()}' if p and paintable(iid)
+                                        else f'\nDyeable · own colour · {parts_text(n).lower()}' if paintable(iid)
                                         else '\nCan’t be dyed'))
+                self.paint.set_item(iid)
+                if paintable(iid) and self._shown_slot != (s, raw):
+                    self.paint.set_value(paint)            # the slot's own colours, ready to change
+                self._shown_slot = (s, raw)
             else:
                 self.sel_icon.setPixmap(T.glyph_pixmap(T.G['add'], 24, T.P['faint']))
+                self._shown_slot = None
                 self.sel_title.setText(f'{where}: empty')
-                self.sel_sub.setText('Drag an item here, or choose one on the right and press Put.')
+                self.sel_sub.setText('Drag an item here, or choose one above and press Put.')
+                self.paint.set_item(self.pick)
         else:
             filled = [s for s in sel if c.get_slot(s)[0]]
             self.sel_icon.setPixmap(T.glyph_pixmap(T.G['check'], 26, T.P['accent']))
             self.sel_title.setText(f'{len(sel)} slots selected')
-            self.sel_sub.setText(f'{len(filled)} filled, {len(sel) - len(filled)} empty. Put fills all of them; '
-                                 'dropping an item on a selected slot does too.')
+            self.sel_sub.setText(f'{len(filled)} filled, {len(sel) - len(filled)} empty  ·  Put fills them all')
+            kinds = {c.get_slot(s)[0] for s in filled}
+            if len(kinds) == 1:
+                self.paint.set_item(next(iter(kinds)))
+            else:
+                self.paint.set_item(self.pick if not kinds else None, many=len(kinds) > 1)
 
     # ---------- actions ----------
     def _n(self, n):
@@ -731,9 +860,9 @@ class BagPage(Page):
         ok = [s for s in sel if paintable(c.get_slot(s)[0])]
         if not ok:
             return self.app.toast('None of the selected items can be dyed.', 'err')
-        paint = self.paint.value()
-        p = ps.describe_paint(paint) or 'own colour'
-        self.app.do(f'Paint {self._n(len(ok))} {p}', lambda: [c.set_paint(s, *paint) for s in ok])
+        new = {s: self.paint.for_item(c.get_slot(s)[0]) for s in ok}
+        p = ps.describe_paint(new[ok[0]]) or 'own colour'
+        self.app.do(f'Paint {self._n(len(ok))} {p}', lambda: [c.set_paint(s, *new[s]) for s in ok])
         if len(ok) < len(sel):
             self.app.toast(f'Skipped {self._n(len(sel) - len(ok))} with items that can’t be dyed.', 'info')
 
@@ -843,7 +972,7 @@ class BagPage(Page):
         pm.setEnabled(any(paintable(self.c.get_slot(s)[0]) for s in filled))
         for v in [0] + list(ps.PAINT_COLORS):
             pm.addAction(swatch_icon(v), ps.PAINT_COLORS[v][0].capitalize() if v else 'Own colour (remove paint)',
-                         lambda v=v: (self.paint.set_value((v, 0, 0)), self.paint_selected()))
+                         lambda v=v: (self.paint.set_all(v), self.paint_selected()))
         m.addAction(T.glyph_icon(T.G['copy']), 'Copy into empty slots', self.duplicate).setEnabled(bool(filled))
         m.addAction('Copy (Ctrl+C)', self.grid.copy).setEnabled(bool(filled))
         m.addAction('Paste (Ctrl+V)', lambda: self.paste(self.grid.clip)).setEnabled(bool(self.grid.clip))
@@ -876,140 +1005,3 @@ class BagPage(Page):
         except Exception as ex:
             return self.app.toast(f'Cannot read preset: {ex}', 'err')
         self.app.do(f'Load bag preset ({len(entries)} items)', lambda: self.c.import_bag(entries))
-
-
-class DropZone(QFrame):
-    dropped = Signal(int)
-
-    def __init__(self, text):
-        super().__init__()
-        self.setAcceptDrops(True)
-        self.setMinimumHeight(64)
-        self.text, self.hot = text, False
-
-    def dragEnterEvent(self, e):
-        if e.mimeData().hasFormat(ITEM_MIME):
-            self.hot = True
-            self.update()
-            e.acceptProposedAction()
-
-    def dragLeaveEvent(self, e):
-        self.hot = False
-        self.update()
-
-    def dropEvent(self, e):
-        self.hot = False
-        self.update()
-        if e.mimeData().hasFormat(ITEM_MIME):
-            e.acceptProposedAction()
-            self.dropped.emit(int(bytes(e.mimeData().data(ITEM_MIME)).decode()))
-
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setBrush(T.c('accent', 40 if self.hot else 14))
-        p.setPen(QPen(T.c('accent') if self.hot else T.c('line2'), 1.5, Qt.DashLine))
-        p.drawRoundedRect(r, 12, 12)
-        p.setPen(T.c('accent') if self.hot else T.c('muted'))
-        p.setFont(T.font(9.5, QFont.DemiBold))
-        p.drawText(r, Qt.AlignCenter, self.text)
-
-
-class CatalogPage(Page):
-    title, nav, glyph = 'Item Catalog', 'Item Catalog', T.G['grid']
-    subtitle = 'Browse every item by type'
-
-    def build(self):
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(14)
-        cats = W.Card('Categories', None, T.G['filter'], padding=12)
-        self.cats = CategoryList()
-        cats.body.addWidget(self.cats, 1)
-        cats.body.addWidget(W.label('Categories are worked out from item names and whether an item can be placed; '
-                                    'the game\'s own groups are not known.', 'small', wrap=True))
-        cats.setFixedWidth(262)
-        lay.addWidget(cats)
-        mid = W.Card(padding=14)
-        self.browser = ItemBrowser(self.app, compact=False, icon_size=58)
-        self.cats.chosen.connect(self.browser.set_category)
-        self.browser.picked.connect(self.show_item)
-        self.browser.activated.connect(lambda i: self.add_to_bag(i))
-        mid.body.addWidget(self.browser, 1)
-        lay.addWidget(mid, 1)
-        det = W.Card(padding=16)
-        det.setFixedWidth(300)
-        self.big = QLabel()
-        self.big.setFixedSize(150, 150)
-        self.big.setAlignment(Qt.AlignCenter)
-        self.big.setStyleSheet(f'background: {T.P["tile"]}; border: 1px solid {T.P["line"]}; border-radius: 22px;')
-        det.body.addWidget(self.big, 0, Qt.AlignHCenter)
-        self.d_name = W.label('Pick an item', 'h2', wrap=True)
-        self.d_name.setAlignment(Qt.AlignCenter)
-        det.body.addWidget(self.d_name)
-        self.d_cat = W.Pill('')
-        det.body.addWidget(self.d_cat, 0, Qt.AlignHCenter)
-        self.d_info = W.label('', 'muted', wrap=True)
-        det.body.addWidget(self.d_info)
-        det.body.addStretch(1)
-        det.body.addWidget(W.label('AMOUNT', 'caps'))
-        self.amount = QSpinBox()
-        self.amount.setRange(1, 255)
-        self.amount.setValue(99)
-        det.body.addWidget(self.amount)
-        self.b_add = W.button('Add to bag', T.G['add'], lambda: self.add_to_bag(self.browser.current_id()), accent=True)
-        det.body.addWidget(self.b_add)
-        zone = DropZone('Drop an item here to add it to your bag')
-        zone.dropped.connect(self.add_to_bag)
-        det.body.addWidget(zone)
-        lay.addWidget(det)
-
-    def save_changed(self):
-        self.browser.save_changed()
-
-    def focus_search(self):
-        self.browser.focus_search()
-
-    def refresh(self):
-        i = self.browser.current_id()
-        self.show_item(i) if i else self.show_item(0)
-
-    def show_item(self, i):
-        c = self.c
-        if not i:
-            self.big.setPixmap(T.glyph_pixmap(T.G['grid'], 48, T.P['faint']))
-            self.d_name.setText('Pick an item')
-            self.d_cat.hide()
-            self.d_info.setText('Double-click an item to add it to your bag, or drag it onto the drop zone below.')
-            self.b_add.setEnabled(False)
-            return
-        self.b_add.setEnabled(True)
-        self.big.setPixmap(self.app.assets.item(i, 120))
-        self.d_name.setText(ps.item_name(i))
-        cat = pi.category(i)
-        self.d_cat.show()
-        self.d_cat.set(f'{pi.CAT_GLYPH[cat]}  {pi.CAT_LABEL[cat]}')
-        lines = [f'Item ID {i}']
-        size = pi.placeable(i)
-        lines.append(f'Placeable: {size[0]} × {size[2]} blocks, {size[1]} high' if size else 'Not placeable on islands')
-        d = pi.duplicate_count(i)
-        if d > 1:
-            lines.append(f'{d} items share this name')
-        if c:
-            lines.append('✔  In your item catalog' if c.catalog_state(i) else 'Not obtained yet (item catalog)')
-            slots = [s for s in c.filled_slots() if c.get_slot(s)[0] == i]
-            if slots:
-                total = sum(c.get_slot(s)[1] for s in slots)
-                lines.append(f'In your bag: {total} in {len(slots)} slot{"s" if len(slots) != 1 else ""}')
-            else:
-                lines.append('Not in your bag')
-        if not pi.has_icon(i):
-            lines.append('No game icon is available for this item; the tile is generated.')
-        self.d_info.setText('\n'.join(lines))
-
-    def add_to_bag(self, i):
-        if not i or not self.app.need():
-            return
-        n = self.amount.value()
-        self.app.do(f'Add {ps.item_name(i)} ×{n}', lambda: self.c.add_item(i, n))

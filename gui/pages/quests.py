@@ -32,7 +32,7 @@ def state_text(st):
 
 
 def quest_title(q):
-    return ps.quest_name(q) or 'Untitled quest'
+    return ps.quest_name(q) or f'Quest {q}'
 
 
 class QuestDelegate(QStyledItemDelegate):
@@ -239,9 +239,8 @@ class QuestsPage(Page):
         ll = QVBoxLayout(self.lock)
         ll.setContentsMargins(12, 10, 12, 10)
         ll.setSpacing(6)
-        warn = W.label('Quests normally move on by themselves. Edit one only when it is stuck, and keep a backup: '
-                       'the game may still expect the parts the editor cannot do. Not yet tested in game.',
-                       'small', wrap=True)
+        warn = W.bullets(['Quests move on by themselves: edit only stuck ones', 'Keep a backup  ·  Not tested in game'],
+                         'small')
         ll.addWidget(warn)
         self.gate = W.ToggleRow('Let me edit quests')
         self.gate.toggle.toggled.connect(self.set_gate)
@@ -255,14 +254,13 @@ class QuestsPage(Page):
         d.body.addWidget(self.b_done)
         self.b_active = W.button('Mark in progress', T.G['play'], self.start, flat=True)
         self.b_reset = W.button('Mark not started', T.G['undo'], self.reset, flat=True)
-        self.b_reset.setToolTip('Only the state changes; what the quest already gave stays. Use Undo to take it back.')
+        self.b_reset.setToolTip('Only the state changes; rewards stay  ·  Undo takes it back')
         d.body.addLayout(W.hbox(self.b_active, self.b_reset, spacing=6))
         body.addWidget(d)
         root.addLayout(body, 1)
 
-        self.note = W.label('Titles of Pokémon requests come from the game files. Other quests have no title in the '
-                            'game files; the Withered Wasteland ones show names a player (MrGrangerplays) mapped while '
-                            'playing, which may be off.', 'small', wrap=True)
+        self.note = W.bullets(['Pokémon request titles: from the game files',
+                               'Withered Wasteland titles: mapped by a player (MrGrangerplays), may be off'], 'small')
         root.addWidget(self.note)
         self.state_chips[self.state].setChecked(True)
         self.tiles[0].set_selected(True)
@@ -445,9 +443,8 @@ class QuestsPage(Page):
                                  if uniq else 'Nothing the editor can give: only the state changes.')
         self.d_left_h.setVisible(not all_done and left > 0)
         self.d_left.setVisible(not all_done and left > 0)
-        self.d_left.setText(f'{left} step{"s" if left != 1 else ""} only the game can carry out, such as a resident '
-                            'moving in, a building or a scene. Completing the quest here skips '
-                            f'{"it" if left == 1 else "them"}.')
+        self.d_left.setText(f'{left} step{"s" if left != 1 else ""} only the game can do (move-ins, buildings, '
+                            f'scenes)  ·  Completing here skips {"it" if left == 1 else "them"}')
         self.b_done.setText('Complete quest' if len(ids) == 1 else f'Complete {len(ids)} quests')
         self.b_done.setEnabled(live and not all_done)
         self.b_active.setEnabled(live and any(s != ps.QUEST_ACTIVE for s in states))

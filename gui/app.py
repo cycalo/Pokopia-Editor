@@ -4,7 +4,7 @@ import datetime, json, os, sys, threading
 from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QPalette, QColor
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-                               QMessageBox, QFileDialog, QAbstractSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+                               QMenu, QMessageBox, QFileDialog, QAbstractSpinBox, QStackedWidget, QVBoxLayout, QWidget,
                                QSizePolicy)
 
 import pokopia_extras as px
@@ -38,7 +38,7 @@ class Bridge(QObject):
 
 def page_classes():
     from gui.pages.overview import OverviewPage
-    from gui.pages.bag import BagPage, CatalogPage
+    from gui.pages.bag import BagPage
     from gui.pages.residents import ResidentsPage
     from gui.pages.moves import MovesPage
     from gui.pages.wardrobe import WardrobePage
@@ -49,10 +49,14 @@ def page_classes():
     from gui.pages.advanced import AdvancedPage
     from gui.pages.mods import ModsPage
     from gui.pages.quests import QuestsPage
-    return [('Save', [OverviewPage, BackupsPage]),
-            ('Edit', [BagPage, CatalogPage, ResidentsPage, MovesPage, WardrobePage, CollectionPage]),
-            ('Explore', [PhotosPage]),
-            ('Tools', [MapPage, ModsPage, QuestsPage, AdvancedPage])]
+    # grouped by what the player wants to change: the save itself, their character, their island, and extras
+    return [('Save', [OverviewPage, PhotosPage, BackupsPage]),
+            ('Player', [BagPage, WardrobePage, MovesPage]),
+            ('Island', [MapPage, ResidentsPage, QuestsPage, CollectionPage]),
+            ('Extras', [ModsPage, AdvancedPage])]
+
+
+SIDE_WIDE, SIDE_COMPACT = 232, 68
 
 
 class App(QMainWindow):
@@ -191,6 +195,10 @@ class App(QMainWindow):
                 p = cls(self)
                 self.pages[cls.nav] = p
                 self.stack.addWidget(p)
+        from gui.pages.settings import SettingsPage
+        sp = SettingsPage(self)
+        self.pages['Settings'] = sp
+        self.stack.addWidget(sp)
         from gui.pages.welcome import WelcomePage
         self.welcome = WelcomePage(self)
         self.stack.addWidget(self.welcome)
@@ -200,67 +208,109 @@ class App(QMainWindow):
         self.update_chrome()
 
     def build_sidebar(self):
+        compact = bool(self.settings.get('sidebar_compact'))
         side = QFrame()
         side.setObjectName('Sidebar')
-        side.setFixedWidth(232)
+        side.setFixedWidth(SIDE_COMPACT if compact else SIDE_WIDE)
         lay = QVBoxLayout(side)
-        lay.setContentsMargins(14, 18, 14, 14)
+        lay.setContentsMargins(10 if compact else 14, 18, 10 if compact else 14, 14)
         lay.setSpacing(2)
         brand = QHBoxLayout()
         brand.setSpacing(10)
         logo = QLabel()
         logo.setPixmap(self.assets.app(40))
-        brand.addWidget(logo)
-        names = QVBoxLayout()
-        names.setSpacing(0)
-        t = W.label('Pokopia', 'h2')
-        names.addWidget(t)
-        names.addWidget(W.label('Editor', 'small'))
-        brand.addLayout(names, 1)
+        logo.setToolTip('Pokopia Editor')
+        brand.addWidget(logo, 0, Qt.AlignHCenter if compact else Qt.AlignLeft)
+        if not compact:
+            names = QVBoxLayout()
+            names.setSpacing(0)
+            names.addWidget(W.label('Pokopia', 'h2'))
+            names.addWidget(W.label('Editor', 'small'))
+            brand.addLayout(names, 1)
         lay.addLayout(brand)
-        lay.addSpacing(16)
+        lay.addSpacing(10)
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
         self.navb = {}
+        n = 0
         for section, classes in page_classes():
-            cap = W.label(section.upper(), 'caps')
-            cap.setContentsMargins(12, 10, 0, 4)
-            lay.addWidget(cap)
+            if compact:
+                lay.addSpacing(6)
+                lay.addWidget(W.hline())
+                lay.addSpacing(6)
+            else:
+                cap = W.label(section.upper(), 'caps')
+                cap.setContentsMargins(12, 10, 0, 4)
+                lay.addWidget(cap)
             for cls in classes:
-                b = W.QPushButton('  ' + cls.nav.replace('&', '&&'))
-                b.setProperty('nav', 'true')
-                b.setCheckable(True)
-                b.setCursor(Qt.PointingHandCursor)
-                b.setIcon(T.glyph_icon(cls.glyph, 'muted', 18, active_key='accent'))
-                b.setIconSize(QSize(18, 18))
-                b.clicked.connect(lambda _=False, n=cls.nav: self.show_page(n))
-                self.nav_group.addButton(b)
-                lay.addWidget(b)
-                self.navb[cls.nav] = b
+                n += 1
+                lay.addWidget(self._nav_button(cls.nav, cls.glyph, compact, f'Ctrl+{n}' if n <= 9 else None))
         lay.addStretch(1)
-        # player mini card
+        # player mini card (just the avatar when the sidebar is narrow)
         self.side_card = QFrame()
         self.side_card.setObjectName('SubCard')
         sc = QHBoxLayout(self.side_card)
-        sc.setContentsMargins(10, 10, 10, 10)
+        m = 6 if compact else 10
+        sc.setContentsMargins(m, m, m, m)
         self.side_avatar = QLabel()
         self.side_avatar.setPixmap(self.assets.villager(78, 34, circle=True))
-        sc.addWidget(self.side_avatar)
-        col = QVBoxLayout()
-        col.setSpacing(0)
+        sc.addWidget(self.side_avatar, 0, Qt.AlignHCenter)
         self.side_name = W.label('No save open', 'h3')
         self.side_info = W.label('Open a save folder', 'small', wrap=True)
-        col.addWidget(self.side_name)
-        col.addWidget(self.side_info)
-        sc.addLayout(col, 1)
+        if compact:
+            self.side_name.hide()
+            self.side_info.hide()
+        else:
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            col.addWidget(self.side_name)
+            col.addWidget(self.side_info)
+            sc.addLayout(col, 1)
         lay.addWidget(self.side_card)
-        lay.addSpacing(8)
+        lay.addSpacing(6)
+        # settings, theme and the narrow / wide switch
+        lay.addWidget(self._nav_button('Settings', T.G['settings'], compact, 'Ctrl+,'))
         dark = T.NAME == 'dark'
-        tb = W.button('Light theme' if dark else 'Dark theme', T.G['sun'] if dark else T.G['moon'], self.toggle_theme,
-                      flat=True, glyph_color='muted')
-        tb.setStyleSheet('text-align: left; padding-left: 12px;')
-        lay.addWidget(tb)
+        tb = W.button('', T.G['sun'] if dark else T.G['moon'], self.toggle_theme, flat=True, glyph_color='muted',
+                      tip='Switch to the light theme' if dark else 'Switch to the dark theme')
+        cb = W.button('', T.G['next'] if compact else T.G['back'], self.toggle_sidebar, flat=True, glyph_color='muted',
+                      tip=('Wide sidebar' if compact else 'Narrow sidebar: more room for the pages') + '  (Ctrl+B)')
+        if compact:
+            lay.addWidget(tb, 0, Qt.AlignHCenter)
+            lay.addWidget(cb, 0, Qt.AlignHCenter)
+        else:
+            lay.addLayout(W.hbox(tb, None, cb))
+        self.sidebar = side
         return side
+
+    def _nav_button(self, nav, glyph, compact, key):
+        b = W.QPushButton('' if compact else '  ' + nav.replace('&', '&&'))
+        b.setProperty('nav', 'true')
+        if compact:
+            b.setProperty('navcompact', 'true')
+        b.setCheckable(True)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setIcon(T.glyph_icon(glyph, 'muted', 18, active_key='accent'))
+        b.setIconSize(QSize(18, 18))
+        b.setToolTip(f'{nav}  ({key})' if key else nav)
+        b.clicked.connect(lambda _=False, n=nav: self.show_page(n))
+        self.nav_group.addButton(b)
+        self.navb[nav] = b
+        return b
+
+    def toggle_sidebar(self):
+        self.settings['sidebar_compact'] = not self.settings.get('sidebar_compact')
+        old = self.sidebar
+        new = self.build_sidebar()
+        self.centralWidget().layout().replaceWidget(old, new)
+        old.hide()
+        old.setParent(None)
+        old.deleteLater()
+        self.update_chrome()
+        self.show_page(self.current)
+        self.write_settings()
+        if 'Settings' in self.pages:
+            self.pages['Settings'].dirty = True
 
     def build_header(self):
         head = QFrame()
@@ -278,13 +328,24 @@ class App(QMainWindow):
         self.b_open = W.button('Open', T.G['open'], self.open_dialog, tip='Open another save (Ctrl+O)')
         self.b_undo = W.button('', T.G['undo'], self.undo, tip='Undo (Ctrl+Z)')
         self.b_redo = W.button('', T.G['redo'], self.redo, tip='Redo (Ctrl+Y)')
-        self.b_saveas = W.button('Save copy', T.G['saveas'], self.save_new,
-                                 tip='Write a complete copy of the save, with your edits, into an empty folder (Ctrl+Shift+S)')
         self.b_save = W.button('Save', T.G['save'], self.save_inplace, accent=True,
                                tip='Overwrite the open save (Ctrl+S). A full backup of the folder is made first.')
         self.b_save.setMinimumWidth(96)
-        for b in (self.b_open, self.b_undo, self.b_redo, self.b_saveas, self.b_save):
+        # the rarer ways to save live in a menu next to Save
+        self.b_savemenu = W.button('', T.G['down'], None, tip='More ways to save')
+        m = QMenu(self.b_savemenu)
+        m.addAction(T.glyph_icon(T.G['list']), 'Review changes…', self.review)
+        m.addAction(T.glyph_icon(T.G['saveas']), 'Save a copy to another folder…   Ctrl+Shift+S', self.save_new)
+        m.addSeparator()
+        m.addAction(T.glyph_icon(T.G['refresh']), 'Reload from disk   F5', self.reload)
+        self.b_savemenu.setMenu(m)
+        self.b_savemenu.setStyleSheet('QPushButton::menu-indicator { width: 0; image: none; }')
+        lay.addWidget(self.b_open, 0, Qt.AlignVCenter)
+        lay.addSpacing(6)
+        for b in (self.b_undo, self.b_redo):
             lay.addWidget(b, 0, Qt.AlignVCenter)
+        lay.addSpacing(6)
+        lay.addLayout(W.hbox(self.b_save, self.b_savemenu, spacing=2))
         return head
 
     def build_status(self):
@@ -295,22 +356,30 @@ class App(QMainWindow):
         lay.setContentsMargins(18, 0, 18, 0)
         lay.setSpacing(10)
         self.st_state = W.label('', 'small')
+        self.st_dot = W.label('·', 'small')
         self.st_path = W.label('', 'small')
-        self.st_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.st_path.setCursor(Qt.PointingHandCursor)
+        self.st_path.mousePressEvent = lambda e: self.open_save_folder()
         self.st_emu = W.Pill('')
         self.st_update = W.button('', T.G['down'], self.open_update, accent=True, small=True)
         self.st_update.hide()
         lay.addWidget(self.st_state)
-        lay.addWidget(W.label('·', 'small'))
+        lay.addWidget(self.st_dot)
         lay.addWidget(self.st_path, 1)
         lay.addWidget(self.st_update)
         lay.addWidget(self.st_emu)
         return bar
 
+    def open_save_folder(self):
+        if self.save:
+            os.startfile(self.save.folder)
+
     def shortcuts(self):
         for seq, fn in (('Ctrl+O', self.open_dialog), ('Ctrl+S', self.save_inplace), ('Ctrl+Shift+S', self.save_new),
                         ('Ctrl+Z', self.undo_key), ('Ctrl+Y', self.redo_key), ('Ctrl+Shift+Z', self.redo_key),
-                        ('F5', self.reload), ('Ctrl+F', self.focus_search)):
+                        ('F5', self.reload), ('Ctrl+F', self.focus_search), ('Ctrl+B', self.toggle_sidebar),
+                        ('F1', self.show_shortcuts), ('Ctrl+/', self.show_shortcuts),
+                        ('Ctrl+,', lambda: self.show_page('Settings'))):
             QShortcut(QKeySequence(seq), self, activated=fn)
         for n in range(1, 10):
             QShortcut(QKeySequence(f'Ctrl+{n}'), self, activated=lambda n=n: self.nav_index(n - 1))
@@ -337,6 +406,14 @@ class App(QMainWindow):
             return fw.redo()
         self.redo()
 
+    def show_shortcuts(self):
+        from gui.dialogs import ShortcutSheet
+        ShortcutSheet(self).exec()
+
+    def set_theme(self, name):
+        if name != T.NAME:
+            self.toggle_theme()
+
     def toggle_theme(self):
         T.set_theme('light' if T.NAME == 'dark' else 'dark')
         T.clear_icon_cache()
@@ -347,20 +424,22 @@ class App(QMainWindow):
         self.write_settings()
 
     def show_page(self, name):
-        if not self.save:
+        if not self.save and name != 'Settings':
             self.stack.setCurrentWidget(self.welcome)
             self.h_title.setText('Welcome')
             self.h_sub.setText('Open a Pokopia save to start editing')
             self.nav_group.setExclusive(False)
-            for b in self.navb.values():
+            for n, b in self.navb.items():
                 b.setChecked(False)
-                b.setEnabled(False)
+                b.setEnabled(n == 'Settings')
             self.nav_group.setExclusive(True)
             return
-        for b in self.navb.values():
-            b.setEnabled(True)
+        for n, b in self.navb.items():
+            b.setEnabled(bool(self.save) or n == 'Settings')
         self.current = name
         page = self.pages[name]
+        if name == 'Settings':
+            page.dirty = True           # settings can change from elsewhere (theme, sidebar, game files)
         self.navb[name].setChecked(True)
         self.stack.setCurrentWidget(page)
         self.h_title.setText(page.title)
@@ -378,16 +457,19 @@ class App(QMainWindow):
         self.b_save.setText(f'Save  ·  {n}' if edited and n else 'Save')
         self.b_undo.setEnabled(bool(self.save and self.save.order))
         self.b_redo.setEnabled(bool(self.save and self.save.redo_order))
-        self.b_saveas.setEnabled(bool(c))
+        for b in (self.b_undo, self.b_redo, self.b_save, self.b_savemenu):
+            b.setVisible(bool(c))       # nothing to undo or save before a save is open
+        self.st_dot.setVisible(bool(c))
         if not c:
             self.st_state.setText('No save open')
             self.st_path.setText('')
+            self.st_path.setToolTip('')
             self.side_name.setText('No save open')
             self.side_info.setText('Open a save folder')
         else:
             self.st_state.setText(f'{n} unsaved edit{"s" if n != 1 else ""}' if edited else 'No unsaved changes')
             self.st_path.setText(self.save.folder)
-            self.st_path.setToolTip(self.save.folder)
+            self.st_path.setToolTip(f'{self.save.folder}\nClick to open it in Explorer')
             pt = c.play_seconds
             self.side_name.setText(c.player_name or 'Player')
             self.side_info.setText(f'{ps.fmt_playtime(pt) if pt is not None else "?"} played\n{len(c.villagers())} residents')

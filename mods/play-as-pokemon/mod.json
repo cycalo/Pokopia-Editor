@@ -3,7 +3,7 @@
   "name": "Play as Pokemon",
   "version": "1.7.17",
   "status": "experimental",
-  "summary": "Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.",
+  "summary": "Play as any Pokémon and use its ability (fly, Grow, Burn, Water, Generate). Link Play: every player needs it.",
   "controls": [
     [
       "ZL + L3 (left stick click)",

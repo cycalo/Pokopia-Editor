@@ -143,6 +143,8 @@ QStackedWidget {{ background: transparent; }}
 #Header, #StatusBar {{ background: transparent; }}
 #StatusBar {{ border-top: 1px solid {p['line']}; background: {p['side']}; }}
 QFrame#Card {{ background: {p['card']}; border: 1px solid {p['line']}; border-radius: 14px; }}
+QFrame#ClickCard {{ background: {p['card']}; border: 1px solid {p['line']}; border-radius: 14px; }}
+QFrame#ClickCard:hover {{ background: {p['tilehi']}; border-color: {p['line2']}; }}
 QFrame#SubCard {{ background: {p['card2']}; border: 1px solid {p['line']}; border-radius: 10px; }}
 QFrame#Hero {{ border-radius: 16px; border: 1px solid {p['line']}; }}
 QLabel {{ background: transparent; }}
@@ -186,6 +188,9 @@ QPushButton[nav="true"] {{ background: transparent; border: none; border-radius:
     padding: 9px 12px; font-size: 10.5pt; color: {p['muted']}; }}
 QPushButton[nav="true"]:hover {{ background: {p['tilehi']}; color: {p['text']}; }}
 QPushButton[nav="true"]:checked {{ background: {p['sel']}; color: {p['text']}; font-weight: 600; }}
+QPushButton[nav="true"]:disabled {{ color: {p['faint']}; }}
+QPushButton[navcompact="true"] {{ text-align: center; padding: 9px 0; }}
+QPushButton[danger="true"]:disabled {{ color: {p['faint']}; border-color: {p['line']}; }}
 
 QLineEdit, QSpinBox, QComboBox, QPlainTextEdit {{ background: {p['card2']}; border: 1px solid {p['line']}; border-radius: 9px;
     padding: 5px 9px; selection-background-color: {p['accent']}; selection-color: {p['onaccent']}; }}

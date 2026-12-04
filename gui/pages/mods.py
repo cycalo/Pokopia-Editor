@@ -40,29 +40,29 @@ class ModsPage(Page):
             card.actions.addWidget(card.pill)
             if m.get('status') == 'experimental':
                 card.actions.addWidget(W.Pill('Experimental', 'pillwarn'))
-            for combo, does in m.get('controls', []):
-                card.body.addWidget(W.label(f'<b>{combo}</b> — {does}'))
+            card.b_install = W.button('Install', T.G['add'], lambda mod=mod: self.install(mod), accent=True)
+            card.b_remove = W.button('Uninstall', T.G['delete'], lambda mod=mod: self.uninstall(mod), danger=True)
+            card.actions.addSpacing(8)
+            card.actions.addWidget(card.b_install)
+            card.actions.addWidget(card.b_remove)
+            card.actions.addWidget(W.button('', T.G['saveas'], lambda mod=mod: self.save_as(mod),
+                                            tip='Save the mod\'s files to a folder (for an SD card or another PC)'))
             card.pick = None
             if mod.choice:
                 card.pick = QComboBox()
                 card.pick.addItems(list(mod.options))
                 card.pick.setCurrentText(mod.option)
+                card.pick.setMinimumWidth(190)
                 card.pick.currentTextChanged.connect(lambda text, mod=mod: self.pick_option(mod, text))
                 row = W.hbox(W.label(mod.choice['label'] + ':'), card.pick, None)
                 card.body.addLayout(row)
             for issue in m.get('known_issues', []):
                 card.body.addWidget(W.label('Known issue: ' + issue, 'warn', wrap=True))
-            card.body.addWidget(W.label(f'Made for Pokopia {m.get("game_update", "")} (build {mod.build_id[:16]}). '
-                                        'On other versions it is not applied.', 'small', wrap=True))
-            card.body.addWidget(W.label('After installing, tick it in the game\'s Properties → Add-Ons, and keep '
-                                        'Enable GDB Stub off.'
-                                        + (' Use the button combos only once you are in the world.'
-                                           if m.get('controls') else ''),
-                                        'small', wrap=True))
-            card.b_install = W.button('Install', T.G['add'], lambda mod=mod: self.install(mod), accent=True)
-            card.b_remove = W.button('Uninstall', T.G['delete'], lambda mod=mod: self.uninstall(mod), danger=True)
-            card.body.addLayout(W.hbox(card.b_install, card.b_remove,
-                                       W.button('Save as…', T.G['saveas'], lambda mod=mod: self.save_as(mod)), None))
+            card.body.addWidget(W.bullets([f'For Pokopia {m.get("game_update", "")} (build {mod.build_id[:16]}) only',
+                                           'After installing: tick it in Properties → Add-Ons',
+                                           'Keep Enable GDB Stub off'], 'small'))
+            if m.get('controls'):
+                card.body.addWidget(self.controls_box(m['controls']))
             if mod.any_label:
                 self.build_live(card, mod)
             card.mod = mod
@@ -72,15 +72,45 @@ class ModsPage(Page):
             lay.addWidget(W.label('No mods were found next to the program.', 'muted'))
         lay.addStretch(1)
 
+    def controls_box(self, controls):
+        """The mod's button combos as a two-column table behind a Show / Hide switch."""
+        from PySide6.QtWidgets import QGridLayout, QWidget
+        box = QWidget()
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        table = QWidget()
+        g = QGridLayout(table)
+        g.setContentsMargins(12, 2, 0, 2)
+        g.setHorizontalSpacing(18)
+        g.setVerticalSpacing(5)
+        for n, (combo, does) in enumerate(controls):
+            g.addWidget(W.label(f'<b>{combo}</b>'), n, 0, Qt.AlignTop)
+            g.addWidget(W.label(does, wrap=True), n, 1)
+        g.setColumnStretch(1, 1)
+        g.addWidget(W.label('Use the combos once you are in the world.', 'small'), len(controls), 0, 1, 2)
+        shown = bool(self.app.settings.get('mod_controls_shown', True))
+        b = W.button('', T.G['chevron'], None, flat=True)
+
+        def show(on):
+            table.setVisible(on)
+            b.setText(f'{"Hide" if on else "Show"} the button combos ({len(controls)})')
+            self.app.settings['mod_controls_shown'] = on
+        b.clicked.connect(lambda: show(not table.isVisible()))
+        lay.addWidget(b, 0, Qt.AlignLeft)
+        lay.addWidget(table)
+        show(shown)
+        return box
+
     # ---------- change form while playing ----------
     def build_live(self, card, mod):
         card.body.addWidget(W.hline())
         card.body.addWidget(W.label('Change Pokémon while playing', 'h3'))
-        card.body.addWidget(W.label(
-            'With the game running in your emulator on this PC, pick a Pokémon and press Transform. No restart '
-            'is needed. ZL + L3 then turns you into the last Pokémon you picked here, and ZL + D-pad Left / Right '
-            'go on from it in A to Z order. Until you pick one, ZL + L3 uses the Pokémon you installed '
-            f'(Ditto for "{mod.any_label}").', 'small', wrap=True))
+        card.body.addWidget(W.bullets([
+            'Game running in your emulator: pick a Pokémon, press Transform',
+            'ZL + L3: the last one picked here',
+            'ZL + D-pad Left / Right: the next one A to Z',
+            f'Nothing picked yet: the installed one (Ditto for "{mod.any_label}")'], 'small'))
         names = list(mod.numbers)
         card.live = QComboBox()
         card.live.setEditable(True)
@@ -99,16 +129,14 @@ class ModsPage(Page):
         card.live_state = W.label('', 'small', wrap=True)
         card.body.addLayout(W.hbox(
             card.live,
-            W.button('Transform', T.G['star'], lambda: self.live_transform(mod, card), accent=True),
+            W.button('Transform', T.G['star'], lambda: self.live_transform(mod, card)),
             W.button('Turn back', None, lambda: self.live_transform(mod, card, back=True)), None))
         card.body.addWidget(card.live_state)
         card.exp = None
         if mod.experimental:
             card.body.addWidget(W.label('Experimental forms', 'h3'))
-            card.body.addWidget(W.label(
-                'Forms in the game that are not Pokémon: story objects such as the Master Ball, and the shapes Ditto '
-                'takes for its moves. They were found by trying unused form numbers. Some are very large or behave '
-                'oddly; press Turn back to return to your character.', 'small', wrap=True))
+            card.body.addWidget(W.bullets(['Forms that are not Pokémon: story objects, Ditto\'s move shapes',
+                                           'Some are huge or odd: Turn back returns you'], 'small'))
             card.exp = QComboBox()
             card.exp.addItems(list(mod.experimental))
             card.exp.setMinimumWidth(190)
@@ -118,7 +146,7 @@ class ModsPage(Page):
             card.exp_state = W.label('', 'small', wrap=True)
             card.body.addLayout(W.hbox(
                 card.exp,
-                W.button('Transform', T.G['star'], lambda: self.live_transform(mod, card, experimental=True), accent=True),
+                W.button('Transform', T.G['star'], lambda: self.live_transform(mod, card, experimental=True)),
                 W.button('Turn back', None, lambda: self.live_transform(mod, card, back=True, experimental=True)), None))
             card.body.addWidget(card.exp_state)
 

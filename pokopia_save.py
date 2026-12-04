@@ -504,7 +504,7 @@ def describe_paint(paint):
         parts.pop()
     if not parts:
         return ''
-    if len(parts) == 1:
+    if len(set(parts)) == 1:               # one colour on every painted part
         return paint_name(parts[0])
     return ' / '.join(paint_name(v) if v else 'own' for v in parts)
 

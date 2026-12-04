@@ -6,3 +6,8 @@ test_saves/
 settings.json
 bag_preset.json
 blueprints/
+layouts/
+.tools-venv/
+
+# 3D object models built from your own game files (pokopia_models.py)
+models_cache/

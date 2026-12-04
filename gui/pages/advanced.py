@@ -228,7 +228,7 @@ class Legend(QWidget):
 
 class AdvancedPage(Page):
     title, nav, glyph = 'Advanced', 'Advanced', T.G['settings']
-    subtitle = 'Unverified raw values. Locked until you say otherwise.'
+    subtitle = 'Raw save flags and other unverified values. Locked until you say otherwise.'
     scrollable = True
 
     @property
@@ -239,25 +239,16 @@ class AdvancedPage(Page):
         lay = QVBoxLayout(self.root)
         lay.setContentsMargins(0, 0, 6, 0)
         lay.setSpacing(14)
-        upd = W.Card('Updates', None, T.G['bell'])
-        row = W.ToggleRow('Check for new versions on GitHub',
-                          'Checked each time the app starts. Only asks GitHub for the latest release; nothing about you or your save is sent.')
-        row.toggle.set_quiet(self.app.settings.get('check_updates', True))
-        row.toggle.toggled.connect(self.app.set_check_updates)
-        upd.body.addWidget(row)
-        lay.addWidget(upd)
         warn = W.Card('Handle with care', None, T.G['warn'])
         warn.title_lbl.setStyleSheet(f'color: {T.P["warn"]};')
-        warn.body.addWidget(W.label('These fields are not verified. Raw flags, thank points and gift level were found by '
-                                    'inspecting the save; nobody has confirmed what the game does when they are changed. '
-                                    'Keep a backup.', 'muted', wrap=True))
+        warn.body.addWidget(W.bullets(['Not verified in game: raw flags, thank points, gift level',
+                                       'Keep a backup before changing them']))
         self.gate = W.ToggleRow('I understand, let me edit them')
         self.gate.toggle.set_quiet(self.app.adv_unlocked)
         self.gate.toggle.toggled.connect(self.set_gate)
         warn.body.addWidget(self.gate)
         lay.addWidget(warn)
-        fc = W.Card('Function flags', 'Story and feature switches the game keeps in your save. Click a row to switch '
-                    'that flag on or off.', T.G['flag'])
+        fc = W.Card('Function flags', 'Story and feature switches  ·  Click a row to switch it', T.G['flag'])
         self.flag_sum = W.label('', 'muted')
         fc.actions.addWidget(self.flag_sum)
         fc.body.addWidget(Legend())
