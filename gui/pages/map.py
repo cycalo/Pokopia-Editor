@@ -2015,6 +2015,16 @@ class MapPage(Page):
                 self.view3d._shadow_dirty = True
             self.view3d.update()
 
+    def shutdown(self):
+        """The window is closing: stop timers, the 3D mesher and a game-model build before Qt tears down."""
+        for t in (getattr(self, n, None) for n in ('view_timer', 'fill_timer', 'models_shine')):
+            if t is not None:
+                t.stop()
+        if getattr(self, 'game_models', None) is not None:
+            self.game_models.cancel()
+        if getattr(self, 'view3d', None) is not None:
+            self.view3d._gen += 1   # a running mesher stops at its next chunk
+
     def toggle_3d(self, on=None):
         """Switch between the 2D map and the 3D view."""
         on = (not self.mode3d) if on is None else on
@@ -4929,8 +4939,7 @@ class MapPage(Page):
         if key == 'folder':
             f = pbp.folder()
             os.makedirs(f, exist_ok=True)
-            if sys.platform == 'win32':
-                os.startfile(f)
+            W.open_path(f)
             return
         if key == 'import':
             src, _ = QFileDialog.getOpenFileName(self, 'Import blueprint', os.path.expanduser('~'),

@@ -6,12 +6,11 @@ setting (<drive>/Recomp Library/recompia/pkp.ini, "romfs = ..."). Emulator users
 which has no folder to read: they dump it once (Eden: right-click the game, Dump RomFS) and pick that folder.
 """
 import os
-import threading
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from gui import models3d as md
+from gui import bg, models3d as md
 
 HELP = ('The 3D view can show placed objects as the game\'s own 3D models. They are built once from your own copy of '
         'the game (nothing is downloaded, the game files are only read), which takes about half a minute.\n\n'
@@ -117,19 +116,19 @@ class GameModels(QObject):
             if md.loaded() is None and md.built():
                 # out of date but still usable: show the old models while the new ones are built
                 if md.library() is not None:
-                    self._early.emit(job)
+                    bg.emit(self._early, job)
             try:
                 pm.build(romfs, md.models_dir(),
-                                   lambda f, t: self._progress.emit(job, f, t), lambda: self._cancel)
+                                   lambda f, t: bg.emit(self._progress, job, f, t), lambda: self._cancel)
                 md.reset()
                 if md.library() is None:
                     raise ValueError(md.error() or 'the built models could not be read')
-                self._finished.emit(job, f'Built from {romfs}', None)
+                bg.emit(self._finished, job, f'Built from {romfs}', None)
             except pm.Cancelled:
-                self._finished.emit(job, None, 'cancelled')
+                bg.emit(self._finished, job, None, 'cancelled')
             except Exception as ex:     # a bad dump, a full disk: say so, the editor goes on
-                self._finished.emit(job, None, str(ex) or ex.__class__.__name__)
-        threading.Thread(target=work, daemon=True).start()
+                bg.emit(self._finished, job, None, str(ex) or ex.__class__.__name__)
+        bg.start(work)
 
     def _load(self):
         if md.loaded() is not None:
@@ -144,10 +143,10 @@ class GameModels(QObject):
         def work():
             lib = md.library()
             if lib is None:
-                self._finished.emit(job, None, md.error() or 'the models could not be read')
+                bg.emit(self._finished, job, None, md.error() or 'the models could not be read')
             else:
-                self._finished.emit(job, f'Built from {lib.romfs}' if lib.romfs else 'Ready', None)
-        threading.Thread(target=work, daemon=True).start()
+                bg.emit(self._finished, job, f'Built from {lib.romfs}' if lib.romfs else 'Ready', None)
+        bg.start(work)
 
     def _on_progress(self, job, f, text):
         if job == self._job and self.state == 'building':

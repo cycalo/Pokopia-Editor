@@ -1,7 +1,9 @@
 """Main window: sidebar, header, status bar, pages, and all save / undo / file handling."""
-import datetime, json, os, sys, threading
+import datetime, gc, json, os, subprocess, sys
 
-from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer, QUrl, Signal
+import shiboken6
+
+from PySide6.QtCore import QByteArray, QEvent, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QPalette, QColor
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QMenu, QMessageBox, QFileDialog, QAbstractSpinBox, QStackedWidget, QVBoxLayout, QWidget,
@@ -9,14 +11,18 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, 
 
 import pokopia_extras as px
 import pokopia_save as ps
-from gui import theme as T
+from gui import bg, theme as T
 from gui import widgets as W
 from gui.assets import Assets, app_icon, set_app_id
 from gui.updates import UpdateChecker
 from version import VERSION_STR, WHATS_NEW, WHATS_NEW_PAGE
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if getattr(sys, 'frozen', False):  # the exe keeps its settings in %APPDATA%\Pokopia Editor
+if sys.platform.startswith('linux'):  # Linux keeps them in ~/.config/pokopia-editor (from source too)
+    _USER_DIR = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'pokopia-editor')
+    os.makedirs(_USER_DIR, exist_ok=True)
+    SETTINGS = os.path.join(_USER_DIR, 'settings.json')
+elif getattr(sys, 'frozen', False):  # the exe keeps its settings in %APPDATA%\Pokopia Editor
     _APPDATA = os.environ.get('APPDATA') or os.path.expanduser('~')
     _USER_DIR = os.path.join(_APPDATA, 'Pokopia Editor')
     _OLD_DIR = os.path.join(_APPDATA, 'Pokopia Save Editor')  # name before 1.2
@@ -372,7 +378,7 @@ class App(QMainWindow):
 
     def open_save_folder(self):
         if self.save:
-            os.startfile(self.save.folder)
+            W.open_path(self.save.folder)
 
     def shortcuts(self):
         for seq, fn in (('Ctrl+O', self.open_dialog), ('Ctrl+S', self.save_inplace), ('Ctrl+Shift+S', self.save_new),
@@ -420,7 +426,12 @@ class App(QMainWindow):
         self.assets._pm.clear()
         for d in self.map_cache.values():
             getattr(d, 'composed', {}).clear()
+        self.setUpdatesEnabled(False)
         self.build_ui()
+        # the old widgets go now and the whole window repaints: on X11 the old theme stayed until the next event
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.setUpdatesEnabled(True)
+        self.repaint()
         self.write_settings()
 
     def show_page(self, name):
@@ -497,13 +508,35 @@ class App(QMainWindow):
             self.toasts.layout()
 
     # ---------- background work ----------
+    def launch_emulator(self, path=None):
+        """Start the emulator from the editor (Linux): only then may the editor read its memory for Transform.
+        (Linux support by frinimini, see CREDITS.md.)"""
+        proc = getattr(self, 'emulator_process', None)
+        if proc and proc.poll() is None:
+            return self.toast('The emulator started from here is still running.', 'info')
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, 'Choose the emulator',
+                                                  self.settings.get('emulator_executable', os.path.expanduser('~')))
+        if not path:
+            return
+        path = os.path.abspath(path)
+        env = W.clean_env()  # the AppImage's own libraries must not leak into the emulator
+        try:
+            self.emulator_process = subprocess.Popen([path], cwd=os.path.dirname(path), env=env)
+        except OSError as e:
+            return self.toast(f'Could not start the emulator: {e}', 'err')
+        self.settings['emulator_executable'] = path
+        self.write_settings()
+        self.toast('Emulator started · load into your island, then use Transform', 'info')
+
     def run_bg(self, kind, key, fn):
         def work():
             try:
-                self.bridge.done.emit(kind, key, fn(), None)
+                result, err = fn(), None
             except Exception as ex:
-                self.bridge.done.emit(kind, key, None, str(ex) or ex.__class__.__name__)
-        threading.Thread(target=work, daemon=True).start()
+                result, err = None, str(ex) or ex.__class__.__name__
+            bg.emit(self.bridge.done, kind, key, result, err)
+        bg.start(work)
 
     def on_result(self, kind, key, result, err):
         if kind == 'map':
@@ -642,7 +675,7 @@ class App(QMainWindow):
         self.data_changed()
         self.write_settings()
         if not quiet:
-            self.toast(f'Opened {self.save.folder}')
+            self.toast(f'Opened save folder: {self.save.folder}')
 
     def review(self, confirm=None):
         if not self.need():
@@ -690,13 +723,32 @@ class App(QMainWindow):
         if self.discard_ok():
             self.write_settings()
             e.accept()
+            self.shutdown()
         else:
             e.ignore()
+
+    def shutdown(self):
+        """Stop everything that could still call into the window, before Qt and Python tear it down."""
+        if getattr(self, '_shut', False):
+            return
+        self._shut = True
+        self.emu_timer.stop()
+        reply = getattr(self.updates, '_reply', None)
+        if reply is not None:
+            reply.abort()
+        for p in self.pages.values():
+            if hasattr(p, 'shutdown'):
+                p.shutdown()
+        bg.shutdown()
 
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
-    shot = theme = None
+    shot = theme = launch = None
+    if '--launch-emulator' in args:  # start the emulator as the editor's child (Linux: needed for Transform)
+        i = args.index('--launch-emulator')
+        launch = args[i + 1]
+        del args[i:i + 2]
     if '--screenshot' in args:
         i = args.index('--screenshot')
         shot = args[i + 1]
@@ -713,7 +765,17 @@ def main(argv=None):
     qa.setFont(T.font(10))
     win = App(args[0] if args else None, theme, persist=not shot)
     win.show()
+    if launch:
+        win.launch_emulator(launch)
     if shot:
         from gui.shots import run_screenshots
         run_screenshots(win, shot)
-    return qa.exec()
+    code = qa.exec()
+    # Tear down in order while the QApplication still exists: workers and timers first, then the window and its
+    # children (the 3D view included). Left to Python's exit, the window could be freed after QApplication, which
+    # crashed the Linux AppImage with SIGBUS in QtCore.
+    win.shutdown()
+    shiboken6.delete(win)
+    del win
+    gc.collect()
+    return code

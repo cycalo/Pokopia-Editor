@@ -205,8 +205,21 @@ def find_load_dirs():
     if test:
         return [('test folder', test)]
     out, seen = [], set()
+    linux = sys.platform.startswith('linux')
+    conf = os.path.normpath(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'))
     for name in px.YUZU_FAMILY:
-        for root in px._data_roots(name):
+        roots = px._data_roots(name)
+        if linux:
+            # ~/.config/<emulator> holds only qt-config.ini: a load folder set there wins, else ~/.local/share/<emulator>/load
+            cfg = next((c for c in map(_configured_load, roots) if c), None)
+            dirs = [cfg] if cfg else [os.path.join(r, 'load') for r in roots if os.path.dirname(os.path.normpath(r)) != conf]
+            roots = []
+            for d in dirs:
+                key = os.path.normcase(os.path.abspath(d))
+                if key not in seen:
+                    seen.add(key)
+                    out.append((name, d))
+        for root in roots:
             d = _configured_load(root) or os.path.join(root, 'load')
             key = os.path.normcase(os.path.abspath(d))
             if key not in seen:

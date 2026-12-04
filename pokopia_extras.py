@@ -6,7 +6,7 @@ files are only decoded for viewing/exporting.
 The photo layout, and the meaning of
 block id 349 (sea water), are own findings from a real save.
 """
-import array, datetime, glob, io, os, shutil, struct, subprocess, sys, unicodedata, zlib
+import array, datetime, glob, io, os, re, shutil, struct, subprocess, sys, unicodedata, zlib
 import pokopia_save as ps
 
 try:
@@ -436,7 +436,14 @@ def list_backups(root=None):
         f = os.path.join(p, 'G00', 'CMNDAT.BIN')
         if not os.path.isfile(f):
             continue
-        e = dict(path=p, name=name, when=datetime.datetime.fromtimestamp(os.path.getmtime(f)),
+        # when: when the game wrote this save (its CMNDAT time, copied with it); made: when the backup was taken
+        m = re.search(r'(\d{8}_\d{6})', name)
+        try:
+            made = datetime.datetime.strptime(m.group(1), '%Y%m%d_%H%M%S') if m else None
+        except ValueError:
+            made = None
+        made = made or datetime.datetime.fromtimestamp(os.path.getmtime(p))
+        e = dict(path=p, name=name, when=datetime.datetime.fromtimestamp(os.path.getmtime(f)), made=made,
                  player='?', items=0, residents=0, playtime=None, error='')
         try:
             c = ps.CommonSave(f)
@@ -444,7 +451,7 @@ def list_backups(root=None):
         except Exception as ex:
             e['error'] = str(ex)
         out.append(e)
-    out.sort(key=lambda e: e['when'], reverse=True)
+    out.sort(key=lambda e: e['made'], reverse=True)
     return out
 
 
@@ -502,7 +509,7 @@ def restore_backup(backup, live, root=None, safety=True):
 
 # ---------------------------------------------------------------- save detection
 TITLE_ID = '0400A3A01EE4C000'          # Pokopia's save folder name in yuzu-family emulators
-YUZU_FAMILY = ('eden', 'yuzu', 'suyu', 'sudachi', 'citron', 'torzu')
+YUZU_FAMILY = ('lichii', 'eden', 'yuzu', 'suyu', 'sudachi', 'citron', 'torzu')
 
 
 def _data_roots(name):
@@ -646,11 +653,34 @@ def default_save(source='emulator'):
 
 
 # ---------------------------------------------------------------- emulator check
-EMULATORS =('eglantine', 'pokedinner', 'eden','yuzu', 'ryujinx', 'citron', 'sudachi', 'suyu', 'torzu')
+EMULATORS =('lichii', 'eglantine', 'pokedinner', 'eden','yuzu', 'ryujinx', 'citron', 'sudachi', 'suyu', 'torzu')
+
+
+def linux_emulator_pids():
+    """[(pid, executable name)] of Switch emulators, from /proc. An AppImage's own mount helper is skipped.
+    (Linux support by frinimini, see CREDITS.md.)"""
+    out = []
+    for entry in glob.glob('/proc/[0-9]*/comm'):
+        try:
+            with open(entry) as f:
+                name = f.read().strip().lower()
+            try:
+                exe = os.path.basename(os.readlink(os.path.join(os.path.dirname(entry), 'exe'))).lower()
+            except OSError:
+                exe = name
+            if exe.endswith('.appimage'):
+                continue
+            if any(exe.startswith(e) or name.startswith(e) for e in EMULATORS):
+                out.append((int(os.path.basename(os.path.dirname(entry))), exe))
+        except (OSError, ValueError):
+            pass  # a process can exit during the scan
+    return out
 
 
 def running_emulators():
-    """Names of Switch emulator processes that are running right now (Windows only)."""
+    """Names of Switch emulator processes that are running right now (Windows and Linux)."""
+    if sys.platform.startswith('linux'):
+        return sorted({exe for _, exe in linux_emulator_pids()})
     if sys.platform != 'win32':
         return []
     try:
