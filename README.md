@@ -10,7 +10,7 @@
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)
 ![Pokopia](https://img.shields.io/badge/Pokopia-2.0.x-e74c3c?style=for-the-badge)
 
-<img src="docs/screenshots/island-map.png" width="49%" alt="The Island Map editor">
+<img src="docs/screenshots/island-3d.png" width="49%" alt="The Island Map in 3D, with the game's own models">
 <img src="docs/charizard_fly.gif" width="49%" alt="Play as Pokemon: flying around town as Charizard">
 
 </div>
@@ -35,27 +35,40 @@ If your save isn't found, click **Open → Browse for a folder**.
 
 ## ✨ What you can do
 
+The pages are grouped by what you want to change: your **Save**, your **Player**, your **Island**, and **Extras**.
+
 | | Page | |
 |:-:|---|---|
-| 🏠 | **Overview** | Rename your player, see your stats, and use one-click actions: max friendship, learn every emote, unlock the wardrobe |
-| 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
-| 💛 | **Residents** | Set friendship, see when you met each resident, and find their home on the map |
-| ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
-| 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
-| ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades and set your Life Coins |
-| 🗺️ | **Island Map** | Edit your islands: move, place, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. Work one layer at a time for caves and floating islands, save builds as blueprints to reuse in any save, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Build in **3D** too: put blocks on any face for walls, bridges and overhangs, dig tunnels, place and drag objects onto platforms, with sun shadows, moving water and your residents over their homes. Export as PNG |
+| 🏠 | **Overview** | Rename your player, see your stats, choose which save opens (emulator or Recompia), and use one-click actions: max friendship, learn every emote, unlock the wardrobe |
 | 📷 | **Photos** | Browse your in-game album and export full-size photos |
 | 🛟 | **Backups** | Make, compare, restore and delete backups |
-| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range |
+| 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
+| 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
+| ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
+| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Export as PNG |
+| 💛 | **Residents** | Set friendship, see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
+| ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades and set your Life Coins |
+| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range |
+| 🔧 | **Advanced** | Raw save flags and other values that aren't checked yet. Locked until you unlock it |
+
+Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folders, and help are on the **Settings** page (bottom of the sidebar, `Ctrl+,`).
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/island-map.png" alt="Island Map"></td>
+    <td><img src="docs/screenshots/island-3d.png" alt="Island Map in 3D"></td>
+    <td><img src="docs/screenshots/island-map.png" alt="Island Map in 2D"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Island Map: 3D</b></td>
+    <td align="center"><b>Island Map: 2D</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/bag.png" alt="Bag"></td>
     <td><img src="docs/screenshots/wardrobe.png" alt="Wardrobe"></td>
   </tr>
   <tr>
-    <td align="center"><b>Island Map</b></td>
+    <td align="center"><b>Bag</b></td>
     <td align="center"><b>Wardrobe</b></td>
   </tr>
   <tr>
@@ -67,12 +80,12 @@ If your save isn't found, click **Open → Browse for a folder**.
     <td align="center"><b>Moves & Emotes</b></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/catalog.png" alt="Item Catalog"></td>
     <td><img src="docs/screenshots/collection.png" alt="Collection"></td>
+    <td><img src="docs/screenshots/mods.png" alt="Mods"></td>
   </tr>
   <tr>
-    <td align="center"><b>Item Catalog</b></td>
     <td align="center"><b>Collection</b></td>
+    <td align="center"><b>Mods</b></td>
   </tr>
 </table>
 
@@ -149,7 +162,7 @@ More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-st
 | `Ctrl+O` | Open a save | | `Ctrl+Z` | Undo |
 | `Ctrl+S` | Save | | `Ctrl+Y` | Redo |
 | `Ctrl+F` | Search | | `F5` | Reload |
-| `Ctrl+1`–`9` | Switch page | | | |
+| `Ctrl+1`–`9` | Switch page | | `Ctrl+,` | Settings |
 
 On the Island Map:
 
@@ -160,7 +173,7 @@ On the Island Map:
 | `Shift`-drag | Box-select a build (with its walls and floors) | | `Alt` + wheel | Layer up or down |
 | `Shift`-click | Paint a straight line | | `[` `]` | Brush size |
 | `R` | Turn | | `Esc` | Stop, or clear the selection |
-| `3` | 3D view on or off | | | |
+| `3` | 3D view on or off | | Right-click an object | Grab or copy it (left click puts it down) |
 
 In the 3D view every tool works as on the map. Paint ground offers **Put blocks** (on the face you click: on top to
 build up, on a side to build out), **Remove blocks** (the block you click) and **Paint ground**; a stroke or box stays

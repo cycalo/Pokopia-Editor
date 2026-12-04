@@ -31,8 +31,8 @@ a = Analysis(
     datas=[('data', 'data'), ('mods', 'mods'), ('LICENSE', '.')],
     hiddenimports=[
         'gui.pages.overview', 'gui.pages.bag', 'gui.pages.residents', 'gui.pages.moves',
-        'gui.pages.wardrobe', 'gui.pages.collection', 'gui.pages.map', 'gui.pages.photos', 'gui.pages.backups', 'gui.pages.advanced', 'gui.pages.mods', 'gui.pages.quests', 'gui.pages.welcome',
-        'gui.view3d', 'gui.mesh3d', 'gui.models3d', 'gui.modelbuild', 'pokopia_models',
+        'gui.pages.wardrobe', 'gui.pages.collection', 'gui.pages.map', 'gui.pages.photos', 'gui.pages.backups', 'gui.pages.advanced', 'gui.pages.mods', 'gui.pages.quests', 'gui.pages.welcome', 'gui.pages.settings',
+        'gui.view3d', 'gui.mesh3d', 'gui.models3d', 'gui.modelbuild', 'gui.tour3d', 'pokopia_models',
     ],
     excludes=['tkinter', 'unittest', 'pydoc', 'test'],
 )

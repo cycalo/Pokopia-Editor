@@ -4,7 +4,7 @@ Usage:  py recompia\\play-as-pokemon\\build.py [--zig PATH] [--clang PATH]
 
 Steps: write src/forms.h and mod.toml from the emulator mod's Pokemon lists (mods/play-as-pokemon/pokemon.json and
 experimental.json), compile src/play_as_pokemon.c for windows-x64 (mod.dll) and linux-x64 (mod.so) with zig, then pack
-mod.toml + bin/ into the .pkmod (a zip) and print its sha256.
+mod.toml + bin/ into the .pkmod (a zip) and print its sha256. Also writes a .zip of the .pkmod, its .sha256 and the README.
 
 zig: --zig, else the ZIG environment variable, else `zig` on PATH. Recompia ships one in its install folder
 (tools/build/zig/zig.exe), which is what this was built with. That zig has no Linux headers, so mod.so is then built with
@@ -383,6 +383,11 @@ def main():
     sha = pack(stage, files, out)
     with open(out + '.sha256', 'w', encoding='ascii', newline='\n') as f:
         f.write(f'{sha}  {os.path.basename(out)}\n')
+    # the download for people who want the README with it
+    with zipfile.ZipFile(out[:-len('.pkmod')] + '.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        z.write(out, os.path.basename(out))
+        z.write(out + '.sha256', os.path.basename(out) + '.sha256')
+        z.write(os.path.join(HERE, 'README.md'), 'README.md')
     print(out)
     print('sha256', sha)
 
