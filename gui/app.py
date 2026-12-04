@@ -1,8 +1,9 @@
 """Main window: sidebar, header, status bar, pages, and all save / undo / file handling."""
-import datetime, json, os, sys, threading
+import datetime, json, os, subprocess, sys, threading
 
 from PySide6.QtCore import QByteArray, QObject, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut, QPalette, QColor
+from shiboken6 import isValid
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                                QMenu, QMessageBox, QFileDialog, QAbstractSpinBox, QStackedWidget, QVBoxLayout, QWidget,
                                QSizePolicy)
@@ -16,7 +17,11 @@ from gui.updates import UpdateChecker
 from version import VERSION_STR, WHATS_NEW, WHATS_NEW_PAGE
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if getattr(sys, 'frozen', False):  # the exe keeps its settings in %APPDATA%\Pokopia Editor
+if sys.platform.startswith('linux'):  # Linux keeps them in ~/.config/pokopia-editor (from source too)
+    _USER_DIR = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'pokopia-editor')
+    os.makedirs(_USER_DIR, exist_ok=True)
+    SETTINGS = os.path.join(_USER_DIR, 'settings.json')
+elif getattr(sys, 'frozen', False):  # the exe keeps its settings in %APPDATA%\Pokopia Editor
     _APPDATA = os.environ.get('APPDATA') or os.path.expanduser('~')
     _USER_DIR = os.path.join(_APPDATA, 'Pokopia Editor')
     _OLD_DIR = os.path.join(_APPDATA, 'Pokopia Save Editor')  # name before 1.2
@@ -372,7 +377,7 @@ class App(QMainWindow):
 
     def open_save_folder(self):
         if self.save:
-            os.startfile(self.save.folder)
+            W.open_path(self.save.folder)
 
     def shortcuts(self):
         for seq, fn in (('Ctrl+O', self.open_dialog), ('Ctrl+S', self.save_inplace), ('Ctrl+Shift+S', self.save_new),
@@ -497,12 +502,46 @@ class App(QMainWindow):
             self.toasts.layout()
 
     # ---------- background work ----------
+    def launch_emulator(self, path=None):
+        """Start the emulator from the editor (Linux): only then may the editor read its memory for Transform.
+        (Linux support by frinimini, see CREDITS.md.)"""
+        proc = getattr(self, 'emulator_process', None)
+        if proc and proc.poll() is None:
+            return self.toast('The emulator started from here is still running.', 'info')
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, 'Choose the emulator',
+                                                  self.settings.get('emulator_executable', os.path.expanduser('~')))
+        if not path:
+            return
+        path = os.path.abspath(path)
+        env = os.environ.copy()
+        if getattr(sys, 'frozen', False):  # the AppImage's own libraries must not leak into the emulator
+            if env.get('LD_LIBRARY_PATH_ORIG'):
+                env['LD_LIBRARY_PATH'] = env['LD_LIBRARY_PATH_ORIG']
+            else:
+                env.pop('LD_LIBRARY_PATH', None)
+            for var in ('QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'QML2_IMPORT_PATH'):
+                if getattr(sys, '_MEIPASS', '') and sys._MEIPASS in env.get(var, ''):
+                    env.pop(var, None)
+        try:
+            self.emulator_process = subprocess.Popen([path], cwd=os.path.dirname(path), env=env)
+        except OSError as e:
+            return self.toast(f'Could not start the emulator: {e}', 'err')
+        self.settings['emulator_executable'] = path
+        self.write_settings()
+        self.toast('Emulator started · load into your island, then use Transform', 'info')
+
     def run_bg(self, kind, key, fn):
         def work():
             try:
-                self.bridge.done.emit(kind, key, fn(), None)
+                result, err = fn(), None
             except Exception as ex:
-                self.bridge.done.emit(kind, key, None, str(ex) or ex.__class__.__name__)
+                result, err = None, str(ex) or ex.__class__.__name__
+            try:
+                self.bridge.done.emit(kind, key, result, err)
+            except RuntimeError:  # the window closed while this ran
+                if isValid(self.bridge):
+                    raise
         threading.Thread(target=work, daemon=True).start()
 
     def on_result(self, kind, key, result, err):

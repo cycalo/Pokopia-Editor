@@ -502,7 +502,7 @@ def restore_backup(backup, live, root=None, safety=True):
 
 # ---------------------------------------------------------------- save detection
 TITLE_ID = '0400A3A01EE4C000'          # Pokopia's save folder name in yuzu-family emulators
-YUZU_FAMILY = ('eden', 'yuzu', 'suyu', 'sudachi', 'citron', 'torzu')
+YUZU_FAMILY = ('lichii', 'eden', 'yuzu', 'suyu', 'sudachi', 'citron', 'torzu')
 
 
 def _data_roots(name):
@@ -646,11 +646,34 @@ def default_save(source='emulator'):
 
 
 # ---------------------------------------------------------------- emulator check
-EMULATORS =('eglantine', 'pokedinner', 'eden','yuzu', 'ryujinx', 'citron', 'sudachi', 'suyu', 'torzu')
+EMULATORS =('lichii', 'eglantine', 'pokedinner', 'eden','yuzu', 'ryujinx', 'citron', 'sudachi', 'suyu', 'torzu')
+
+
+def linux_emulator_pids():
+    """[(pid, executable name)] of Switch emulators, from /proc. An AppImage's own mount helper is skipped.
+    (Linux support by frinimini, see CREDITS.md.)"""
+    out = []
+    for entry in glob.glob('/proc/[0-9]*/comm'):
+        try:
+            with open(entry) as f:
+                name = f.read().strip().lower()
+            try:
+                exe = os.path.basename(os.readlink(os.path.join(os.path.dirname(entry), 'exe'))).lower()
+            except OSError:
+                exe = name
+            if exe.endswith('.appimage'):
+                continue
+            if any(exe.startswith(e) or name.startswith(e) for e in EMULATORS):
+                out.append((int(os.path.basename(os.path.dirname(entry))), exe))
+        except (OSError, ValueError):
+            pass  # a process can exit during the scan
+    return out
 
 
 def running_emulators():
-    """Names of Switch emulator processes that are running right now (Windows only)."""
+    """Names of Switch emulator processes that are running right now (Windows and Linux)."""
+    if sys.platform.startswith('linux'):
+        return sorted({exe for _, exe in linux_emulator_pids()})
     if sys.platform != 'win32':
         return []
     try:

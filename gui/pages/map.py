@@ -4929,8 +4929,7 @@ class MapPage(Page):
         if key == 'folder':
             f = pbp.folder()
             os.makedirs(f, exist_ok=True)
-            if sys.platform == 'win32':
-                os.startfile(f)
+            W.open_path(f)
             return
         if key == 'import':
             src, _ = QFileDialog.getOpenFileName(self, 'Import blueprint', os.path.expanduser('~'),

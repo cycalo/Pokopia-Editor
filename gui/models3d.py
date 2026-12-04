@@ -31,6 +31,8 @@ def models_dir():
     models_cache next to the source otherwise. POKOPIA_MODELS overrides it (tests)."""
     if os.environ.get('POKOPIA_MODELS'):
         return os.environ['POKOPIA_MODELS']
+    if sys.platform.startswith('linux') and getattr(sys, 'frozen', False):  # the AppImage: ~/.local/share
+        return os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'pokopia-editor', 'models')
     if getattr(sys, 'frozen', False):
         return os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'Pokopia Editor', 'models')
     return os.path.join(HERE, 'models_cache')

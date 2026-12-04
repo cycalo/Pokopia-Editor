@@ -467,3 +467,10 @@ class Pill(QLabel):
     def set(self, text, kind='pill'):
         self.setText(text)
         set_role(self, kind)
+
+
+def open_path(path):
+    """Open a folder or file with the system's own app (Explorer on Windows, the file manager on Linux)."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    QDesktopServices.openUrl(QUrl.fromLocalFile(path))

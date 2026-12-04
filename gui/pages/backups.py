@@ -141,7 +141,7 @@ class BackupsPage(Page):
         it = self.tv.currentItem()
         p = self.rows[self.tv.indexOfTopLevelItem(it)]['path'] if it else ps.default_backup_root()
         if os.path.isdir(p):
-            os.startfile(p)
+            W.open_path(p)
 
     def restore(self):
         e = self.chosen()

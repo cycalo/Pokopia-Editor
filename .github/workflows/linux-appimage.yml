@@ -1,0 +1,79 @@
+# Builds the Linux AppImage on Ubuntu 22.04 (runs on that glibc and newer) and runs the Linux tests.
+# Run it by hand (Actions > Linux AppImage > Run workflow): the AppImage is kept as a download on the run.
+# Publishing a GitHub release runs it too and attaches the AppImage to that release.
+name: Linux AppImage
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: System libraries for Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libfontconfig1 libdbus-1-3 fonts-dejavu-core file
+
+      - name: Python packages
+        run: |
+          python -m venv .build-venv
+          .build-venv/bin/pip install -r packaging/requirements-linux.txt
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .build-venv/bin/python -m unittest discover -s tests -t . -v
+
+      - name: appimagetool
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+
+      - name: Build
+        env:
+          APPIMAGETOOL: ./appimagetool
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: bash tools/build_appimage.sh
+
+      - name: Starts without errors
+        env:
+          QT_QPA_PLATFORM: offscreen
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          f=$(ls dist/PokopiaEditor-*-x86_64.AppImage)
+          chmod +x "$f"
+          # the window opens and keeps running: a crash at start ends it early with an error
+          set +e
+          timeout 20 "$f"; code=$?
+          set -e
+          echo "exit code $code (124 = still running after 20 s, as it should)"
+          test "$code" = 124
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PokopiaEditor-AppImage
+          path: |
+            dist/PokopiaEditor-*-x86_64.AppImage
+            dist/PokopiaEditor-*-x86_64.AppImage.sha256
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/PokopiaEditor-*-x86_64.AppImage dist/PokopiaEditor-*-x86_64.AppImage.sha256 --clobber
