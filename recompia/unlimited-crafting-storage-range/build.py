@@ -16,7 +16,7 @@ DIST = os.path.join(REPO, 'dist')
 PAP = os.path.join(REPO, 'recompia', 'play-as-pokemon')
 
 MOD_ID = 'unlimited_crafting_storage_range'
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 OUT_NAME = f'recompia_{MOD_ID}-{VERSION}'
 
 HOOKS = [
@@ -27,7 +27,7 @@ HOOKS = [
 ]
 
 DESCRIPTION = (
-    "Crafting stations use the items in every storage box, chest and crate you have placed, at any distance, not only "
+    "Crafting stations use the items in every storage box, chest, crate and Portal Pod you have placed, at any distance, not only "
     "the boxes right next to them. Crafting takes the materials from whichever box holds them, and from your bag if "
     "the boxes run short. No buttons. The Pokopia Editor's Unlimited Crafting Storage Range mod, made for Recompia.")
 

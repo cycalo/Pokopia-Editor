@@ -25,7 +25,7 @@ hand, delete the old `Craft from Storage` folder first.
 ## Notes
 
 - Made for Pokopia 2.0.0 (update 655360, build 76A489F3BD3642FA). On other versions it is not applied.
-- Counts storage boxes, chests, crates and big storage boxes. Other furniture with slots is left alone.
+- Counts storage boxes, chests, crates, big storage boxes and Portal Pods (1.1). Other furniture with slots is left alone.
 - While you use a crafting station, a box far away may show as in use.
 - Not tested in multiplayer.
 

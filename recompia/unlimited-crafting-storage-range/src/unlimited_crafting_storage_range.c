@@ -11,6 +11,8 @@
  * and adds one box of a kind when none stands next to the station. The two slot-range functions the craft code uses
  * (count: main+0x5B1C84, check / take: main+0x2EE4BC) are taught those two indexes: the caller gets the slot range of
  * all boxes of the kind. Kinds 1 (20-slot boxes, chests, crates) and 2 (the big storage box) are the storage boxes.
+ * Kinds 27 and 28 are the Portal Pods: shared storage, every pod opens the same 80 slots (the range functions ignore
+ * the index for them), so their entries are left alone and one placed pod is added when none stands next to the station.
  *
  * Hook points:
  *   scan_local    main+0x7504F0, right after the station's own scan (station x19)
@@ -58,10 +60,19 @@ static uint8_t r8(uint64_t a) { uint8_t v = 0; return rd(a, &v, 1) ? v : 0; }
 static void w16(uint64_t a, uint16_t v) { H->mem_write(a, &v, 2); }
 static void w32(uint64_t a, uint32_t v) { H->mem_write(a, &v, 4); }
 
-static uint64_t call(uint64_t fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3) {
+static uint64_t call_abs(uint64_t fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3) {
     MtCall c = {{x0, x1, x2, x3}, {{0}}};
-    if (H->call_guest(MAIN + fn, &c) != MT_OK) return 0;
+    if (!fn || H->call_guest(fn, &c) != MT_OK) return 0;
     return c.x[0];
+}
+static uint64_t call(uint64_t fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3) {
+    return call_abs(MAIN + fn, x0, x1, x2, x3);
+}
+
+/* The storage kind a gimmick reports (vfunc 0x270: the one the game's add-box function writes to the list). */
+static uint32_t gimmick_kind(uint64_t g) {
+    uint64_t vt = r64(g);
+    return vt ? (uint32_t)call_abs(r64(vt + 0x270), g, 0, 0, 0) & 0xFF : 0;
 }
 
 /* The player whose list the station fills: the local one (flag bit 0), or a remote player by index. */
@@ -92,23 +103,30 @@ static void post(uint64_t station, uint32_t flag, uint32_t who) {
     uint64_t P = list_owner(station, flag, who);
     if (!P) return;
     uint64_t list = P + LIST;
-    for (uint32_t kind = 1; kind <= 2; kind++) {
+    static const uint8_t kinds[] = {1, 2, 27, 28};   /* boxes, big boxes, the two Portal Pod kinds */
+    for (size_t k = 0; k < sizeof kinds; k++) {
+        uint32_t kind = kinds[k];
+        int shared = kind >= 27;
         uint32_t first = r16(MAIN + T_REGBASE + 2 * kind), n = r16(MAIN + T_NINST + 2 * kind);
         uint64_t root = r64(r64(MAIN + G_SAVE));
         if (!root) return;
         uint64_t reg = root + REGISTRY;
 
-        uint32_t extent = 0;   /* highest placed instance + 1 */
-        for (uint32_t i = 0; i < n; i++)
-            if (r8(reg + 16ull * (first + i) + 0xE) & 1) extent = i + 1;
-        atomic_store(&g_extent[kind], (uint16_t)extent);
+        int covered = 0;
+        if (shared) {   /* any pod in the list already gives the shared range */
+            for (int i = 0; i < LIST_N && !covered; i++) covered = r8(list + 8ull * i + 6) == kind;
+        } else {
+            uint32_t extent = 0;   /* highest placed instance + 1 */
+            for (uint32_t i = 0; i < n; i++)
+                if (r8(reg + 16ull * (first + i) + 0xE) & 1) extent = i + 1;
+            atomic_store(&g_extent[kind], (uint16_t)extent);
 
-        int covered = 0;   /* entries of this kind: the first -> every box, the others -> nothing */
-        for (int i = 0; i < LIST_N; i++) {
-            uint64_t e = list + 8ull * i;
-            if (r8(e + 6) != kind) continue;
-            w16(e + 4, covered ? NONE : ALL);
-            covered = 1;
+            for (int i = 0; i < LIST_N; i++) {   /* entries of this kind: the first -> every box, the others -> nothing */
+                uint64_t e = list + 8ull * i;
+                if (r8(e + 6) != kind) continue;
+                w16(e + 4, covered ? NONE : ALL);
+                covered = 1;
+            }
         }
         if (covered) continue;
 
@@ -118,12 +136,12 @@ static void post(uint64_t station, uint32_t flag, uint32_t who) {
             if (!(r8(r + 0xE) & 1)) continue;
             uint64_t key = r16(r + 8) | (uint64_t)r16(r + 0xA) << 16 | (uint64_t)r16(r + 0xC) << 32;
             uint64_t g = gimmick_at(key);
-            if (!g) continue;
+            if (!g || gimmick_kind(g) != kind) continue;
             call(F_ADD_BOX, station, g, flag, who);
             for (int j = 0; j < LIST_N; j++) {
                 uint64_t e = list + 8ull * j;
                 if (r8(e + 6) != kind) continue;
-                w16(e + 4, ALL);
+                if (!shared) w16(e + 4, ALL);
                 covered = 1;
                 break;
             }

@@ -25,7 +25,7 @@ It works together with Play as Pokemon.
 
 ## Notes
 
-- Counts storage boxes, chests, crates and big storage boxes. Other furniture with slots is left alone.
+- Counts storage boxes, chests, crates, big storage boxes and Portal Pods (1.1). Other furniture with slots is left alone.
 - While you use a crafting station, a box far away may show as in use.
 - Not tested in Link Play. The mod changes gameplay, so every player in a session should have it.
 
