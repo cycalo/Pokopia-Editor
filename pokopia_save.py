@@ -183,7 +183,7 @@ FLAG_INFO = {
 }
 # flags 160-249 are never read or set anywhere in the game (docs/function-flags-research.md)
 FLAG_UNUSED_FROM = 160
-# plain labels for the CLI, the save report and the legacy GUI
+# plain labels for the CLI and the save report
 KNOWN_FLAGS = {i: lab + (' (unconfirmed)' if src == 'guess' else '') for i, (lab, _, src) in FLAG_INFO.items()}
 # key -> (label, flags it sets, key that must be on first).
 UPGRADES = {
