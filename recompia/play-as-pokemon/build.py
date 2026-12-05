@@ -65,8 +65,8 @@ HOOKS = [
 ]
 
 DESCRIPTION = (
-    "Play as any Pokémon: ZL + L3 transforms you and back, ZL + R3 (or F3) lists them all. "
-    "Camera judders while flying? Turn off Running jump keeps speed in Recompia's settings.")
+    "Play as any Pokémon: fly, swim, emote, use its ability. "
+    "ZL + L3: transform. ZL + R3 or F3: Pokémon list. D-pad Down: emotes.")
 
 
 def ascii_name(n):
@@ -183,7 +183,6 @@ def write_mod_toml(a_l, m_z, exp):
         'type = "bool"',
         'default = true',
         'label = "Flying Pokémon can fly (ZR up, ZL down, ZL + ZR drop)"',
-        'description = "If the camera judders while flying, turn off Running jump keeps speed in Recompia (Settings > Game > Gameplay)."',
         '',
         '[[settings]]',
         'key = "fly_speed"',

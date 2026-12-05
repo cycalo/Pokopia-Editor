@@ -53,8 +53,6 @@ The speeds are now the same at any frame rate. Up to 1.4.0 the mod gave the game
 
 **Fast flight at once** (1.7.1): with the left stick tilted all the way, the Pokémon goes straight into its fast flight. Before, it first played its slow flying start for about a second, which felt like lag. With the stick half tilted it still flies slowly. The mod reads both starts from the hover motion's own transitions (`0x0B` with 9 for the slow one, 8 for the fast one) and, at 90% tilt or more, moves a slow start on to the fast one.
 
-**Camera judder while flying:** Recompia's own **Running jump keeps speed** option (Settings > Game > Gameplay, on by default) treats the whole flight as a running jump. After you take off from a run it speeds up your flying steps by up to two times, by a factor it works out again every frame, so the camera jerks. Taking off while standing still doesn't trigger it, which is why it comes and goes. To fly smoothly, switch that option off (or set `[pkp] jump_momentum = 0` in `pkp.ini`; it applies on the next start).
-
 ## Abilities
 
 A transformed Pokémon can use its town specialty: press **ZR**, or **ZL + D-pad Down** (flying Pokémon keep ZR for flying). It plays the Pokémon's own specialty animation and then acts on what is in front of you:
