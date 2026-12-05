@@ -18,7 +18,7 @@ This mod replaces **Always Ditto** and **Play as Resident**. Remove those two be
 
 ## Choosing the Pokémon
 
-**While playing (emulator on Windows).** With the mod installed and the game running, open the editor's **Mods** page, pick a Pokémon under **Change Pokémon while playing** and press **Transform**. No restart is needed. **Turn back** returns you to your character. ZL + L3 then uses the Pokémon you picked last, and ZL + D-pad Left / Right go on from it. Until you pick one, ZL + L3 turns you into Ditto.
+**While playing (emulator on Windows).** With the mod installed and the game running, open the editor's **Mods** page, pick a Pokémon under **Change Pokémon while playing** and press **Transform**. No restart is needed. **Turn back** returns you to your character. ZL + L3 then uses the Pokémon you picked last, and ZL + D-pad Left / Right go on from it. Until you pick one, ZL + L3 turns you into Cramorant (Ditto before 1.7.18).
 
 **A starting Pokémon.** On the Mods page, change the Pokémon list from **Any (choose while playing)** to one Pokémon and press Install. ZL + L3 then turns you into that Pokémon until you pick another with ZL + D-pad Left / Right. Restart the game after changing it. Use this on a console, where the editor can't reach the running game.
 
@@ -56,7 +56,7 @@ Pokémon that hover or fly in the game (Charizard, Scyther, Noctowl, Venomoth, V
 
 Since 1.7.1 a Pokémon in deep water no longer gets stuck drowning, and Dive works as if learnt while you're transformed (no drowning bubbles, a level camera under water; your save is not changed). **ZL** dives and **ZR** rises under the surface; let go and you float back up. At the surface ZR does what it does on land. Full stick tilt swims fast at once, and flying down into water switches you to swimming. A Pokémon that can't swim in the game (Charizard, for example) is untested in deep water.
 
-Since 1.7.9 R jumps while you swim forward at the surface too (before, you had to stop first). Since 1.7.11 the jump out of the water is as high as the jump on land, so Pokémon that swim low in the water can reach the shore.
+Since 1.7.9 R jumps while you swim forward at the surface too (before, you had to stop first). Since 1.7.11 the jump out of the water is as high as the jump on land, so Pokémon that swim low in the water can reach the shore. Since 1.7.18 that forward jump also works when your Pokémon's moving swim rides lower than its still one (Totodile): before, R often did nothing until you stopped.
 
 Since 1.7.17 Totodile swims: before, it sank and walked on the bottom of deep water. Its swim animations had a check only residents pass; the mod now lets your Pokémon pass it too, for every species that uses it.
 
@@ -80,12 +80,12 @@ A transformed Pokémon can use its town specialty: press **ZR**, or **ZL + D-pad
 
 | Ability | Pokémon | Does |
 |---|---|---|
-| **Grow** | Bulbasaur, Oddish, Snivy, Rowlet, ... (26) | The crops and plants in front of you grow a stage, each once, as when a resident uses Grow |
-| **Burn** | Charmander, Vulpix, Torchic, Litwick, ... (34) | The object in front of you is burnt: a campfire lights |
-| **Water** | Squirtle, Piplup, Marill, Lapras, ... (37) | Sludge that is not bubbled yet (Bleak Beach) gets Bubbled, with the Bubble animation. Otherwise the Water Gun: it waters soil and plants, washes bubbled sludge away and puts out burning items in front of you (1.7.13) |
-| **Generate** | Pikachu, Pawmi, Mareep, Magnemite, ... (27) | The light or machine in front of you is powered |
+| **Grow** | Bulbasaur, Oddish, Snivy, Rowlet, Corsola, Applin, ... (35) | The crops and plants in front of you grow a stage, each once, as when a resident uses Grow |
+| **Burn** | Charmander, Vulpix, Torchic, Litwick, Frillish, ... (38) | The object in front of you is burnt: a campfire lights |
+| **Water** | Squirtle, Piplup, Marill, Lapras, Mudkip, Horsea, ... (50) | Sludge that is not bubbled yet (Bleak Beach) gets Bubbled, with the Bubble animation. Otherwise the Water Gun: it waters soil and plants, washes bubbled sludge away and puts out burning items in front of you (1.7.13) |
+| **Generate** | Pikachu, Pawmi, Mareep, Magnemite, Chinchou, Stunfisk, ... (32) | The light or machine in front of you is powered |
 
-Each Pokémon uses its own specialty; a Pokémon without one of these does nothing. Burn, Generate and Bubble act as one of the Pokémon living in the area (the game only lets a town Pokémon light a campfire), so a Pokémon must live where you are. Chop, Crush, Recycle and the other specialties are not in: the game does those inside each Pokémon's job routine. Which Pokémon has which specialty comes from the lists on pokopialab.com. Wait until you have finished transforming before you press the button.
+Each Pokémon uses its own specialty; a Pokémon without one of these does nothing. Burn, Generate and Bubble act as one of the Pokémon living in the area (the game only lets a town Pokémon light a campfire), so a Pokémon must live where you are. Chop, Crush, Recycle and the other specialties are not in: the game does those inside each Pokémon's job routine. Which Pokémon has which specialty comes from the lists on pokopialab.com and, since 1.7.18, Serebii's for the Bubbly Basin Pokémon and the others those lists missed (Corsola, Dhelmise, the Horsea and Chinchou lines, Mudkip, Popplio, Frillish, Stunfisk, ...). Lanturn has two: Generate on a light or machine in front of you, Water otherwise. Wait until you have finished transforming before you press the button.
 
 ## Install
 

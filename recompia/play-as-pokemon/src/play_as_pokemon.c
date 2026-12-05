@@ -176,6 +176,9 @@ static _Atomic int g_abilities = 1, g_ability = -1;   /* -1: the Pokemon's own (
 static _Atomic int g_interact = 1;   /* doors, the crafting bench, the bag and building while transformed (1.7) */
 static uint32_t g_prev_buttons;
 static int g_prev_key_on, g_prev_key_off, g_prev_key_ability;
+#ifndef PAP_SWITCH
+static int g_prev_key_toggle;
+#endif
 enum { PRESS_NONE, PRESS_ZR, PRESS_COMBO, PRESS_KEY };
 static int g_ab_press;   /* the ability button pressed this frame (buttons), used by abilities() */
 /* Everything timed is in milliseconds, never in frames: Recompia's frame rate is whatever the player set (60, 120, unlimited). */
@@ -344,6 +347,14 @@ static void say(const char *fmt, const char *a) {
     char t[160];
     snprintf(t, sizeof t, fmt, a);
     H->notify(M, t, 2.5);
+}
+/* How to transform and turn back: ZL + L3, and the toggle key if one is set (F4 by default, 1.7.18) */
+static const char *turn_keys(void) {
+    static char b[48];
+    const char *k = H->config_string(M, "key_toggle");
+    if (k && *k) snprintf(b, sizeof b, "ZL + L3 or %s", k);
+    else snprintf(b, sizeof b, "ZL + L3");
+    return b;
 }
 #endif
 
@@ -529,7 +540,13 @@ static void transform(uint64_t P, uint16_t form) {
     uint16_t id = 0;
     r16(P + 0x27FE, &id);
     mt_logf(H, M, MT_LOG_INFO, "transform: player id 0x%x into %s (form %u)", id, form_name(form), form);
-    say("Play as Pokemon: %s", form_name(form));
+#ifndef PAP_SWITCH
+    {   /* 1.7.18: how to turn back, for players who never found it */
+        char m[120];
+        snprintf(m, sizeof m, "%s (%s turns you back)", form_name(form), turn_keys());
+        say("Play as Pokemon: %s", m);
+    }
+#endif
     request_form(P, form);
 }
 static void turn_back(uint64_t P) {
@@ -642,7 +659,13 @@ static void cycle(int dir) {
     if (atomic_load(&g_form) || g_want > 0) {   /* transformed: turn into it once the player stops flicking through */
         want(form, CYCLE_PAUSE_MS);
         say("Play as Pokemon: %s", FORMS[at].name);
-    } else say("Play as Pokemon: %s (ZL + L3 to transform)", FORMS[at].name);
+    } else {
+#ifndef PAP_SWITCH
+        char m[120];
+        snprintf(m, sizeof m, "%s (%s to transform)", FORMS[at].name, turn_keys());
+        say("Play as Pokemon: %s", m);
+#endif
+    }
 }
 
 static int key_down(const char *setting) {
@@ -913,6 +936,12 @@ static void buttons(uint64_t P) {
     int kon = key_down("key_transform"), koff = key_down("key_turn_back");
     int key_on = kon && !g_prev_key_on, key_off = koff && !g_prev_key_off;
     g_prev_key_on = kon, g_prev_key_off = koff;
+#ifndef PAP_SWITCH   /* 1.7.18: one key both ways (F4 by default): players without a controller could not find how to turn back */
+    int ktog = key_down("key_toggle"), key_toggle = ktog && !g_prev_key_toggle;
+    g_prev_key_toggle = ktog;
+#else
+    int key_toggle = 0;
+#endif
 
     int kmenu = key_down("key_menu"), key_menu = kmenu && !g_prev_key_menu;
     g_prev_key_menu = kmenu;
@@ -940,7 +969,7 @@ static void buttons(uint64_t P) {
     int holding = item_in_hand(P), pick = atomic_load(&g_cycle) && !holding;
     if (key_menu || combo(b, was, MT_PAD_RSTICK)) menu_open();
     else if (emote_btn && (b & MT_PAD_DOWN) && !(was & MT_PAD_DOWN)) emote_menu_open();
-    else if (combo(b, was, MT_PAD_LSTICK)) want(transformed ? 0 : selected(), 0);   /* ZL + L3: there and back */
+    else if (combo(b, was, MT_PAD_LSTICK) || key_toggle) want(transformed ? 0 : selected(), 0);   /* ZL + L3 (or F4): there and back */
     else if (key_on) want(selected(), 0);
     else if (key_off) want(0, 0);
     else if (pick && combo(b, was, MT_PAD_RIGHT)) cycle(1);
@@ -995,7 +1024,7 @@ static void keep_form(uint64_t P) {
         atomic_store(&g_form, 0);
         g_hop_until = 0;
         g_takeoff = g_descending = 0;
-        say("Play as Pokemon: the game turned you back (%s to transform again)", "ZL + L3");
+        say("Play as Pokemon: the game turned you back (%s to transform again)", turn_keys());
         return;
     }
     mt_logf(H, M, MT_LOG_INFO, "the game turned the player into form %u: back into %s (form %u)", cur, form_name(form), form);
@@ -1260,7 +1289,12 @@ CAVE2_FN static int swim_starts(uint64_t rec, uint64_t recs, uint32_t count, uin
         uint64_t tr = r64(tbl + 8 * k);
         uint8_t cmd[4] = {0};
         uint16_t to = 0;
+        uint8_t tk = 0;
         if (!tr || !rd(tr + 0x22, cmd, 4) || !r16(tr + 0xA, &to) || to >= count || cmd[0] != 0x0B) continue;
+        /* 1.7.18 test 3 (live, 2026-12-05): Totodile's moving swims (32 and 36, its swim into a wall) have 0x0B 9 / 8 to the WALK
+           and RUN on land (13, 26: out of the water), so a moving swim was taken for the swim idle, which has no jump: R did nothing
+           until the player stopped and the real idle (8) came back. The slow and fast starts must be swims. */
+        if (!motion_kind(r64(recs + 8ull * to), &tk) || tk != INFO_SWIMMING) continue;
         if (cmd[2] == 9 && !*slow) *slow = r64(recs + 8 * to);
         if (cmd[2] == 8 && !*fast) *fast = r64(recs + 8 * to);
     }
@@ -1396,6 +1430,31 @@ static uint64_t motion_cmd_target(uint64_t rec, uint8_t cmd, uint64_t recs, uint
     }
     return 0;
 }
+/* 1.7.18: R while swimming forward did nothing until the player stopped (user video + log 2026-12-05, Totodile). The surface the mod
+   keeps (g_sw_rest) is where the player floats while still (Totodile 3056-3062 under a water top of 3158), and its moving swims ride
+   lower (3036-3050): 1.7.9 took the press only within SWIM_UNDER_CM (10 cm) of that surface, so most presses while moving were
+   taken for "under water" and dropped. The jump now goes within SWIM_JUMP_UNDER_CM of it (a ZL dive passes that in a quarter of a
+   second); a press refused there is logged (once a second). */
+#define SWIM_JUMP_UNDER_CM 60.0f
+/* 1.7.18 test 2 (live, 2026-12-05, Totodile at 3056 under a water top of 3158): after a jump the swim restarts with the surface not
+   known ("swimming under water ... ZR rises to the surface": the feet-in edge comes a frame after the swim motion), and while it is
+   not known every forward jump was refused. The water's top from the world's cells does not depend on that: swimmers float 70-115 cm
+   under it, so within SWIM_JUMP_TOP_CM of it the jump goes too. */
+#define SWIM_JUMP_TOP_CM   160.0f
+static uint64_t g_sj_refused_at;
+CAVE3_FN static int swim_jump_near_top(float y) {
+    if (g_sw_known && y >= g_sw_rest - SWIM_JUMP_UNDER_CM) return 1;
+    if (g_sw_water > 0.0f && y >= g_sw_water - SWIM_JUMP_TOP_CM) return 1;
+#ifndef PAP_SWITCH
+    uint64_t now = now_ms();
+    if (now - g_sj_refused_at >= 1000) {
+        g_sj_refused_at = now;
+        mt_logf(H, M, MT_LOG_INFO, "swimming: R at %.0f: under water (the surface %.0f, %s; the water's top %.0f): no jump", y, g_sw_rest,
+                g_sw_known ? "known" : "looking for it", g_sw_water);
+    }
+#endif
+    return 0;
+}
 static int motion_has_cmd(uint64_t rec, uint8_t cmd) {   /* a transition of this motion takes this command (+0x22) */
     uint64_t tbl = rec ? r64(rec + 0x68) : 0;
     uint16_t first = 0, n = 0;
@@ -1475,7 +1534,7 @@ static void swim_tick(uint64_t P) {   /* cave 1 since 1.7.7 (cave 2 full) */
        stopped (user, 2026-12-01). Putting the player into the idle on the press worked from outside the game (re/live/swimjump.py)
        but not from here: the game has read the press before this tick, so it was gone. So a new R press at the surface in a swim
        without the jump starts the idle's jump itself: its target motion and the speed the game gives it. */
-    if (r_press && !zl && !combo && g_ss_idle && !g_sw_deep && !swim_under() && !motion_has_cmd(cur, SWIM_JUMP_CMD)) {
+    if (r_press && !zl && !combo && g_ss_idle && !g_sw_deep && !motion_has_cmd(cur, SWIM_JUMP_CMD) && swim_jump_near_top(y)) {
         uint64_t jump = motion_cmd_target(g_ss_idle, SWIM_JUMP_CMD, recs, count);
         if (jump) {
             uint32_t jid = 0;
@@ -1881,13 +1940,22 @@ static int end_human_zr(uint64_t P) {
     c.x[0] = ctl, c.x[1] = 1;
     return H->call_guest(MAIN + FN_END_ACTION, &c) == MT_OK && action_now(P) != ACT_HUMAN_ZR;
 }
+/* 1.7.18: a Pokemon with two of the abilities (Lanturn: Generate and Water). The one that acts on a placed object (Burn, Generate) when
+   an object stands at the cell in front (at the player's height, one lower or one higher), else the other (Water, Grow). */
+static uint64_t object_at(int x, int y, int z);
+CAVE3_FN static int ability_pick(int kind, int second, const Target *t) {
+    int on_obj = kind == AB_BURN || kind == AB_GENERATE, other_obj = second == AB_BURN || second == AB_GENERATE;
+    if (second < 0 || second >= AB_KINDS || on_obj == other_obj) return kind;
+    int obj = object_at(t->x, t->y, t->z) || object_at(t->x, t->y - 1, t->z) || object_at(t->x, t->y + 1, t->z);
+    return obj == on_obj ? kind : second;
+}
 static void ability_start(uint64_t P, uint64_t now) {
-    int kind = atomic_load(&g_ability), ok;
+    int kind = atomic_load(&g_ability), ok, second = -1;
     uint16_t a = action_now(P), form = atomic_load(&g_form);
     Target t;
     if (kind < 0) {   /* Auto: the Pokemon's own ability */
         for (int i = 0; i < ABILITY_COUNT; i++)
-            if (ABILITY_OF[i].id == form) kind = ABILITY_OF[i].ability;
+            if (ABILITY_OF[i].id == form) kind = ABILITY_OF[i].ability, second = ABILITY_OF[i].second;
         if (kind < 0) {
 #ifndef PAP_SWITCH
             char m[120];
@@ -1912,6 +1980,7 @@ static void ability_start(uint64_t P, uint64_t now) {
         mt_logf(H, M, MT_LOG_WARN, "ability %s: no position or facing from the game", AB_NAMES[kind]);
         return;
     }
+    kind = ability_pick(kind, second, &t);
     static const uint16_t ACT[] = {ACT_GROW, ACT_BURN, ACT_WATER, ACT_GENERATE};
     g_ab_bubble = kind == AB_WATER && sludge_at(t.x, t.y, t.z);   /* sludge not bubbled yet: Bubble it, else the Water Gun */
     ok = request_action(P, g_ab_bubble ? ACT_BUBBLE : ACT[kind]);
@@ -3210,8 +3279,8 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
     }
     read_settings();
     H->on_config_changed(M, on_config, NULL);
-    mt_logf(H, M, MT_LOG_INFO, "ready: ZL + L3 turns into %s and back, ZL + D-pad Left / Right picks another, %s or ZL + R3 opens the list; "
-            "ZR or ZL + D-pad Down uses the ability (%s%s)", form_name(atomic_load(&g_selected)), H->config_string(M, "key_menu"),
+    mt_logf(H, M, MT_LOG_INFO, "ready: %s turns into %s and back, ZL + D-pad Left / Right picks another, %s or ZL + R3 opens the list; "
+            "ZR or ZL + D-pad Down uses the ability (%s%s)", turn_keys(), form_name(atomic_load(&g_selected)), H->config_string(M, "key_menu"),
             atomic_load(&g_ability) < 0 ? "the Pokemon's own" : AB_NAMES[atomic_load(&g_ability)], atomic_load(&g_abilities) ? "" : ", off");
     return MT_OK;
 }

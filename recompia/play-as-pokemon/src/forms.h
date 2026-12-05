@@ -7,7 +7,7 @@
 #define PAP_NAME(s) , s
 #define PAP_NAME_FIELD const char *name;
 #endif
-#define DEFAULT_FORM 70  /* Ditto */
+#define DEFAULT_FORM 292  /* Cramorant */
 #define LIST_A_L "A to L"
 #define LIST_M_Z "M to Z"
 #define LIST_EXPERIMENTAL "Experimental forms"
@@ -401,130 +401,160 @@ static const struct { unsigned short id; PAP_NAME_FIELD } FORMS[] = {
     {325 PAP_NAME("Sand-covered tower (huge)")},
     {323 PAP_NAME("Team Rocket tower (huge)")},
 };
-#define ABILITY_COUNT 124
-static const struct { unsigned short id; unsigned char ability; } ABILITY_OF[] = {   /* ability: AB_GROW, AB_BURN, AB_WATER */
-    {129, 0},  /* Bellossom: Grow */
-    {56, 0},  /* Bellsprout: Grow */
-    {27, 0},  /* Bulbasaur: Grow */
-    {237, 0},  /* Cacnea: Grow */
-    {238, 0},  /* Cacturne: Grow */
-    {103, 0},  /* Dartrix: Grow */
-    {104, 0},  /* Decidueye: Grow */
-    {34, 0},  /* Exeggcute: Grow */
-    {65, 0},  /* Exeggutor: Grow */
-    {191, 0},  /* Floragato: Grow */
-    {119, 0},  /* Gloom: Grow */
-    {38, 0},  /* Ivysaur: Grow */
-    {96, 0},  /* Leafeon: Grow */
-    {192, 0},  /* Meowscarada: Grow */
-    {118, 0},  /* Oddish: Grow */
-    {102, 0},  /* Rowlet: Grow */
-    {256, 0},  /* Serperior: Grow */
-    {255, 0},  /* Servine: Grow */
-    {254, 0},  /* Snivy: Grow */
-    {190, 0},  /* Sprigatito: Grow */
-    {21, 0},  /* Tangela: Grow */
-    {29, 0},  /* Tangrowth: Grow */
-    {39, 0},  /* Venusaur: Grow */
-    {17, 0},  /* Victreebel: Grow */
-    {120, 0},  /* Vileplume: Grow */
-    {57, 0},  /* Weepinbell: Grow */
-    {7, 1},  /* Arcanine: Burn */
-    {294, 1},  /* Armarouge: Burn */
-    {227, 1},  /* Blaziken: Burn */
-    {303, 1},  /* Carkol: Burn */
-    {295, 1},  /* Ceruledge: Burn */
-    {138, 1},  /* Chandelure: Burn */
-    {293, 1},  /* Charcadet: Burn */
-    {3, 1},  /* Charizard: Burn */
-    {40, 1},  /* Charmander: Burn */
-    {41, 1},  /* Charmeleon: Burn */
-    {159, 1},  /* Cinderace: Burn */
-    {304, 1},  /* Coalossal: Burn */
-    {226, 1},  /* Combusken: Burn */
-    {274, 1},  /* Cyndaquil: Burn */
-    {172, 1},  /* Entei: Burn */
-    {73, 1},  /* Flareon: Burn */
-    {51, 1},  /* Growlithe: Burn */
-    {137, 1},  /* Lampent: Burn */
-    {316, 1},  /* Larvesta: Burn */
-    {136, 1},  /* Litwick: Burn */
-    {86, 1},  /* Magby: Burn */
-    {68, 1},  /* Magmar: Burn */
-    {95, 1},  /* Magmortar: Burn */
-    {166, 1},  /* Ninetales: Burn */
-    {275, 1},  /* Quilava: Burn */
-    {158, 1},  /* Raboot: Burn */
-    {302, 1},  /* Rolycoly: Burn */
-    {157, 1},  /* Scorbunny: Burn */
-    {225, 1},  /* Torchic: Burn */
-    {176, 1},  /* Torkoal: Burn */
-    {276, 1},  /* Typhlosion: Burn */
-    {301, 1},  /* Volcanion: Burn */
-    {317, 1},  /* Volcarona: Burn */
-    {165, 1},  /* Vulpix: Burn */
-    {219, 2},  /* Azumarill: Water */
-    {228, 2},  /* Azurill: Water */
-    {43, 2},  /* Blastoise: Water */
-    {292, 2},  /* Cramorant: Water */
-    {124, 2},  /* Dragonair: Water */
-    {125, 2},  /* Dragonite: Water */
-    {123, 2},  /* Dratini: Water */
-    {116, 2},  /* Empoleon: Water */
-    {108, 2},  /* Froakie: Water */
-    {109, 2},  /* Frogadier: Water */
-    {251, 2},  /* Gastrodon: Water */
-    {141, 2},  /* Goodra: Water */
-    {139, 2},  /* Goomy: Water */
-    {110, 2},  /* Greninja: Water */
-    {121, 2},  /* Gyarados: Water */
-    {28, 2},  /* Lapras: Water */
-    {161, 2},  /* Lombre: Water */
-    {160, 2},  /* Lotad: Water */
-    {162, 2},  /* Ludicolo: Water */
-    {218, 2},  /* Marill: Water */
-    {279, 2},  /* Pelipper: Water */
-    {114, 2},  /* Piplup: Water */
-    {203, 2},  /* Politoed: Water */
-    {200, 2},  /* Poliwag: Water */
-    {201, 2},  /* Poliwhirl: Water */
-    {202, 2},  /* Poliwrath: Water */
-    {115, 2},  /* Prinplup: Water */
-    {249, 2},  /* Shellos: Water */
-    {140, 2},  /* Sliggoo: Water */
-    {60, 2},  /* Slowbro: Water */
-    {82, 2},  /* Slowking: Water */
-    {30, 2},  /* Slowpoke: Water */
-    {4, 2},  /* Squirtle: Water */
-    {173, 2},  /* Suicune: Water */
-    {71, 2},  /* Vaporeon: Water */
-    {42, 2},  /* Wartortle: Water */
-    {278, 2},  /* Wingull: Water */
-    {217, 3},  /* Ampharos: Generate */
-    {143, 3},  /* Charjabug: Generate */
-    {67, 3},  /* Electabuzz: Generate */
-    {94, 3},  /* Electivire: Generate */
-    {152, 3},  /* Electrode: Generate */
-    {85, 3},  /* Elekid: Generate */
-    {216, 3},  /* Flaaffy: Generate */
-    {72, 3},  /* Jolteon: Generate */
-    {332, 3},  /* Kilowattrel: Generate */
-    {19, 3},  /* Magnemite: Generate */
-    {61, 3},  /* Magneton: Generate */
-    {93, 3},  /* Magnezone: Generate */
-    {215, 3},  /* Mareep: Generate */
-    {231, 3},  /* Minun: Generate */
-    {149, 3},  /* Pawmi: Generate */
-    {150, 3},  /* Pawmo: Generate */
-    {151, 3},  /* Pawmot: Generate */
-    {78, 3},  /* Pichu: Generate */
-    {2, 3},  /* Pikachu: Generate */
-    {230, 3},  /* Plusle: Generate */
-    {45, 3},  /* Raichu: Generate */
-    {171, 3},  /* Raikou: Generate */
-    {147, 3},  /* Toxel: Generate */
-    {148, 3},  /* Toxtricity: Generate */
-    {144, 3},  /* Vikavolt: Generate */
-    {33, 3},  /* Voltorb: Generate */
-    {331, 3},  /* Wattrel: Generate */
+#define ABILITY_COUNT 154
+static const struct { unsigned short id; unsigned char ability, second; } ABILITY_OF[] = {   /* AB_GROW, AB_BURN, AB_WATER, AB_GENERATE; second 0xFF: none */
+    {398, 0, 255},  /* Appletun: Grow */
+    {396, 0, 255},  /* Applin: Grow */
+    {129, 0, 255},  /* Bellossom: Grow */
+    {56, 0, 255},  /* Bellsprout: Grow */
+    {27, 0, 255},  /* Bulbasaur: Grow */
+    {237, 0, 255},  /* Cacnea: Grow */
+    {238, 0, 255},  /* Cacturne: Grow */
+    {371, 0, 255},  /* Corsola: Grow */
+    {103, 0, 255},  /* Dartrix: Grow */
+    {104, 0, 255},  /* Decidueye: Grow */
+    {393, 0, 255},  /* Dhelmise: Grow */
+    {402, 0, 255},  /* Dipplin: Grow */
+    {34, 0, 255},  /* Exeggcute: Grow */
+    {65, 0, 255},  /* Exeggutor: Grow */
+    {397, 0, 255},  /* Flapple: Grow */
+    {191, 0, 255},  /* Floragato: Grow */
+    {119, 0, 255},  /* Gloom: Grow */
+    {328, 0, 255},  /* Hoppip: Grow */
+    {38, 0, 255},  /* Ivysaur: Grow */
+    {330, 0, 255},  /* Jumpluff: Grow */
+    {96, 0, 255},  /* Leafeon: Grow */
+    {192, 0, 255},  /* Meowscarada: Grow */
+    {118, 0, 255},  /* Oddish: Grow */
+    {102, 0, 255},  /* Rowlet: Grow */
+    {256, 0, 255},  /* Serperior: Grow */
+    {255, 0, 255},  /* Servine: Grow */
+    {329, 0, 255},  /* Skiploom: Grow */
+    {254, 0, 255},  /* Snivy: Grow */
+    {190, 0, 255},  /* Sprigatito: Grow */
+    {21, 0, 255},  /* Tangela: Grow */
+    {29, 0, 255},  /* Tangrowth: Grow */
+    {39, 0, 255},  /* Venusaur: Grow */
+    {17, 0, 255},  /* Victreebel: Grow */
+    {120, 0, 255},  /* Vileplume: Grow */
+    {57, 0, 255},  /* Weepinbell: Grow */
+    {7, 1, 255},  /* Arcanine: Burn */
+    {294, 1, 255},  /* Armarouge: Burn */
+    {227, 1, 255},  /* Blaziken: Burn */
+    {303, 1, 255},  /* Carkol: Burn */
+    {295, 1, 255},  /* Ceruledge: Burn */
+    {138, 1, 255},  /* Chandelure: Burn */
+    {293, 1, 255},  /* Charcadet: Burn */
+    {3, 1, 255},  /* Charizard: Burn */
+    {40, 1, 255},  /* Charmander: Burn */
+    {41, 1, 255},  /* Charmeleon: Burn */
+    {159, 1, 255},  /* Cinderace: Burn */
+    {304, 1, 255},  /* Coalossal: Burn */
+    {226, 1, 255},  /* Combusken: Burn */
+    {274, 1, 255},  /* Cyndaquil: Burn */
+    {172, 1, 255},  /* Entei: Burn */
+    {73, 1, 255},  /* Flareon: Burn */
+    {372, 1, 255},  /* Frillish: Burn */
+    {370, 1, 255},  /* Frillish (2): Burn */
+    {51, 1, 255},  /* Growlithe: Burn */
+    {373, 1, 255},  /* Jellicent: Burn */
+    {374, 1, 255},  /* Jellicent (2): Burn */
+    {137, 1, 255},  /* Lampent: Burn */
+    {316, 1, 255},  /* Larvesta: Burn */
+    {136, 1, 255},  /* Litwick: Burn */
+    {86, 1, 255},  /* Magby: Burn */
+    {68, 1, 255},  /* Magmar: Burn */
+    {95, 1, 255},  /* Magmortar: Burn */
+    {166, 1, 255},  /* Ninetales: Burn */
+    {275, 1, 255},  /* Quilava: Burn */
+    {158, 1, 255},  /* Raboot: Burn */
+    {302, 1, 255},  /* Rolycoly: Burn */
+    {157, 1, 255},  /* Scorbunny: Burn */
+    {225, 1, 255},  /* Torchic: Burn */
+    {176, 1, 255},  /* Torkoal: Burn */
+    {276, 1, 255},  /* Typhlosion: Burn */
+    {301, 1, 255},  /* Volcanion: Burn */
+    {317, 1, 255},  /* Volcarona: Burn */
+    {165, 1, 255},  /* Vulpix: Burn */
+    {385, 2, 255},  /* Alomomola: Water */
+    {219, 2, 255},  /* Azumarill: Water */
+    {228, 2, 255},  /* Azurill: Water */
+    {43, 2, 255},  /* Blastoise: Water */
+    {292, 2, 255},  /* Cramorant: Water */
+    {124, 2, 255},  /* Dragonair: Water */
+    {125, 2, 255},  /* Dragonite: Water */
+    {123, 2, 255},  /* Dratini: Water */
+    {116, 2, 255},  /* Empoleon: Water */
+    {362, 2, 255},  /* Feebas: Water */
+    {108, 2, 255},  /* Froakie: Water */
+    {109, 2, 255},  /* Frogadier: Water */
+    {251, 2, 255},  /* Gastrodon: Water */
+    {252, 2, 255},  /* Gastrodon (2): Water */
+    {141, 2, 255},  /* Goodra: Water */
+    {139, 2, 255},  /* Goomy: Water */
+    {110, 2, 255},  /* Greninja: Water */
+    {121, 2, 255},  /* Gyarados: Water */
+    {341, 2, 255},  /* Horsea: Water */
+    {360, 2, 255},  /* Kingdra: Water */
+    {359, 2, 3},  /* Lanturn: Water and Generate */
+    {28, 2, 255},  /* Lapras: Water */
+    {161, 2, 255},  /* Lombre: Water */
+    {160, 2, 255},  /* Lotad: Water */
+    {162, 2, 255},  /* Ludicolo: Water */
+    {384, 2, 255},  /* Lumineon: Water */
+    {218, 2, 255},  /* Marill: Water */
+    {378, 2, 255},  /* Marshtomp: Water */
+    {363, 2, 255},  /* Milotic: Water */
+    {377, 2, 255},  /* Mudkip: Water */
+    {279, 2, 255},  /* Pelipper: Water */
+    {114, 2, 255},  /* Piplup: Water */
+    {203, 2, 255},  /* Politoed: Water */
+    {200, 2, 255},  /* Poliwag: Water */
+    {201, 2, 255},  /* Poliwhirl: Water */
+    {202, 2, 255},  /* Poliwrath: Water */
+    {342, 2, 255},  /* Popplio: Water */
+    {115, 2, 255},  /* Prinplup: Water */
+    {355, 2, 255},  /* Seadra: Water */
+    {249, 2, 255},  /* Shellos: Water */
+    {250, 2, 255},  /* Shellos (2): Water */
+    {140, 2, 255},  /* Sliggoo: Water */
+    {60, 2, 255},  /* Slowbro: Water */
+    {82, 2, 255},  /* Slowking: Water */
+    {30, 2, 255},  /* Slowpoke: Water */
+    {4, 2, 255},  /* Squirtle: Water */
+    {173, 2, 255},  /* Suicune: Water */
+    {71, 2, 255},  /* Vaporeon: Water */
+    {42, 2, 255},  /* Wartortle: Water */
+    {278, 2, 255},  /* Wingull: Water */
+    {217, 3, 255},  /* Ampharos: Generate */
+    {143, 3, 255},  /* Charjabug: Generate */
+    {358, 3, 255},  /* Chinchou: Generate */
+    {67, 3, 255},  /* Electabuzz: Generate */
+    {94, 3, 255},  /* Electivire: Generate */
+    {152, 3, 255},  /* Electrode: Generate */
+    {85, 3, 255},  /* Elekid: Generate */
+    {216, 3, 255},  /* Flaaffy: Generate */
+    {72, 3, 255},  /* Jolteon: Generate */
+    {332, 3, 255},  /* Kilowattrel: Generate */
+    {19, 3, 255},  /* Magnemite: Generate */
+    {61, 3, 255},  /* Magneton: Generate */
+    {93, 3, 255},  /* Magnezone: Generate */
+    {215, 3, 255},  /* Mareep: Generate */
+    {231, 3, 255},  /* Minun: Generate */
+    {149, 3, 255},  /* Pawmi: Generate */
+    {150, 3, 255},  /* Pawmo: Generate */
+    {151, 3, 255},  /* Pawmot: Generate */
+    {78, 3, 255},  /* Pichu: Generate */
+    {2, 3, 255},  /* Pikachu: Generate */
+    {399, 3, 255},  /* Pincurchin: Generate */
+    {230, 3, 255},  /* Plusle: Generate */
+    {45, 3, 255},  /* Raichu: Generate */
+    {171, 3, 255},  /* Raikou: Generate */
+    {368, 3, 255},  /* Stunfisk: Generate */
+    {147, 3, 255},  /* Toxel: Generate */
+    {148, 3, 255},  /* Toxtricity: Generate */
+    {260, 3, 255},  /* Toxtricity (2): Generate */
+    {144, 3, 255},  /* Vikavolt: Generate */
+    {33, 3, 255},  /* Voltorb: Generate */
+    {331, 3, 255},  /* Wattrel: Generate */
 };

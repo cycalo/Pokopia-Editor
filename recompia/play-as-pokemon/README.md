@@ -8,7 +8,7 @@ The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](h
 
 | Press | Does |
 |---|---|
-| **ZL + L3** (left stick click) | Turn into the chosen Pokémon; press again to turn back |
+| **ZL + L3** (left stick click) or **F4** | Turn into the chosen Pokémon; press again to turn back (F4 since 1.7.18) |
 | **F3** or **ZL + R3** | Open the list of all Pokémon and forms: Up / Down move, Left / Right move by 10, L / R jump to the next letter, A or Enter chooses, B or Esc closes |
 | **ZL + D-pad Left / Right** | Pick the previous / next Pokémon (A to Z). While transformed you change as soon as you stop flicking through. Not while you hold something to place: the game rotates it with them (1.7.1) |
 | **ZR** as a flying Pokémon | Take off; tap to rise a little, hold to keep rising faster |
@@ -23,15 +23,15 @@ The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](h
 | **D-pad Up** facing a resident | Ask it to follow you, as the human does; **hold D-pad Up** to send your followers back (1.7.7) |
 | **D-pad Down** | Open the list of your Pokémon's emotes: Up / Down move, Left / Right move by 10, A plays (the list stays open), B closes (1.7.7). The right stick still turns the camera while it is open, and it doesn't open with an item in hand or in the game's menus (1.7.8) |
 
-Keyboard players can also set a key for "turn into", "turn back" and the ability, and change the F3 key, in the mod's settings.
+Keyboard players can change the F3 and F4 keys, and set a key for "turn into" only, "turn back" only and the ability, in the mod's settings.
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.7.17.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.7.18.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, and 1.7.17 adds `swim_cond`, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond` and 1.7.18 adds none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.7.17 started` and `[play_as_pokemon] ready: ZL + L3 turns into Ditto and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.7.18 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -59,14 +59,14 @@ A transformed Pokémon can use its town specialty: press **ZR**, or **ZL + D-pad
 
 | Ability | Pokémon | Does |
 |---|---|---|
-| **Grow** | Bulbasaur, Oddish, Snivy, Rowlet, ... (26) | The crops and plants in front of you grow a stage, each once, as when a resident uses Grow |
-| **Burn** | Charmander, Vulpix, Torchic, Litwick, ... (34) | The object in front of you is burnt: a campfire lights |
-| **Water** | Squirtle, Piplup, Marill, Lapras, ... (37) | Sludge that is not bubbled yet (Bleak Beach) gets Bubbled, with the Bubble animation. Otherwise the Water Gun: it waters soil and plants, washes bubbled sludge away and puts out burning items in front of you (1.7.13) |
-| **Generate** | Pikachu, Pawmi, Mareep, Magnemite, ... (27) | The light or machine in front of you is powered |
+| **Grow** | Bulbasaur, Oddish, Snivy, Rowlet, Corsola, Applin, ... (35) | The crops and plants in front of you grow a stage, each once, as when a resident uses Grow |
+| **Burn** | Charmander, Vulpix, Torchic, Litwick, Frillish, ... (38) | The object in front of you is burnt: a campfire lights |
+| **Water** | Squirtle, Piplup, Marill, Lapras, Mudkip, Horsea, ... (50) | Sludge that is not bubbled yet (Bleak Beach) gets Bubbled, with the Bubble animation. Otherwise the Water Gun: it waters soil and plants, washes bubbled sludge away and puts out burning items in front of you (1.7.13) |
+| **Generate** | Pikachu, Pawmi, Mareep, Magnemite, Chinchou, Stunfisk, ... (32) | The light or machine in front of you is powered |
 
 The setting **Ability** is `Auto` by default: each Pokémon uses its own specialty. Pick Grow, Burn, Water or Generate there to use that one with any Pokémon. A Pokémon without one of these says so when you press the button. Flying Pokémon with one of these (Charizard: Burn and Fly) fly with ZR and use the other with ZL + D-pad Down.
 
-Burn, Generate and Bubble act as one of the Pokémon living in the area (the game only lets a town Pokémon light a campfire), so a Pokémon must live where you are. The other specialties (Chop, Crush, Recycle, Search, ...) are not in yet: the game does those inside each Pokémon's job routine, not as an effect the mod can call. Which Pokémon has which specialty comes from the lists on pokopialab.com.
+Burn, Generate and Bubble act as one of the Pokémon living in the area (the game only lets a town Pokémon light a campfire), so a Pokémon must live where you are. The other specialties (Chop, Crush, Recycle, Search, ...) are not in yet: the game does those inside each Pokémon's job routine, not as an effect the mod can call. Which Pokémon has which specialty comes from the lists on pokopialab.com and, since 1.7.18, Serebii's for the Bubbly Basin Pokémon and the others those lists missed (Corsola, Dhelmise, the Horsea and Chinchou lines, Mudkip, Popplio, Frillish, Stunfisk, Pincurchin, Feebas, Applin, Hoppip, ...). Lanturn has two: Generate on a light or machine in front of you, Water otherwise.
 
 Press the button once you have finished transforming: a press during the transformation is ignored (`busy` in `pkp.log`).
 
@@ -91,6 +91,8 @@ A Pokémon that can't swim in the game (Charizard, for example) is untested in d
 **Totodile couldn't swim** (fixed in 1.7.17): as Totodile you sank and walked on the bottom of deep water, although resident Totodile swim. The game did put you into its swim state, but every way into Totodile's swim animations also checks animation condition 0xAF, which only asks residents and is always false for a player. A new hook point, `swim_cond` (`main+0x6F6150`), answers it for your Pokémon (and other players shown as one) as for a resident that swims. It works for every Pokémon whose animations use that check, not only Totodile. `pkp.log` has no line for it. Tested in game.
 
 **Jumping while swimming forward** (fixed in 1.7.9): only a Pokémon's swim idle has a jump; its moving swim animations have none, so R (jump) did nothing until you stopped. Now R while swimming forward at the surface starts the swim idle's jump itself, with the same upward speed the game gives it (`pkp.log`: `swimming: R while moving: the swim idle's jump (motion N)`).
+
+**Jumping while swimming forward, again** (fixed in 1.7.18): R while moving often still did nothing until you stopped (Totodile, worst after swimming into a wall). Three causes: some moving swims (Totodile's swim into a wall and its held fast swim) can start the walk and run on land, so the mod took one of them for the swim idle, which has no jump; after a jump back into the water the mod often lost where the surface was and refused the jump; and a moving swim rides 10 to 25 cm lower than the still one, beyond the 10 cm the mod allowed. Now only swims count for the idle, and the jump goes within 60 cm of the surface or 160 cm of the water's top (read from the world's blocks). A press refused there is logged: `swimming: R at Y: under water (...): no jump`.
 
 **Jumping out of the water** (1.7.11): the swim jump only rose about half a metre (the game's own swim jump, and the mod's while swimming forward), so Pokémon that swim low in the water couldn't reach the shore. Now it rises as high as the jump on land (`pkp.log`: `swimming: the jump out of the water as high as on land (speed 8.41 -> 13.17)`). Tested in game.
 
