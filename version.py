@@ -8,6 +8,8 @@ VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
     ('1.10.1', 'Recompia saves and game files are found in any install folder'),
+    ('Play as Pokemon 1.7.18', 'F4 transforms and turns back (Recompia) · Bubbly Basin Pokémon use their abilities · '
+                               'Lanturn: Generate and Water · jumping while swimming forward fixed · Cramorant by default'),
     ('3D island view', 'Press 3 on the Island Map · build walls, bridges and tunnels in 3D · place and drag objects · '
                        "see the game's own 3D models"),
     ('New layout', 'Pages grouped as Save · Player · Island · Extras · Item Catalog is part of the Bag · '
