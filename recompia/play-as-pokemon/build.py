@@ -158,6 +158,7 @@ def write_mod_toml(a_l, m_z, exp):
         'homepage = "https://github.com/cycalo/Pokopia-Editor"',
         'loader = ">=0.6.0 <1.0.0"',
         'game = ["2.0.1"]',
+        'platforms = ["windows-x64", "linux-x64"]   # the libraries in bin/',
         'affects = "gameplay"',
         '',
         '[[settings]]',
