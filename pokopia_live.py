@@ -1,4 +1,4 @@
-"""Talk to a running Pokopia in a yuzu-family emulator (Windows only): change the player's form while playing.
+"""Talk to a running Pokopia in a yuzu-family emulator (Windows and Linux): change the player's form while playing.
 
 The emulator maps the game's memory into its own process in one block ("fastmem"), so a game address is at
 host address = arena + game address. This module finds that block, checks that the mod's patch is loaded,
@@ -6,7 +6,7 @@ and writes the same few values the mod's button-combo cheat writes. It never tou
 
 Offsets are for Pokopia 2.0.0, update 655360 (build 76A489F3BD3642FA), the build the mods are made for.
 """
-import ctypes, hashlib, struct, subprocess, sys
+import ctypes, hashlib, os, struct, subprocess, sys
 
 import pokopia_extras as px
 
@@ -52,6 +52,8 @@ def _kernel32():
 
 def emulator_pids():
     """[(pid, exe name)] of running Switch emulators."""
+    if sys.platform.startswith('linux'):
+        return px.linux_emulator_pids()
     if sys.platform != 'win32':
         return []
     try:
@@ -156,6 +158,70 @@ class Game:
         self.write(p + P_GO, b'\x01')
 
 
+class LinuxGame(Game):
+    """The same game, read and written through /proc/<pid>/mem with the user's own rights (Linux support by
+    frinimini, see CREDITS.md). Linux only lets a process do that to its own children unless ptrace_scope is 0,
+    which is why the Mods page can start the emulator."""
+
+    def close(self):
+        if self.handle is not None:
+            os.close(self.handle)
+            self.handle = None
+
+    def read(self, addr, n):
+        try:
+            data = os.pread(self.handle, n, self.arena + addr)
+        except OSError as e:
+            raise LiveError('Lost contact with the game. Is it still running?') from e
+        if len(data) != n:
+            raise LiveError('Could not read the game\'s memory.')
+        return data
+
+    def write(self, addr, data):
+        try:
+            n = os.pwrite(self.handle, data, self.arena + addr)
+        except OSError as e:
+            raise LiveError('Could not write to the game. Is it still running?') from e
+        if n != len(data):
+            raise LiveError('Could not write to the game\'s memory.')
+
+
+def _attach_linux(pid, exe):
+    try:
+        handle = os.open(f'/proc/{pid}/mem', os.O_RDWR)
+    except PermissionError as e:
+        raise LiveError('Linux did not allow access to the emulator. Start it from the Mods page '
+                        '(Launch emulator) so the editor may read it.') from e
+    except FileNotFoundError:
+        return None
+    try:
+        with open(f'/proc/{pid}/maps') as maps:
+            for line in maps:
+                fields = line.split()
+                if len(fields) < 2 or not fields[1].startswith('r'):
+                    continue
+                base, end = (int(v, 16) for v in fields[0].split('-'))
+                if end - base < 0x100:
+                    continue
+                try:
+                    if hashlib.sha256(os.pread(handle, 0x100, base)).hexdigest() != HEAD_SHA256:
+                        continue
+                    ptr = os.pread(handle, 8, base + SELF_PTR[0])
+                    if len(ptr) != 8:
+                        continue
+                    main = struct.unpack('<Q', ptr)[0] - SELF_PTR[1]
+                    game = LinuxGame(None, handle, pid, exe, base - main, main)
+                    if main > 0 and game.alive():
+                        handle = None  # the game owns it now
+                        return game
+                except OSError:
+                    continue  # mappings can go away while the emulator runs
+    finally:
+        if handle is not None:
+            os.close(handle)
+    return None
+
+
 def _attach(k, pid, exe):
     handle = k.OpenProcess(PROCESS_ACCESS, False, pid)
     if not handle:
@@ -182,15 +248,26 @@ def _attach(k, pid, exe):
 
 def connect():
     """Find the running game. Raises LiveError with the reason when it can't."""
-    if sys.platform != 'win32':
-        raise LiveError('Changing form while playing only works on Windows.')
+    linux = sys.platform.startswith('linux')
+    if sys.platform != 'win32' and not linux:
+        raise LiveError('Changing form while playing works on Windows and Linux.')
     pids = emulator_pids()
     if not pids:
         raise LiveError('No emulator is running.')
-    k = _kernel32()
+    k = None if linux else _kernel32()
+    errors = []
     for pid, exe in pids:
-        game = _attach(k, pid, exe)
+        if linux:
+            try:
+                game = _attach_linux(pid, exe)
+            except (LiveError, OSError) as e:  # keep looking: another emulator process may be the one
+                errors.append(f'{exe}: {e}')
+                continue
+        else:
+            game = _attach(k, pid, exe)
         if game:
             return game
+    if errors:
+        raise LiveError(' '.join(errors))
     raise LiveError('An emulator is running, but Pokopia 2.0.0 (update 655360) was not found in it. '
                     'Start the game first. Emulators other than the Yuzu family are not supported.')

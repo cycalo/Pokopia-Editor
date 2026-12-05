@@ -207,7 +207,7 @@ class OverviewPage(Page):
 
     def open_folder(self):
         if self.app.save:
-            os.startfile(self.app.save.folder)
+            W.open_path(self.app.save.folder)
 
     def quick_action(self, key):
         c, a = self.c, self.app

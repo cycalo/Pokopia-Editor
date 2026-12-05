@@ -31,6 +31,16 @@ If your save isn't found, click **Open → Browse for a folder**.
 > If Windows shows *"Windows protected your PC"*, click **More info → Run anyway**.
 > The warning appears because the app is new and unsigned.
 
+### 🐧 Linux <sub>(experimental)</sub>
+
+1. Download `PokopiaEditor-<version>-x86_64.AppImage` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest).
+2. `chmod +x PokopiaEditor-*.AppImage`, then run it. x86-64, Ubuntu 22.04 or newer (or a distro of the same age).
+
+- Saves, mods and the 3D view work as on Windows. Settings are in `~/.config/pokopia-editor`.
+- **Transform** on the Mods page needs the editor to start the emulator: press **Launch emulator** there and pick it.
+  Linux only lets a program read the memory of programs it started.
+- Supported emulators as above, plus Lichii. Linux support builds on work by frinimini ([credits](CREDITS.md)).
+
 ---
 
 ## ✨ What you can do
@@ -220,6 +230,10 @@ py -m PyInstaller PokopiaEditor.spec --noconfirm
 ```
 
 The exe stores its settings in `%APPDATA%\Pokopia Editor`.
+
+Linux: `sudo apt install python3-venv libpython3-dev`, `python3 -m venv .build-venv && .build-venv/bin/pip install -r packaging/requirements-linux.txt`, then
+`bash tools/build_appimage.sh` (needs [appimagetool](https://github.com/AppImage/appimagetool)). The
+**Linux AppImage** GitHub workflow builds it on Ubuntu 22.04 and attaches it to each release.
 
 </details>
 
