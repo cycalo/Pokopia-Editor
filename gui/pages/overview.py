@@ -169,6 +169,17 @@ class OverviewPage(Page):
             return None
         return next((e['folder'] for e in rows if (e['emulator'] == 'Recompia') == (kind == 'recompia')), None)
 
+    @staticmethod
+    def not_found(kind):
+        """Why there is no save of one kind: none at all, or only saves from another game version."""
+        name = 'Recompia' if kind == 'recompia' else 'emulator'
+        try:
+            other = any(not e['supported'] and (e['emulator'] == 'Recompia') == (kind == 'recompia')
+                        for e in px.find_saves())
+        except Exception:
+            other = False
+        return f'Only {name} saves from another game version found.' if other else f'No {name} save found.'
+
     def use_save(self, key):
         """Switch to the emulator's or Recompia's save now, and open that one at the next start too."""
         a = self.app
@@ -176,9 +187,8 @@ class OverviewPage(Page):
         a.write_settings()
         if key != 'last':
             f = self.newest(key)
-            kind = 'Recompia' if key == 'recompia' else 'emulator'
             if not f:
-                a.toast(f'No {kind} save found.', 'err')
+                a.toast(self.not_found(key), 'err')
             elif not a.save or os.path.normcase(f) != os.path.normcase(a.save.folder):
                 if a.discard_ok():
                     a.load(f)
@@ -191,9 +201,8 @@ class OverviewPage(Page):
             self.start_note.setText('Opens the save you used last time.')
             return
         f = self.newest(key)
-        kind = 'Recompia' if key == 'recompia' else 'emulator'
         fm = self.start_note.fontMetrics()
-        self.start_note.setText(fm.elidedText(f'Next start: {f}', Qt.ElideMiddle, 520) if f else f'No {kind} save found.')
+        self.start_note.setText(fm.elidedText(f'Next start: {f}', Qt.ElideMiddle, 520) if f else self.not_found(key))
         self.start_note.setToolTip(f or '')
 
     def open_folder(self):

@@ -381,15 +381,17 @@ def normalize(path):
 
 
 def recompia_romfs():
-    """romfs folders Recompia is set up with: the "romfs =" line of <drive>/Recomp Library/recompia/pkp.ini."""
+    """romfs folders Recompia is set up with: the "romfs =" line of each install's pkp.ini, then the launcher's
+    dump folder."""
     out = []
     try:
         import pokopia_extras as px
-        drives = px._drives()
+        dirs = px.recompia_dirs()
+        dumps = px.recompia_launcher_info()[1]
     except Exception:
-        drives = []
-    for d in drives:
-        ini = os.path.join(d, 'Recomp Library', 'recompia', 'pkp.ini')
+        dirs, dumps = [], []
+    for d in dirs:
+        ini = os.path.join(d, 'pkp.ini')
         try:
             with open(ini, encoding='utf-8', errors='replace') as f:
                 lines = f.read().splitlines()
@@ -401,6 +403,10 @@ def recompia_romfs():
                 r = normalize(v.strip().strip('"'))
                 if r and r not in out:
                     out.append(r)
+    for d in dumps:
+        r = normalize(d)
+        if r and r not in out:
+            out.append(r)
     return out
 
 

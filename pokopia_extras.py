@@ -563,9 +563,6 @@ def _walk_for_saves(root, max_depth=8):
         dirs[:] = [d for d in dirs if d not in ('G00', 'B00', 'S00') and not d.startswith('.')]
 
 
-RECOMPIA_SAVE = os.path.join('Recomp Library', 'recompia', 'save', 'account')
-
-
 def _drives():
     """Fixed and removable drive roots on Windows (no CD drives); the home folder elsewhere."""
     if sys.platform != 'win32':
@@ -584,11 +581,63 @@ def _drives():
     return out
 
 
+def _launcher_config_dirs():
+    """Where the Recomp launchers keep their settings (%APPDATA% on Windows, ~/.config elsewhere)."""
+    if sys.platform == 'win32':
+        roots = [os.environ.get('APPDATA', '')]
+    else:
+        roots = [os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')]
+    return [r for r in roots if r]
+
+
+def _read_json(path):
+    try:
+        import json
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def recompia_launcher_info():
+    """(install folders, game-file folders) the Recomp launchers have on record for Recompia."""
+    installs, dumps = [], []
+    for root in _launcher_config_dirs():
+        lib = _read_json(os.path.join(root, 'com.recomplauncher.app', 'library.json'))
+        if isinstance(lib, dict):
+            inst = (lib.get('installed') or {}).get('recompia') or {}
+            if isinstance(inst, dict) and inst.get('path'):
+                installs.append(inst['path'])
+            libdir = (lib.get('settings') or {}).get('library_dir')
+            if isinstance(libdir, str) and libdir:
+                installs.append(os.path.join(libdir, 'recompia'))
+        old = _read_json(os.path.join(root, 'org.pkp-recomp.launcher', 'launcher.json'))
+        if isinstance(old, dict):
+            if isinstance(old.get('renamed_in'), str) and old['renamed_in']:
+                installs.append(old['renamed_in'])
+            if isinstance(old.get('dump_dir'), str) and old['dump_dir']:
+                dumps.append(old['dump_dir'])
+    return installs, dumps
+
+
+def recompia_dirs():
+    """Every Recompia install folder found: the launchers' records first, then <drive>\\Recomp Library\\recompia."""
+    cands = recompia_launcher_info()[0] + [os.path.join(d, 'Recomp Library', 'recompia') for d in _drives()]
+    seen, out = set(), []
+    for c in cands:
+        c = os.path.normpath(c)
+        key = os.path.normcase(c)
+        if key not in seen and os.path.isdir(c):
+            seen.add(key)
+            out.append(c)
+    return out
+
+
 def recompia_saves():
-    """(folder, account) for every Recompia save: <drive>\\Recomp Library\\recompia\\save\\account\\<account>."""
+    """(folder, account) for every Recompia save: <recompia>\\save\\account\\<account>."""
     out = []
-    for d in _drives():
-        base = os.path.join(d, RECOMPIA_SAVE)
+    for d in recompia_dirs():
+        base = os.path.join(d, 'save', 'account')
         try:
             names = os.listdir(base)
         except OSError:
