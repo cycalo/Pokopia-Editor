@@ -17,6 +17,6 @@ WHATS_NEW = [
                             'headbutt fruit trees · swim, dive and jump out of the water'),
     ('Unlimited Crafting Storage Range 1.1', 'Portal Pods count too, at any distance'),
     ('Quests (experimental)', 'New page under Island · finish a quest that is stuck, for example after Link Play'),
-    ('Reinstall the mods', 'The Mods page shows them as outdated · everyone in Link Play needs Play as Pokemon 1.7.17'),
+    ('Reinstall the mods', 'The Mods page shows them as outdated · everyone in Link Play needs Play as Pokemon 1.7.18'),
 ]
 WHATS_NEW_PAGE = 'Mods'
