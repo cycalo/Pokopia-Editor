@@ -3,10 +3,11 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 10, 0)
+VERSION = (1, 10, 1)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('1.10.1', 'Recompia saves and game files are found in any install folder'),
     ('3D island view', 'Press 3 on the Island Map · build walls, bridges and tunnels in 3D · place and drag objects · '
                        "see the game's own 3D models"),
     ('New layout', 'Pages grouped as Save · Player · Island · Extras · Item Catalog is part of the Bag · '
