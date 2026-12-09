@@ -123,6 +123,10 @@ The game's emote wheel (D-pad Down) only has the human's emotes, which a Pokémo
 
 On the emulator / Switch there is no list (no message box): there, picking an emote in the game's wheel while transformed plays one of the Pokémon's emotes instead.
 
+## Elevators (1.7.19)
+
+After riding an elevator as a Pokémon you could not talk to anyone, and an invisible floor rose under you with every jump: you were still in the ride's mode, which the human's walk-out animation ends and a Pokémon doesn't have. Now the mod puts your Pokémon in front of the doors and ends that mode, as the game does for residents. `pkp.log` notes `elevator: <Pokémon> (form N) is out`.
+
 ## Talking to Pokémon
 
 Talking to most Pokémon makes the game turn you back into your usual character: the conversation needs it (the Pokémon that comment on your transformation don't). Since 1.2.2 the mod lets that happen and turns you back into your Pokémon when the conversation is over and you walk off.

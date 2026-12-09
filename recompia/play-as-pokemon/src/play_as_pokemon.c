@@ -3251,6 +3251,44 @@ CAVE3_FN static int h_bag_motion(MtHookCtx *c, void *u) {
     return MT_CONTINUE;
 }
 
+/* 1.7.19: getting out of an elevator (bug report 2026-12-07: after a ride no resident could be talked to, and an invisible floor rose
+   with every jump). The elevator platform (gimmick category 0x24, class vtable main+0x326EB28, state byte +0x64) puts the rider into
+   mode 0x13 (P+0x1EC2) for the ride. Getting out (state 6 -> 9) calls FUN_7100725B80 (w0 the rider's entity, x1 the spot in front of
+   the doors, w2 the way to face), which starts action 1098, the walk out. Nothing in the elevator takes mode 0x13 off the player again:
+   the only thing left that can is an animation's timeline event that sets the mode (main+0x6FD930), as the human's walk out must have.
+   A Pokemon has no such animation, so it stayed in the ride's mode for good. Residents get out without an animation: the elevator puts
+   them on the same spot and sets mode 2. The same here, for the transformed player, instead of the action (found in the code, not live). */
+#define P_MODE        0x1EC2   /* u8: the mode asked for (+0x1EC1 the current one): 2 normal, 0x13 riding an elevator */
+#define MODE_NORMAL   2
+#define MODE_ELEVATOR 0x13
+#define FN_SET_MODE   0x2740A0ull   /* (character, w1 mode, x2 0, w3 0) */
+#define FN_PUT_AT     0x2756E8ull   /* (s0 yaw, character, x1 position, 1, 1, 1, 0, 0, 0): as the elevator puts a resident out */
+static uint16_t player_motion_set(uint64_t P);
+CAVE3_FN static int h_elevator_out(MtHookCtx *c, void *u) {
+    (void)u;
+    static const float YAW[4] = {0.0f, 1.5707964f, 3.1415927f, -1.5707964f};   /* the game's own, by direction */
+    uint64_t P = player();
+    uint16_t cur = 0, idx = (uint16_t)H->reg_get(c, 0);
+    uint8_t mode = 0;
+    uint32_t dir = (uint32_t)H->reg_get(c, 2) & 0xFF;
+    MtCall k;
+    if (!P || idx == 0xFFFF || idx != player_motion_set(P) || dir > 3 || !r16(P + P_FORM_NOW, &cur) || !mod_form(cur)
+        || !rd(P + P_MODE, &mode, 1)) return MT_CONTINUE;
+    if (mode != MODE_ELEVATOR) {
+        mt_logf(H, M, MT_LOG_INFO, "elevator: getting out in mode %u (not the ride's): left to the game", mode);
+        return MT_CONTINUE;
+    }
+    memset(&k, 0, sizeof k);
+    k.x[0] = P, k.x[1] = H->reg_get(c, 1), k.x[2] = k.x[3] = k.x[4] = 1;
+    for (int i = 0; i < 4; i++) k.v[0][i] = ((const uint8_t *)&YAW[dir])[i];   /* s0 */
+    if (H->call_guest(MAIN + FN_PUT_AT, &k) != MT_OK) return MT_CONTINUE;
+    call(FN_SET_MODE, P, MODE_NORMAL, 0);
+    rd(P + P_MODE, &mode, 1);
+    mt_logf(H, M, MT_LOG_INFO, "elevator: %s (form %u) is out%s", form_name(cur), cur, mode == MODE_ELEVATOR ? ", but still in the ride's mode" : "");
+    H->reg_set(c, 0, 1);
+    return MT_HANDLED;
+}
+
 /* ---------------------------------------------------------------- entry */
 #ifndef PAP_SWITCH
 MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
@@ -3268,7 +3306,7 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
         {"attach", h_attach},           {"air_menu", h_air_menu}, {"drown", h_drown},
         {"can_dive", h_can_dive},       {"flag_get", h_flag_get}, {"place_motion", h_place_motion},
         {"emote", h_emote},             {"remote_motion", h_remote_motion}, {"air_act", h_air_act},
-        {"bag_motion", h_bag_motion},
+        {"bag_motion", h_bag_motion},   {"elevator_out", h_elevator_out},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
         int rc = H->hook(M, hooks[i].point, hooks[i].fn, NULL);
@@ -3318,4 +3356,5 @@ PAP_POINT(emote, h_emote)
 PAP_POINT(remote_motion, h_remote_motion)
 PAP_POINT(air_act, h_air_act)
 PAP_POINT(bag_motion, h_bag_motion)
+CAVE3_FN PAP_POINT(elevator_out, h_elevator_out)   /* cave 1 is full */
 #endif

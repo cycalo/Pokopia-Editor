@@ -1,7 +1,7 @@
 {
   "id": "play-as-pokemon",
   "name": "Play as Pokemon",
-  "version": "1.7.18",
+  "version": "1.7.19",
   "status": "experimental",
   "summary": "Play as any Pokémon and use its ability (fly, Grow, Burn, Water, Generate). Link Play: every player needs it.",
   "controls": [
