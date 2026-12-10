@@ -3,10 +3,12 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 10, 2)
+VERSION = (1, 10, 3)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('Island Map fixes', 'Undo and redo redraw the blocks they change · tool keys work after clicking a tool option · '
+                         'painted blocks show their colour · hover names the paint · wrong 3D models replaced'),
     ('Play as Pokemon 1.7.19', 'After an elevator ride as a Pokémon you can talk to residents again · no invisible floor when jumping'),
     ('1.10.1', 'Recompia saves and game files are found in any install folder'),
     ('Play as Pokemon 1.7.18', 'F4 transforms and turns back (Recompia) · Bubbly Basin Pokémon use their abilities · '
