@@ -7,6 +7,8 @@ VERSION = (1, 10, 3)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('Paint blocks', 'Pick a colour under the block list · Repaint only: recolour blocks you already built · '
+                     'Pick (I) takes the colour too'),
     ('Island Map fixes', 'Undo and redo redraw the blocks they change · tool keys work after clicking a tool option · '
                          'painted blocks show their colour · hover names the paint · wrong 3D models replaced'),
     ('Play as Pokemon 1.7.19', 'After an elevator ride as a Pokémon you can talk to residents again · no invisible floor when jumping'),
