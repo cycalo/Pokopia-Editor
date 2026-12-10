@@ -5266,13 +5266,19 @@ class MapPage(Page):
             self.after_edit()
 
     # ---------- hover / info ----------
+    @staticmethod
+    def block_at_name(isl, wx, y, wz, bid):
+        """A block's name, with its paint colour when it is painted."""
+        n = pi.cell_paint(isl.get_cell(wx, y, wz)) if y is not None and y != pi.NO_DATA else 0
+        return f'{pi.block_name(bid)}, painted {pi.PAINT_COLORS[n][0]}' if n else pi.block_name(bid)
+
     def hover_info(self, wx, wz, hit=None):
         v = self.view_data
         isl = v.isl
         if hit is not None and hit.y is not None:
             # 3D: the very block (or object) the pointer is on
             o = hit.obj
-            what = o.name if o else pi.block_name(hit.bid) if hit.bid is not None else ''
+            what = o.name if o else self.block_at_name(isl, hit.x, hit.y, hit.z, hit.bid) if hit.bid is not None else ''
             self.i_pos.setText(f'X {hit.x}   Y {hit.y}   Z {hit.z}   ·   {what}')
         else:
             col = isl.column(wx, wz)
@@ -5282,17 +5288,18 @@ class MapPage(Page):
                 self.i_obj.setText('')
                 return
             th, tid, fh, fid = col
+            ground = self.block_at_name(isl, wx, fh, wz, fid)
             if th != fh:
-                what = f'{pi.block_name(tid)} ({th - fh} deep) over {pi.block_name(fid)}'
+                what = f'{pi.block_name(tid)} ({th - fh} deep) over {ground}'
             else:
-                what = pi.block_name(fid)
+                what = ground
             if self.view_mode == 'layer':
                 y = self.view_y
                 st = isl.layer_state(wx, y, wz)
                 if st and st[0] == 'empty':
                     what = f'empty at Y {y}' + (f'  ·  {pi.block_name(tid)} {y - th} below' if th < y else '')
                 elif st:
-                    what = f'{"a placed object" if st[0] == "object" else pi.block_name(st[1])} at Y {y}'
+                    what = f'{"a placed object" if st[0] == "object" else self.block_at_name(isl, wx, y, wz, st[1])} at Y {y}'
                 self.i_pos.setText(f'X {wx}   Z {wz}   ·   {what}')
             else:
                 self.i_pos.setText(f'X {wx}   Y {fh}   Z {wz}   ·   {what}')
