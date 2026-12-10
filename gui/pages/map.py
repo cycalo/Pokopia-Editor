@@ -4003,12 +4003,12 @@ class MapPage(Page):
         self.paint_box.setVisible(bool(dye))
         if not dye:
             return
-        n = max(pi.paint_parts(o.item) or 3 for o in dye)        # not known: offer all three
-        if self.paint_part >= n:
-            self.paint_part = 0
-            self.paint_parts.button(0).setChecked(True)
+        # only the first colour: on placed objects the next fields of the extra word are not paint colours (in game
+        # 2026-12-10: a chair's "part 2 = 3" showed light grey, not blue), so Part 2 / Part 3 are hidden
+        self.paint_part = 0
+        self.paint_parts.button(0).setChecked(True)
         for k in range(3):
-            self.paint_parts.button(k).setVisible(n > 1 and k < n)
+            self.paint_parts.button(k).setVisible(False)
         part = self.paint_part
         vals = {o.paint[part] for o in dye}
         cur = next(iter(vals)) if len(vals) == 1 else 0
@@ -4025,7 +4025,6 @@ class MapPage(Page):
             notes.append(f'Has {pi.paint_label(cur)}; pick a colour to replace it.')
         if len(dye) < len(sel):
             notes.append(f'Applies to {len(dye)} of {len(sel)}: the others cannot be dyed.')
-        notes.append('Not tested in game yet.')
         self.paint_note.setText(' '.join(notes))
 
     def set_paint_part(self, k):
