@@ -115,6 +115,23 @@ class Look:
         self._tex[bid] = tex
         return tex
 
+    def painted(self, bid, paint, size=TEX):
+        """A block's top texture in paint colour `paint` (1-18): the paint, lighter and darker where the block's own
+        texture is (like the 3D view)."""
+        key = (bid & pi.ID_MASK, paint, size)
+        t = self._shaded.get(key)
+        if t is None:
+            base = self.texture(bid, size)
+            sw = paint_rgb(paint)
+            if base is None or sw is None:
+                return base
+            g = base.convert('L')
+            mean = max(1.0, sum(g.resize((1, 1), Image.BOX).tobytes()))
+            t = Image.merge('RGB', [g.point(lambda v, c=c: min(255, int(c * max(0.35, min(1.6, v / mean)))))
+                                    for c in sw])
+            self._shaded[key] = t
+        return t
+
     def color(self, bid, from_tex=True):
         """Average top colour of a block."""
         bid &= pi.ID_MASK
@@ -254,6 +271,25 @@ def _liquid_colour(depth, top_ids_img, near):
     return sea
 
 
+def painted_columns(isl, x0, z0, x1, z1, ids=None):
+    """{pixel index in the region (row by row): paint colour} of the columns whose top block is painted."""
+    W = isl.width
+    w = x1 - x0
+    if ids is None:
+        ids = _region_ids(isl.floor_id, W, x0, z0, x1, z1)
+    out = {}
+    takes, fh, get = pi.takes_paint, isl.floor_h, isl.get_cell
+    for i, b in enumerate(ids):
+        if b and takes(b):
+            px_, pz = x0 + i % w, z0 + i // w
+            h = fh[pz * W + px_]
+            if h != 255:
+                n = pi.cell_paint(get(px_ + isl.x0, h, pz + isl.z0))
+                if n:
+                    out[i] = n
+    return out
+
+
 def render_region(isl, x0, z0, x1, z1):
     """RGBA image of a region at one pixel per block (transparent where there is no island)."""
     L = look()
@@ -261,7 +297,15 @@ def render_region(isl, x0, z0, x1, z1):
     w, h = x1 - x0, z1 - z0
     lay = shade_layers(isl, x0, z0, x1, z1)
     table = L.table()
-    ground = Image.frombytes('RGB', (w, h), b''.join(map(table.__getitem__, _region_ids(isl.floor_id, W, x0, z0, x1, z1))))
+    ids = _region_ids(isl.floor_id, W, x0, z0, x1, z1)
+    ground = Image.frombytes('RGB', (w, h), b''.join(map(table.__getitem__, ids)))
+    # painted building blocks show their paint
+    gp = None
+    for i, n in painted_columns(isl, x0, z0, x1, z1, ids).items():
+        c = paint_rgb(n)
+        if c:
+            gp = gp or ground.load()
+            gp[i % w, i // w] = c
     # terrace shading
     ground = Image.composite(Image.new('RGB', (w, h), (12, 16, 22)), ground, lay['dark'])
     ground = Image.composite(Image.new('RGB', (w, h), (255, 252, 236)), ground, lay['light'])
@@ -367,13 +411,16 @@ def render_tile(isl, tx, tz, tex=TEX):
     lay = shade_layers(isl, x0, z0, x1, z1)
     img = Image.new('RGB', (TILE, TILE))
     fid = isl.floor_id
+    paint = painted_columns(isl, x0, z0, x1, z1)
+    rw = x1 - x0
     for z in range(z0, z1):
         row = z * W
         for x in range(x0, x1):
             p = row + x
             if isl.top_h[p] == 255:
                 continue
-            t = L.texture(fid[p], TEX)
+            n = paint.get((z - z0) * rw + (x - x0))
+            t = L.painted(fid[p], n, TEX) if n else L.texture(fid[p], TEX)
             if t is not None:
                 img.paste(t, ((x - x0) * TEX, (z - z0) * TEX))
     big = lambda im: im.resize((im.width * TEX, im.height * TEX), Image.NEAREST).crop((0, 0, TILE, TILE))

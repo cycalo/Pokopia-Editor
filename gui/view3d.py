@@ -59,7 +59,7 @@ def _lin(c):
 def _paint_base(bid, faces):
     """Mean linear brightness (1-255) of a paintable block's top and side textures, 0 for blocks that take no paint.
     Building blocks (walls, floors, pillars) keep a paint colour 1-18 in cell bits 11-15."""
-    if not faces or not pi.block_item(bid) or pi.block_kind(bid) not in (pi.K_TERRAIN, pi.K_BUILD):
+    if not faces or not pi.takes_paint(bid):
         return 0
     from PIL import Image
     tot = 0.0

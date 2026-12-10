@@ -174,6 +174,27 @@ def paintable_blocks():
     return [(b, it, k) for b, (it, k) in enumerate(_blocks()) if it and k in (K_TERRAIN, K_BUILD)]
 
 
+_TAKES_PAINT = None
+
+
+def takes_paint(bid):
+    """True for blocks that keep a paint colour in their cell (terrain and building blocks with an item)."""
+    global _TAKES_PAINT
+    if _TAKES_PAINT is None:
+        _TAKES_PAINT = bytearray(2048)
+        for b, _, _ in paintable_blocks():
+            _TAKES_PAINT[b] = 1
+    return bool(_TAKES_PAINT[bid & ID_MASK])
+
+
+def cell_paint(cell):
+    """Paint colour 1-18 of a block cell (bits 11-15, building blocks only), 0 for none."""
+    if not cell:
+        return 0
+    n = cell >> 11 & 0x1F
+    return n if 1 <= n <= 18 and takes_paint(cell) else 0
+
+
 def local_to_world(x, z, d, u, v):
     """Cell (u along the width, v along the depth) of an object anchored at (x, z) facing d."""
     if d == 0:
