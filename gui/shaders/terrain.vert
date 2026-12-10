@@ -2,13 +2,15 @@
 layout(location = 0) in uint a_rec;
 layout(location = 1) in uint a_info;      // ao | cell << 8
 
-layout(binding = 1) uniform sampler2D lut;   // 2048 x 4, row 0: texture layer of each block id (r + g * 256)
+layout(binding = 1) uniform sampler2D lut;   // 2048 x 4, row 0: texture layer of each block id (r + g * 256) and
+                                             // in alpha the texture's mean brightness if it takes paint; row 3: paint colours
 
 layout(location = 0) out vec3 v_uvl;
 layout(location = 1) out vec3 v_normal;
 layout(location = 2) out float v_ao;
 layout(location = 3) out vec3 v_pos;
 layout(location = 4) out float v_shade;
+layout(location = 5) out vec4 v_paint;       // rgb: linear paint colour, a: the block texture's mean brightness (0 = none)
 
 const float AO_LIGHT[4] = float[](1.0, 0.72, 0.52, 0.36);
 
@@ -45,5 +47,10 @@ void main() {
     v_ao = AO_LIGHT[int(occ)];
     v_pos = pos;
     v_shade = 0.93 + 0.14 * hash13(cell + vec3(0.37, 0.11, 0.73));
+    // painted building blocks keep a paint colour 1-18 in cell bits 11-15
+    uint paint = (a_info >> 19) & 31u;
+    v_paint = vec4(0.0);
+    if (paint >= 1u && paint <= 18u && l.a > 0.0)
+        v_paint = vec4(pow(texelFetch(lut, ivec2(int(paint), 3), 0).rgb, vec3(2.2)), l.a);
     gl_Position = f.viewProj * vec4(pos, 1.0);
 }

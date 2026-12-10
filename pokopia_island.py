@@ -286,7 +286,8 @@ class Island:
         self._undo, self._redo, self._op = [], [], []
         self._dirty_cols, self._objs_dirty = set(), False
         self._hab_dirty = self._relearn = False
-        self.cut = 127            # look-inside height: blocks and objects above it are ignored by the surface
+        self.last_dirty = set()   # columns changed since a view last took them (take_dirty)
+        self.cut = 127           # look-inside height: blocks and objects above it are ignored by the surface
         self._read_chunks()
         self._read_objects()
         self._learn_proxies()
@@ -792,7 +793,9 @@ class Island:
         return label
 
     def refresh(self):
-        """Bring the object list and surface back in step with the raw data. Returns the columns that changed."""
+        """Bring the object list and surface back in step with the raw data. Returns the columns that changed now;
+        they also collect in last_dirty until a view takes them, so a refresh made inside an edit, a commit, an
+        undo or a redo never hides them from the map."""
         if self._objs_dirty:
             self._read_objects()
         relearn, self._relearn = self._relearn, False
@@ -806,7 +809,13 @@ class Island:
             self._read_habitats()
         if relearn:
             self._make_zones()
-        self.last_dirty = cols
+        self.last_dirty |= cols
+        return cols
+
+    def take_dirty(self):
+        """Every column changed since the last call (for a view to redraw), after a refresh."""
+        self.refresh()
+        cols, self.last_dirty = self.last_dirty, set()
         return cols
 
     # ------------------------------------------------------------------ whole layouts

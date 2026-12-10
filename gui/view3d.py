@@ -56,6 +56,20 @@ def _lin(c):
     return tuple((v / 255.0) ** 2.2 for v in c)
 
 
+def _paint_base(bid, faces):
+    """Mean linear brightness (1-255) of a paintable block's top and side textures, 0 for blocks that take no paint.
+    Building blocks (walls, floors, pillars) keep a paint colour 1-18 in cell bits 11-15."""
+    if not faces or not pi.block_item(bid) or pi.block_kind(bid) not in (pi.K_TERRAIN, pi.K_BUILD):
+        return 0
+    from PIL import Image
+    tot = 0.0
+    for raw in faces[:2]:
+        px = Image.frombytes('RGBA', (m3.TEX, m3.TEX), raw).convert('RGB').resize((8, 8), Image.BOX).tobytes()
+        tot += sum(0.2126 * (px[i] / 255.0) ** 2.2 + 0.7152 * (px[i + 1] / 255.0) ** 2.2 +
+                   0.0722 * (px[i + 2] / 255.0) ** 2.2 for i in range(0, len(px), 3)) / (len(px) // 3)
+    return max(1, min(255, round(tot / 2 * 255)))
+
+
 _SHADER_CACHE = {}
 
 
@@ -541,7 +555,7 @@ class View3D(QRhiWidget):
             self._slots[b] = slot
             if slot:
                 self._new_tex.append((slot, faces))
-            self._lut_set(b, slot)
+            self._lut_set(b, slot, _paint_base(b, faces))
         for m in batch:
             if m.version >= self._cver.get(m.ci, 0):
                 self.meshes[m.ci] = m
@@ -562,12 +576,19 @@ class View3D(QRhiWidget):
                 o1, o2 = (2048 + bid) * 4, (4096 + bid) * 4
                 lut[o1:o1 + 4] = bytes(sh) + b'\xff'
                 lut[o2:o2 + 4] = bytes(dp) + b'\xff'
+        # row 3: the paint colours (sRGB) by number, for painted blocks
+        for n, (_, sw) in pi.PAINT_COLORS.items():
+            if 0 < n < 32:
+                o = (3 * 2048 + n) * 4
+                lut[o:o + 4] = bytes((int(sw[1:3], 16), int(sw[3:5], 16), int(sw[5:7], 16), 255))
         self._lut_dirty = True
 
-    def _lut_set(self, bid, slot):
+    def _lut_set(self, bid, slot, paint_base=0):
+        """Row 0: the block's texture layer, and in alpha its texture's mean brightness when it takes paint (0: it
+        does not); the shader keeps a painted face's light and dark against that mean."""
         o = bid * 4
         layer = slot * 3
-        self._lut[o:o + 4] = bytes((layer & 255, layer >> 8, 1, 0))
+        self._lut[o:o + 4] = bytes((layer & 255, layer >> 8, 1, paint_base))
         self._lut_dirty = True
 
     # ------------------------------------------------------------------ camera helpers

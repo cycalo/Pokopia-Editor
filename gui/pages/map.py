@@ -19,7 +19,7 @@ from collections import Counter, OrderedDict
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal, QPoint
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap,
                            QPolygonF, QCursor)
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsItem, QGraphicsScene,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsItem, QGraphicsScene,
                                QGraphicsView, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListView, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSlider,
                                QSpinBox,
@@ -2136,6 +2136,24 @@ class MapPage(Page):
                 items.append(('habitat', h.name, ((x0 + x1) / 2, y1 + 1.5, (z0 + z1) / 2), None))
         self.view3d.set_labels(items)
 
+    def keyPressEvent(self, e):
+        """Keys the focused control left unused (the brush slider, a shape button, a chip, the tool panel) still
+        reach the map: tool letters, Esc, [ ] and the rest work after clicking a tool option. Text fields and
+        lists use their own keys first. Focus then goes back to the map, so the next keys (W A S D in 3D, arrows)
+        work there too."""
+        if self.view_data:
+            target = self.view3d if self.mode3d and self.view3d else self.view
+            if self.mode3d and target and e.key() in (Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D, Qt.Key_Q, Qt.Key_E) \
+                    and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+                target.setFocus()                    # the key's release goes there too: the camera stops
+                QApplication.sendEvent(target, e)
+                return
+            if (self.key3d if self.mode3d and self.view3d else self.key)(e):
+                if target and target.isVisible():
+                    target.setFocus()
+                return
+        super().keyPressEvent(e)
+
     def key3d(self, e):
         """Keys pressed in the 3D view that it does not use itself (W A S D Q E move the camera there)."""
         k = e.key()
@@ -3512,6 +3530,9 @@ class MapPage(Page):
                 self.view3d.set_island(v.isl, v.isl.zones[0])
                 self.view3d.set_cut(v.isl.cut)
                 self.labels3d()
+            if v.isl.last_dirty or v.objects_seen != v.isl.objects_version:
+                # undo / redo changed this island while another one was on screen
+                self.after_edit()
         QTimer.singleShot(400, self.maybe_hint3d)
 
     def prepare_view(self, v):
@@ -4570,8 +4591,7 @@ class MapPage(Page):
         if not v:
             return
         isl = v.isl
-        cols = isl.refresh() | getattr(isl, 'last_dirty', set())
-        isl.last_dirty = set()
+        cols = isl.take_dirty()
         self.cols_changed(cols, v.objects_seen != isl.objects_version)
         if self.mode3d and self.view3d:
             QTimer.singleShot(0, self.view3d.rehover)       # what is under the pointer may have changed
@@ -4673,7 +4693,7 @@ class MapPage(Page):
             return self.fail(ex)
         d['count'] += n
         if n:
-            cols = isl.refresh()
+            cols = isl.take_dirty()
             if cols:
                 self.cols_changed(cols)
                 self.terrain.update()
@@ -5052,7 +5072,7 @@ class MapPage(Page):
         """Cheap redraw during a stroke (objects image rebuilt at the end)."""
         v = self.view_data
         isl = v.isl
-        cols = isl.refresh()
+        cols = isl.take_dirty()
         self.cols_changed(cols, objects=True)
         from gui.maprender import render_objects
         v.objects = render_objects(isl, self.view_y if self.view_mode == 'layer' else None)
