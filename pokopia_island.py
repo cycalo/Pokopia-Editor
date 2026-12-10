@@ -195,6 +195,16 @@ def cell_paint(cell):
     return n if 1 <= n <= 18 and takes_paint(cell) else 0
 
 
+PAINT_CELL = 0x1F << 11        # a block cell's paint colour bits
+
+
+def painted_cell(bid, color):
+    """Cell value for a block the player puts, with paint colour `color` (0 = its own colour; blocks that take no
+    paint ignore it)."""
+    color = color if 1 <= (color or 0) <= 18 and takes_paint(bid) else 0
+    return (bid & ID_MASK) | PLAYER | color << 11
+
+
 def local_to_world(x, z, d, u, v):
     """Cell (u along the width, v along the depth) of an object anchored at (x, z) facing d."""
     if d == 0:
@@ -898,19 +908,42 @@ class Island:
         c = self.get_cell(wx, y, wz)
         return (y, c) if c is not None else None
 
-    def paint(self, cols, bid):
-        """Replace the ground block of each column. Columns under water keep their water. Returns the count."""
+    def paint(self, cols, bid, color=0):
+        """Replace the ground block of each column (in paint colour `color`, 0 = the block's own). Columns under
+        water keep their water. Returns the count."""
         if self.cls(bid) != C_SOLID or bid in (AIR, BEDROCK, OBJECT):
             raise EditError('Pick a terrain or building block to paint with.')
+        new = painted_cell(bid, color)
         n = 0
         for wx, wz in cols:
             t = self._top_solid(wx, wz)
             if not t or t[0] == 0:
                 continue
             y, c = t
-            if c & ID_MASK == bid:
+            if c & (ID_MASK | PAINT_CELL) == new & (ID_MASK | PAINT_CELL):
                 continue
-            self.set_cell(wx, y, wz, bid | PLAYER)
+            self.set_cell(wx, y, wz, new)
+            n += 1
+        return n
+
+    def recolor(self, cols, color, y=None):
+        """Repaint blocks without changing them: the ground block of each column, or the block at height y.
+        color 0 = back to the block's own colour. Blocks that take no paint are left alone. Returns the count."""
+        color = color if 1 <= (color or 0) <= 18 else 0
+        n = 0
+        for wx, wz in cols:
+            if y is None:
+                t = self._top_solid(wx, wz)
+                if not t or t[0] == 0:
+                    continue
+                cy, c = t
+            else:
+                cy, c = y, self.get_cell(wx, y, wz)
+                if c is None or self.cls_table[c & ID_MASK] != C_SOLID:
+                    continue
+            if not takes_paint(c) or (c & PAINT_CELL) >> 11 == color:
+                continue
+            self.set_cell(wx, cy, wz, (c & ~PAINT_CELL) | color << 11)
             n += 1
         return n
 
@@ -949,7 +982,7 @@ class Island:
             above = self.get_cell(wx, y + 1, wz)
             if above is None or self.cls_table[above & ID_MASK] in (C_SOLID, C_OBJECT):
                 continue
-            self.set_cell(wx, y + 1, wz, (bid if bid else c & ID_MASK) | PLAYER)
+            self.set_cell(wx, y + 1, wz, (bid if bid else c & (ID_MASK | PAINT_CELL)) | PLAYER)
             n += 1
         return n
 
@@ -983,19 +1016,21 @@ class Island:
         return n
 
     # ------------------------------------------------------------------ single layers (caves, floating islands)
-    def put_blocks(self, cols, y, bid):
-        """Put a block at height y in each column, whatever is there now (air, liquid or another block).
-        Cells taken by placed objects are left alone. Returns the count."""
+    def put_blocks(self, cols, y, bid, color=0):
+        """Put a block (in paint colour `color`, 0 = its own) at height y in each column, whatever is there now
+        (air, liquid or another block). Cells taken by placed objects are left alone. Returns the count."""
         if self.cls(bid) != C_SOLID or bid in (AIR, BEDROCK, OBJECT):
             raise EditError('Pick a terrain or building block.')
         if not 1 <= y <= 127:
             raise EditError('Blocks go between Y 1 and Y 127.')
+        new = painted_cell(bid, color)
         n = 0
         for wx, wz in cols:
             c = self.get_cell(wx, y, wz)
-            if c is None or self.cls_table[c & ID_MASK] == C_OBJECT or c & ID_MASK == bid:
+            if c is None or self.cls_table[c & ID_MASK] == C_OBJECT or \
+                    c & (ID_MASK | PAINT_CELL) == new & (ID_MASK | PAINT_CELL):
                 continue
-            self.set_cell(wx, y, wz, bid | PLAYER)
+            self.set_cell(wx, y, wz, new)
             n += 1
         return n
 
@@ -1024,7 +1059,8 @@ class Island:
 
     def fill_surface(self, wx, wz, same_height=False, limit=FILL_LIMIT):
         """Bucket fill area: columns joined to (wx, wz) whose ground is the same block, on the same side of the water
-        line (and at the same height when asked). Returns (columns, complete); complete is False past the limit."""
+        line (and at the same height when asked) and, for a painted block, in the same paint colour.
+        Returns (columns, complete); complete is False past the limit."""
         W, H = self.width, self.height
         px_, pz = wx - self.x0, wz - self.z0
         if not (0 <= px_ < W and 0 <= pz < H):
@@ -1034,6 +1070,9 @@ class Island:
         if th[p0] == NO_DATA:
             return [], True
         bid, wet, h0 = fid[p0], th[p0] != fh[p0], fh[p0]
+        get, x0, z0 = self.get_cell, self.x0, self.z0
+        paint = (lambda q: (get(x0 + q % W, fh[q], z0 + q // W) or 0) & PAINT_CELL) if takes_paint(bid) else None
+        p0_paint = paint(p0) if paint else 0
         seen = bytearray(W * H)
         seen[p0] = 1
         stack, out, N = [p0], [], W * H
@@ -1047,19 +1086,20 @@ class Island:
                 if 0 <= q < N and not seen[q]:
                     seen[q] = 1
                     if (fid[q] == bid and th[q] != NO_DATA and (th[q] != fh[q]) == wet
-                            and (not same_height or fh[q] == h0)):
+                            and (not same_height or fh[q] == h0) and (paint is None or paint(q) == p0_paint)):
                         stack.append(q)
         return [(self.x0 + p % W, self.z0 + p // W) for p in out], True
 
     def fill_layer(self, wx, y, wz, limit=LAYER_FILL_LIMIT):
-        """Bucket fill area on one layer: cells at height y joined to (wx, wz) holding the same block (or air).
-        Returns (columns, complete)."""
+        """Bucket fill area on one layer: cells at height y joined to (wx, wz) holding the same block (or air), in
+        the same paint colour. Returns (columns, complete)."""
         c = self.get_cell(wx, y, wz)
         if c is None:
             return [], True
         bid = c & ID_MASK
         if self.cls_table[bid] == C_OBJECT:
             return [], True
+        key = c & (ID_MASK | PAINT_CELL) if takes_paint(bid) else None
         seen = {(wx, wz)}
         stack, out = [(wx, wz)], []
         get = self.get_cell
@@ -1072,7 +1112,7 @@ class Island:
                 if nb not in seen:
                     seen.add(nb)
                     cc = get(nb[0], y, nb[1])
-                    if cc is not None and cc & ID_MASK == bid:
+                    if cc is not None and (cc & ID_MASK == bid if key is None else cc & (ID_MASK | PAINT_CELL) == key):
                         stack.append(nb)
         return out, True
 
