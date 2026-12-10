@@ -57,17 +57,13 @@ def _lin(c):
 
 
 def _paint_base(bid, faces):
-    """Mean linear brightness (1-255) of a paintable block's top and side textures, 0 for blocks that take no paint.
-    Building blocks (walls, floors, pillars) keep a paint colour 1-18 in cell bits 11-15."""
+    """(1 for a block that takes paint else 0, paint blend 0-200): the blend picks the game's shade for the block from
+    its side texture (pokopia_island.paint_blend: dark, mid or light block). Building blocks (walls, floors,
+    pillars) keep a paint colour 1-18 in cell bits 11-15."""
     if not faces or not pi.takes_paint(bid):
-        return 0
-    from PIL import Image
-    tot = 0.0
-    for raw in faces[:2]:
-        px = Image.frombytes('RGBA', (m3.TEX, m3.TEX), raw).convert('RGB').resize((8, 8), Image.BOX).tobytes()
-        tot += sum(0.2126 * (px[i] / 255.0) ** 2.2 + 0.7152 * (px[i + 1] / 255.0) ** 2.2 +
-                   0.0722 * (px[i + 2] / 255.0) ** 2.2 for i in range(0, len(px), 3)) / (len(px) // 3)
-    return max(1, min(255, round(tot / 2 * 255)))
+        return 0, 0
+    lum, contrast = m3.paint_stats(faces[1])
+    return 255, round(pi.paint_blend(lum, contrast) * 100)
 
 
 _SHADER_CACHE = {}
@@ -555,7 +551,7 @@ class View3D(QRhiWidget):
             self._slots[b] = slot
             if slot:
                 self._new_tex.append((slot, faces))
-            self._lut_set(b, slot, _paint_base(b, faces))
+            self._lut_set(b, slot, *_paint_base(b, faces))
         for m in batch:
             if m.version >= self._cver.get(m.ci, 0):
                 self.meshes[m.ci] = m
@@ -576,19 +572,19 @@ class View3D(QRhiWidget):
                 o1, o2 = (2048 + bid) * 4, (4096 + bid) * 4
                 lut[o1:o1 + 4] = bytes(sh) + b'\xff'
                 lut[o2:o2 + 4] = bytes(dp) + b'\xff'
-        # row 3: the paint colours (sRGB) by number, for painted blocks
-        for n, (_, sw) in pi.PAINT_COLORS.items():
-            if 0 < n < 32:
-                o = (3 * 2048 + n) * 4
-                lut[o:o + 4] = bytes((int(sw[1:3], 16), int(sw[3:5], 16), int(sw[5:7], 16), 255))
+        # row 3: the game's shades of each paint colour (sRGB) for painted blocks: column 3 at n, column 4 at 32 + n
+        for n in pi.PAINT_MID:
+            for x, v in ((n, pi.PAINT_MID[n]), (32 + n, pi.PAINT_DEEP[n])):
+                o = (3 * 2048 + x) * 4
+                lut[o:o + 4] = bytes(pi._rgb(v)) + b'\xff'
         self._lut_dirty = True
 
-    def _lut_set(self, bid, slot, paint_base=0):
-        """Row 0: the block's texture layer, and in alpha its texture's mean brightness when it takes paint (0: it
-        does not); the shader keeps a painted face's light and dark against that mean."""
+    def _lut_set(self, bid, slot, paint_base=0, blend=0):
+        """Row 0: the block's texture layer; in blue its paint blend (0 dark .. 100 mid .. 200 light block), in alpha
+        255 when it takes paint (0: it does not)."""
         o = bid * 4
         layer = slot * 3
-        self._lut[o:o + 4] = bytes((layer & 255, layer >> 8, 1, paint_base))
+        self._lut[o:o + 4] = bytes((layer & 255, layer >> 8, blend, paint_base))
         self._lut_dirty = True
 
     # ------------------------------------------------------------------ camera helpers

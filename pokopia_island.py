@@ -132,19 +132,30 @@ C_AIR, C_SOLID, C_LIQUID, C_OBJECT = 0, 1, 2, 3
 _BLOCKS = None
 
 
+_FLAGS = None
+F_NATURAL = 1                 # blocks.bin flag: natural ground (soil, grass, sand, rock), which the game never paints
+
+
 def _blocks():
-    global _BLOCKS
+    global _BLOCKS, _FLAGS
     if _BLOCKS is None:
-        tab = [(0, K_NONE)] * 2048
+        tab, flags = [(0, K_NONE)] * 2048, bytes(2048)
         try:
             with open(os.path.join(DATA, 'blocks.bin'), 'rb') as f:
                 b = f.read()
             if len(b) == 2048 * 4:
                 tab = [(it, k) for it, k, _ in struct.iter_unpack('<HBB', b)]
+                flags = b[3::4]
         except OSError:
             pass
-        _BLOCKS = tab
+        _BLOCKS, _FLAGS = tab, flags
     return _BLOCKS
+
+
+def natural_ground(bid):
+    """True for soil, grass, sand and rock (and their dry or barren forms)."""
+    _blocks()
+    return bool(_FLAGS[bid & ID_MASK] & F_NATURAL)
 
 
 def block_item(bid):
@@ -178,12 +189,13 @@ _TAKES_PAINT = None
 
 
 def takes_paint(bid):
-    """True for blocks that keep a paint colour in their cell (terrain and building blocks with an item)."""
+    """True for blocks the game paints: building blocks (walls, floors, pillars, plating), not natural ground (in game
+    2026-12-10: paint on field grass shows nothing)."""
     global _TAKES_PAINT
     if _TAKES_PAINT is None:
         _TAKES_PAINT = bytearray(2048)
         for b, _, _ in paintable_blocks():
-            _TAKES_PAINT[b] = 1
+            _TAKES_PAINT[b] = not natural_ground(b)
     return bool(_TAKES_PAINT[bid & ID_MASK])
 
 
@@ -196,6 +208,48 @@ def cell_paint(cell):
 
 
 PAINT_CELL = 0x1F << 11        # a block cell's paint colour bits
+
+# How painted blocks look. The game's colour table (LINKDATA 32) holds five shades per paint colour; matched against
+# in-game screenshots (2026-12-10, rough wall / stone brick wall / iron tiling in all colours): a dark block (iron
+# tiling) shows column 4 (PAINT_DEEP), a mid block (stone brick) column 3 (PAINT_MID), a light block (rough wall)
+# column 3 x 1.05 mixed with 35 % white (sRGB). Blocks in between blend by the mean linear brightness of their side
+# texture; textured blocks (bricks, high contrast) keep the mid shade even when light (stone brick wall in game).
+PAINT_MID = {1: 0x8c8782, 2: 0xc8523c, 3: 0x5087b4, 4: 0xe4aa32, 5: 0x3e963c, 6: 0x4b9168, 7: 0xa5781e, 8: 0x86658c,
+             9: 0x856b39, 10: 0x64a0c8, 11: 0xbe5787, 12: 0x718939, 13: 0x7b704f, 14: 0x654468, 15: 0x3c5b9a,
+             16: 0x505050, 17: 0x646f7e, 18: 0xc86e7d}
+PAINT_DEEP = {1: 0xa09182, 2: 0x78160a, 3: 0x143c87, 4: 0x804600, 5: 0x0c5a0f, 6: 0x236940, 7: 0x963200, 8: 0x5a1e50,
+              9: 0x55230f, 10: 0x536881, 11: 0x91304e, 12: 0x4b6e0d, 13: 0x785a46, 14: 0x281d3a, 15: 0x0f1e5f,
+              16: 0x28231e, 17: 0x495a65, 18: 0x9f5e7a}   # 10 cyan and 18 pink: measured on iron tiling (column 4
+                                                         # was 0x3c5a8c, 0xa5584e: too saturated in game)
+PAINT_L_DARK, PAINT_L_MID, PAINT_L_LIGHT = 0.02, 0.31, 0.45    # mean linear brightness of iron tiling, brick, rough wall
+
+
+def _rgb(v):
+    return (v >> 16 & 255, v >> 8 & 255, v & 255)
+
+
+def paint_blend(lum, contrast=0.0):
+    """0 (dark block: PAINT_DEEP) .. 1 (mid: PAINT_MID) .. 2 (light: pastel) for a block's side texture: its mean
+    linear brightness and its contrast (standard deviation / mean of the brightness; rough wall 0.09, bricks 0.3+)."""
+    if lum <= PAINT_L_DARK:
+        return 0.0
+    if lum <= PAINT_L_MID:
+        return (lum - PAINT_L_DARK) / (PAINT_L_MID - PAINT_L_DARK)
+    u = 1.0 + min(1.0, (lum - PAINT_L_MID) / (PAINT_L_LIGHT - PAINT_L_MID))
+    return min(u, 2.0 - max(0.0, min(1.0, (contrast - 0.12) / 0.13)))
+
+
+def block_paint_rgb(n, lum, contrast=0.0):
+    """sRGB colour of a block painted with colour n (1-18), for its side texture's brightness and contrast."""
+    if n not in PAINT_MID:
+        return None
+    u = paint_blend(lum, contrast)
+    mid, deep = _rgb(PAINT_MID[n]), _rgb(PAINT_DEEP[n])
+    if u <= 1:
+        return tuple(round(d + (m - d) * u) for d, m in zip(deep, mid))
+    light = tuple(min(255, m * 1.05) * 0.65 + 255 * 0.35 for m in mid)
+    t = u - 1
+    return tuple(round(m + (l - m) * t) for m, l in zip(mid, light))
 
 
 def painted_cell(bid, color):

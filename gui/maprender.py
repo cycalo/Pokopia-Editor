@@ -115,14 +115,28 @@ class Look:
         self._tex[bid] = tex
         return tex
 
+    def paint_stats(self, bid):
+        """(mean linear brightness, contrast) of a block's side texture in the 3D view (pokopia_island.paint_blend)."""
+        key = ('stats', bid & pi.ID_MASK)
+        v = self._shaded.get(key)
+        if v is None:
+            from gui import mesh3d as m3
+            v = m3.paint_stats(m3.block_faces(bid)[1].convert('RGBA').tobytes())
+            self._shaded[key] = v
+        return v
+
+    def paint_rgb(self, bid, paint):
+        """Colour of block bid painted with colour paint (1-18), as the game shows it, or None."""
+        return pi.block_paint_rgb(paint, *self.paint_stats(bid))
+
     def painted(self, bid, paint, size=TEX):
-        """A block's top texture in paint colour `paint` (1-18): the paint, lighter and darker where the block's own
-        texture is (like the 3D view)."""
+        """A block's top texture in paint colour `paint` (1-18): the game's shade for the block, lighter and darker
+        where the block's own texture is (like the 3D view)."""
         key = (bid & pi.ID_MASK, paint, size)
         t = self._shaded.get(key)
         if t is None:
             base = self.texture(bid, size)
-            sw = paint_rgb(paint)
+            sw = self.paint_rgb(bid, paint)
             if base is None or sw is None:
                 return base
             g = base.convert('L')
@@ -302,7 +316,7 @@ def render_region(isl, x0, z0, x1, z1):
     # painted building blocks show their paint
     gp = None
     for i, n in painted_columns(isl, x0, z0, x1, z1, ids).items():
-        c = paint_rgb(n)
+        c = L.paint_rgb(ids[i], n)
         if c:
             gp = gp or ground.load()
             gp[i % w, i // w] = c
@@ -374,10 +388,12 @@ def paint_rgb(n):
 
 
 def object_rgb(o):
-    """Colour an object is drawn in: its paint when it has one (dyeable items only: kit roofs carry the same bits
-    for something else), else the average of its icon."""
-    if o.extra & 0xFF and pi.dyeable(o.item):
-        c = paint_rgb(o.extra & 0xFF)
+    """Colour an object is drawn in: its paint when it has one, else the average of its icon. Building parts the
+    item table does not call dyeable take paint too (in game 2026-12-10: a red iron beam is red); kit roofs carry a
+    part 2 above 18 (0x180c), which no paint has, so those keep their own colour."""
+    p, p2, p3 = pi.unpack_paint(o.extra)
+    if p and (pi.dyeable(o.item) or (p2 <= 18 and p3 <= 18)):
+        c = paint_rgb(p)
         if c:
             return c
     return look().item_color(o.item) if o.item else (150, 146, 140)

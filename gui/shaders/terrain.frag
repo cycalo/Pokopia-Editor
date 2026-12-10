@@ -15,9 +15,12 @@ void main() {
         discard;
     vec3 albedo = texture(tex, v_uvl).rgb;
     if (v_paint.a > 0.0) {
-        // painted: the paint colour, lighter and darker where the block's own texture is
-        float lum = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-        albedo = v_paint.rgb * clamp(lum / v_paint.a, 0.35, 1.6);
+        // painted: the game's shade, lighter and darker where the face's own texture is (against that face's
+        // average, the smallest mip level), softened: bricks keep light mortar, smooth walls stay smooth
+        const vec3 W = vec3(0.2126, 0.7152, 0.0722);
+        float avg = max(dot(textureLod(tex, v_uvl, 8.0).rgb, W), 0.002);
+        float d = clamp(mix(1.0, dot(albedo, W) / avg, v_paint.a), 0.45, 1.5);
+        albedo = v_paint.rgb * d;
     }
     albedo *= v_shade;
     vec3 col = lit(albedo, v_pos, normalize(v_normal), v_ao);

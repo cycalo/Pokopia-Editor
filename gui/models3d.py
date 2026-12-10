@@ -84,15 +84,17 @@ _SWATCH = {}
 
 def paint_rgba(extra):
     """12 bytes: the colour of each paint part of a placed object (its "extra" word), alpha 0 where it keeps the item's
-    own colour. Patterns are not drawn: they keep the own colour too."""
-    if not extra & 0x3FFFF:
+    own colour. Patterns are not drawn: they keep the own colour too. Only the first colour is drawn: in game
+    (2026-12-10) parts 2 and 3 do not use the 18 paint colours (a chair's part 2 = 3 showed light grey, not blue; a
+    protruding wall's part 2 = 8 showed ochre, not purple), so they keep the item's own colour here. Kit roofs carry
+    a part 2 above 18 (0x180c), which no paint has: those keep their own colour entirely."""
+    if not extra & 0xFF or (extra >> 8 & 0x1F) > 18 or (extra >> 13 & 0x1F) > 18:
         return NO_PAINT * 3
     if not _SWATCH:
         import pokopia_island as pi
         for k, (_, sw) in pi.PAINT_COLORS.items():
             _SWATCH[k] = (int(sw[1:3], 16), int(sw[3:5], 16), int(sw[5:7], 16), 255)
-    return (_SWATCH.get(extra & 0xFF, NO_PAINT) + _SWATCH.get(extra >> 8 & 0x1F, NO_PAINT) +
-            _SWATCH.get(extra >> 13 & 0x1F, NO_PAINT))
+    return _SWATCH.get(extra & 0xFF, NO_PAINT) + NO_PAINT * 2
 
 
 _LIB = None
