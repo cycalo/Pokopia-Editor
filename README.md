@@ -8,7 +8,7 @@
 
 [![Download](https://img.shields.io/github/v/release/cycalo/Pokopia-Editor?label=Download&style=for-the-badge&color=2ecc71)](https://github.com/cycalo/Pokopia-Editor/releases/latest)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)
-![Pokopia](https://img.shields.io/badge/Pokopia-2.0.x-e74c3c?style=for-the-badge)
+![Pokopia](https://img.shields.io/badge/Pokopia-2.0.x%20%7C%203.0.0-e74c3c?style=for-the-badge)
 
 <img src="docs/screenshots/island-3d-hero.png" width="49%" alt="The Island Map in 3D, with the game's own models">
 <img src="docs/charizard_fly.gif" width="49%" alt="Play as Pokemon: flying around town as Charizard">
@@ -93,6 +93,8 @@ Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folder
 
 ## 🧩 Mods
 
+> ⚠️ **The mods work on game 2.0.x only.** Versions for game 3.0.0 come once Modtopia is updated. The editor itself works with both.
+
 <img src="docs/transform_demo.gif" width="600" alt="Turning into Mewtwo, Lugia, Heracross and Flareon, then back into the player">
 
 ### Play as Pokemon <sub>(experimental)</sub>
@@ -121,7 +123,7 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 
 **Without the editor:** `z-PlayAsPokemon-emulator-<version>.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-<version>.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Recompia:** copy `recompia_play_as_pokemon-1.7.18.pkmod` into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
+**Recompia:** copy `recompia_play_as_pokemon-1.7.19.pkmod` into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
 
 More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 

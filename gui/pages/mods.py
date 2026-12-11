@@ -22,6 +22,7 @@ class ModsPage(Page):
         lay = QVBoxLayout(self.root)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
+        lay.addWidget(W.label('The mods work on game 2.0.x only. Versions for game 3.0.0 come later.', 'warn', wrap=True))
 
         emu = W.Card('Emulator', 'Mods are installed into this emulator\'s "load" folder.', T.G['folder'], padding=14)
         self.where = QComboBox()

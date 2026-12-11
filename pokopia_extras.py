@@ -21,14 +21,10 @@ DATA = os.path.join(HERE, 'data')
 # ---------------------------------------------------------------- island maps
 class StageMap:
     """Top-down view of one island (G00/STGDAT##.BIN)."""
-    VERSION = 0x0300018B
+    CHUNK_MAPS = {0x0300018B: 0x58571B, 0x0300025D: 0x5907F2}   # by file version (2.0.x, 3.0.0): see pokopia_island
     HEADER = 0x124
     DATA_SIZE = 0x83FFDB8
-    CHUNK_MAP = 0x58571B      # 64 x 64 u16, 0xFFFF = not allocated
-    PART_COUNT = 0x58771F
-    PART_POOL = 0x587723      # 16-byte placed-object records
     PART_CAPACITY = 0xC8000
-    POINTS = 0x1207723        # u32 per handle: (part index << 12) | chunk
     GRID = 0x23FFEDC
     CHUNK_CELLS = 0x20000     # 32 x 32 columns x 128 high, 3 bytes per cell
     ID_MASK = 0x7FF
@@ -47,8 +43,12 @@ class StageMap:
         magic, ver = struct.unpack_from('<II', o, 0)
         if magic != ps.MAGIC:
             raise ps.FormatError(f'Bad magic {magic:#x}')
-        if ver != self.VERSION:
-            raise ps.FormatError(f'Unsupported island version {ver:#010x}')
+        if ver not in self.CHUNK_MAPS:
+            raise ps.FormatError(f'This island is from another game version (island version {ver:#010x})')
+        self.CHUNK_MAP = self.CHUNK_MAPS[ver]           # 64 x 64 u16, 0xFFFF = not allocated
+        self.PART_COUNT = self.CHUNK_MAP + 0x2004
+        self.PART_POOL = self.PART_COUNT + 4            # 16-byte placed-object records
+        self.POINTS = self.PART_POOL + self.PART_CAPACITY * 16   # u32 per handle: (part index << 12) | chunk
         length = struct.unpack_from('<I', o, 0x10)[0]
         if not (self.HEADER < length <= len(o)):
             raise ps.FormatError('Compressed length field is invalid')
@@ -264,7 +264,7 @@ _MAP_PARTS = None
 
 
 def map_part(variation):
-    """(base part, item id, width, height, depth, can_edit) for a placed-object variation, from
+    """(base part, item id, width, height, depth, can_edit, solid) for a placed-object variation, from
     data/map_parts.bin (4096 x 8 bytes). None if unknown."""
     global _MAP_PARTS
     if _MAP_PARTS is None:
@@ -275,7 +275,7 @@ def map_part(variation):
             if len(b) == 4096 * 8:
                 for i, rec in enumerate(struct.iter_unpack('<HHBBBB', b)):
                     if rec[1] or rec[0]:
-                        _MAP_PARTS[i] = (rec[0], rec[1], rec[2], rec[3], rec[4], bool(rec[5]))
+                        _MAP_PARTS[i] = (rec[0], rec[1], rec[2], rec[3], rec[4], bool(rec[5] & 1), bool(rec[5] & 2))
         except OSError:
             pass
     return _MAP_PARTS.get(variation)
@@ -285,7 +285,8 @@ def placeable_items():
     """{item id: (width, height, depth)} for every item that can be placed on an island."""
     map_part(0)
     out = {}
-    for base, item, w, h, d, _ in _MAP_PARTS.values():
+    newer = ps.NEW_IN_300.get('variation', ())
+    for _, (base, item, w, h, d, *_) in sorted(_MAP_PARTS.items(), key=lambda v: (v[0] in newer, v[0])):
         if item and item not in out:
             out[item] = (w, h, d)
     return out
@@ -312,7 +313,7 @@ HOME_NONE, HOME_HABITAT = 0, 1
 
 def home_of(common, i):
     """(type, habitat uid, island) of a resident's home record."""
-    h = ps.HOME_OFS + i * ps.HOME_SIZE
+    h = common.L.home + i * ps.HOME_SIZE
     d = common.data
     return d[h], struct.unpack_from('<H', d, h + 1)[0], d[h + 3]
 
@@ -329,7 +330,7 @@ def set_home(common, i, area, uid, xyz):
     """Make habitat `uid` on island `area` the home of resident i, standing at xyz."""
     if not common.villager_present(i):
         raise ValueError('That resident is not in this save')
-    h = ps.HOME_OFS + i * ps.HOME_SIZE
+    h = common.L.home + i * ps.HOME_SIZE
     d = common.data
     if d[h] not in (HOME_NONE, HOME_HABITAT):
         raise ValueError(f'{ps.name_of(ps.VILLAGER_NAMES, i, "This resident")} does not live in a habitat; '
@@ -651,7 +652,7 @@ def recompia_saves():
 
 def find_saves(extra_roots=(), defaults=True):
     """Every Pokopia save folder found in the default emulator locations (and inside extra_roots), newest first.
-    Returns dicts: folder, emulator, profile, saved (datetime), supported (bool)."""
+    Returns dicts: folder, emulator, profile, saved (datetime), supported (bool), game ('2.0.x', '3.0.0' or '')."""
     cands = []  # (folder, emulator, profile)
     for name in YUZU_FAMILY if defaults else ():
         for root in _data_roots(name):
@@ -681,7 +682,8 @@ def find_saves(extra_roots=(), defaults=True):
             continue
         mtime = os.path.getmtime(os.path.join(folder, 'G00', 'CMNDAT.BIN'))
         out.append(dict(folder=os.path.normpath(folder), emulator=emu, profile=profile,
-                        saved=datetime.datetime.fromtimestamp(mtime), supported=h[1] == ps.VERSION))
+                        saved=datetime.datetime.fromtimestamp(mtime), supported=h[1] in ps.LAYOUTS,
+                        game=ps.LAYOUTS[h[1]].game if h[1] in ps.LAYOUTS else ''))
     out.sort(key=lambda e: e['saved'], reverse=True)
     return out
 
