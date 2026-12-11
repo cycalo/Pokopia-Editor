@@ -12,6 +12,9 @@ Updated 2026-12-11 (after 1.11.0).
 - Cloud Islands.
 - Ditto's current look.
 - Accessory colours (Residents page shows which accessory, not its colour).
+- **Item icons for 136 of the 334 new items** (sweet furniture, studio lights, stickers, prints, gifts, magazines…):
+  their item record gives no sprite (`data/item_menuicon.bin` = 0), so the Bag shows placeholders. Find where the game
+  takes their icons from.
 - 3D models for some new objects (for example the soft dice and log seesaw): they show as icon cards.
 
 ## Island Map: bugs and checks

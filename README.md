@@ -45,11 +45,11 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
-| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 252 habitats in one click. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Export as PNG |
-| 💛 | **Residents** | Set friendship, see when you met each resident, and find their home on the map |
+| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Export as PNG |
+| 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
-| ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades and set your Life Coins |
-| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range |
+| ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades (including the drone camera) and set your Life Coins |
+| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range (game 2.0.x only for now) |
 | 🔧 | **Advanced** | Raw save flags and other values that aren't checked yet. Locked until you unlock it |
 
 Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folders, and help are on the **Settings** page (bottom of the sidebar, `Ctrl+,`).
@@ -121,9 +121,9 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 - Tilt the left stick all the way to fly or swim fast. A Pokémon doesn't drown, and Dive works while you're transformed.
 - **Experimental forms**, below the Pokémon list, turn you into things like the Master Ball.
 
-**Without the editor:** `z-PlayAsPokemon-emulator-<version>.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-<version>.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
+**Without the editor:** `z-PlayAsPokemon-emulator-1.7.19.zip` from the [v1.10.2 release](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.7.19.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Recompia:** copy `recompia_play_as_pokemon-1.7.19.pkmod` into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
+**Recompia:** copy `recompia_play_as_pokemon-1.7.19.pkmod` (from [v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
 
 More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 
@@ -137,9 +137,9 @@ Crafting stations use the items in every storage box, chest, crate and Portal Po
 - **Only for Pokopia 2.0.0** (update 655360). Works together with Play as Pokemon.
 - Not tested in multiplayer.
 
-**Without the editor:** `z-UnlimitedCraftingStorageRange-emulator-<version>.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) or `z-UnlimitedCraftingStorageRange-SD-card-<version>.zip` (Atmosphère, untested).
+**Without the editor:** `z-UnlimitedCraftingStorageRange-emulator-1.1.0.zip` from the [v1.10.2 release](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2) or `z-UnlimitedCraftingStorageRange-SD-card-1.1.0.zip` (Atmosphère, untested).
 
-**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.1.0.pkmod` into Recompia's `mods` folder. Windows and Linux. [Install steps](recompia/unlimited-crafting-storage-range/README.md).
+**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.1.0.pkmod` (from [v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2)) into Recompia's `mods` folder. Windows and Linux. [Install steps](recompia/unlimited-crafting-storage-range/README.md).
 
 More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-storage-range/).
 
@@ -195,7 +195,7 @@ game files are only read), and again by itself after a game update.
 The **Game models** switch turns them off (icons and boxes, as before). The models are kept in
 `%APPDATA%\Pokopia Editor\models` (`models_cache` when running from source). Which model goes
 with which item was worked out by comparing renders of every model with the item icons (`data/object_models.json`):
-the 55 most placed items were checked by eye, the rest are right about four times in five. Items without a model
+the most placed items were checked by eye; the rest are right about half the time. Items without a model
 (grass, flowers, loose materials and some building parts) keep their icons and boxes.
 
 ---

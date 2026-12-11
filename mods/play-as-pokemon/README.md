@@ -91,7 +91,7 @@ Each Pokémon uses its own specialty; a Pokémon without one of these does nothi
 
 The easiest way is the Pokopia Editor's **Mods** page, which installs it straight into your emulator or saves it in the right folder layout.
 
-Without the editor, download a ready-made zip from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Each zip includes a short README ([README-standalone.md](README-standalone.md)) that explains how to install it and change the Pokémon.
+Without the editor, download a ready-made zip from the [v1.10.2 release](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2) (game 2.0.x; the mods are not updated for 3.0.0 yet). Each zip includes a short README ([README-standalone.md](README-standalone.md)) that explains how to install it and change the Pokémon.
 
 - **`z-PlayAsPokemon-emulator-<version>.zip`**: unzip into your emulator's `load` folder
 - **`z-PlayAsPokemon-SD-card-<version>.zip`**: unzip onto the root of the SD card

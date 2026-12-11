@@ -271,11 +271,12 @@ class ResidentsPage(Page):
         ag.setSpacing(6)
         self.acc_tiles = []
         for k in range(ps.ACCESSORY_SLOTS):
-            t = IconTile('', lambda s, k=k: self.acc_pixmap(k, s), size=(71, 78))
+            t = IconTile('', lambda s, k=k: self.acc_pixmap(k, s), size=(56, 66), parent=self.acc_box)
             t.clicked.connect(lambda k=k: self.pick_accessory(k))
-            ag.addWidget(t, k // 4, k % 4)
+            t.hide()
             self.acc_tiles.append(t)
-        ag.setColumnStretch(4, 1)
+        self.acc_grid = ag
+        ag.setColumnStretch(5, 1)
         ab.addLayout(ag)
         ab.addWidget(W.bullets(['Free: nothing leaves or enters your bag'], 'small'))
         ab.addWidget(W.hline())
@@ -382,11 +383,16 @@ class ResidentsPage(Page):
         self.acc_at = (i, dict(slots))
         self.acc_box.setVisible(bool(slots))
         worn = False
+        for t in self.acc_tiles:  # lay the visible slots out 5 to a row, in order
+            self.acc_grid.removeWidget(t)
+        shown = 0
         for k, t in enumerate(self.acc_tiles):
             part = dict(slots).get(k)
             t.setVisible(bool(part))
             if not part:
                 continue
+            self.acc_grid.addWidget(t, shown // 5, shown % 5)
+            shown += 1
             n, _ = self.c.accessory(i, k)
             worn = worn or bool(n)
             t.title = ps.body_part_name(part)
