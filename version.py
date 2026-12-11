@@ -3,10 +3,11 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 11, 0)
+VERSION = (1, 11, 1)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('1.11.1', 'Residents: accessory slots fit in one row (the fifth no longer covers the text below)'),
     ('Game 3.0.0', 'Saves of game 3.0.0 (Dazzling Decorations) open and save · 2.0.x saves still work'),
     ('Dazzling Decorations', 'Residents show their accessories · 25 more habitats to build · new items with icons and 3D models · '
                              'Drone camera and item-search upgrade on the Collection page'),
