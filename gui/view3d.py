@@ -22,7 +22,6 @@ import math
 import os
 import struct
 import sys
-import threading
 import time
 
 from PySide6.QtCore import QElapsedTimer, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
@@ -32,6 +31,8 @@ from PySide6.QtGui import (QColor, QImage, QMatrix4x4, QPainter, QPolygonF, QRhi
                            QRhiTextureUploadDescription, QRhiTextureUploadEntry, QRhiVertexInputAttribute,
                            QRhiVertexInputBinding, QRhiVertexInputLayout, QRhiViewport, QShader, QVector3D, QVector4D)
 from PySide6.QtWidgets import QLabel, QRhiWidget, QWidget
+
+from gui import bg
 
 import pokopia_island as pi
 from gui import mesh3d as m3
@@ -376,8 +377,7 @@ class View3D(QRhiWidget):
             self.loading = True
             self._show_msg('Building the 3D view…')
         lib = self._lib if self.models_on else None
-        threading.Thread(target=self._work, args=(gen, isl, zone, order, vers, known, objects and over, part, lib),
-                         daemon=True).start()
+        bg.start(self._work, gen, isl, zone, order, vers, known, objects and over, part, lib)
 
     def _work(self, gen, isl, zone, order, vers, known, objects, part, lib=None):
         try:
@@ -392,19 +392,19 @@ class View3D(QRhiWidget):
                     known.add(b)
                     texs[b] = tuple(im.convert('RGBA').tobytes() for im in m3.block_faces(b))
                 if time.perf_counter() - t0 > 0.06 and n + 1 < len(order):
-                    self._bridge.meshed.emit(gen, batch, texs, 0)
+                    bg.emit(self._bridge.meshed, gen, batch, texs, 0)
                     batch, texs, t0 = [], {}, time.perf_counter()
             if part:
                 # an update: objects first, so the last signal tells the view this worker is done
                 if objects and gen == self._gen:
-                    self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects, lib))
-                self._bridge.meshed.emit(gen, batch, texs, PART)
+                    bg.emit(self._bridge.objects, gen, m3.object_meshes(isl, zone, objects, lib))
+                bg.emit(self._bridge.meshed, gen, batch, texs, PART)
                 return
-            self._bridge.meshed.emit(gen, batch, texs, DONE)
+            bg.emit(self._bridge.meshed, gen, batch, texs, DONE)
             if objects and gen == self._gen:
-                self._bridge.objects.emit(gen, m3.object_meshes(isl, zone, objects, lib))
+                bg.emit(self._bridge.objects, gen, m3.object_meshes(isl, zone, objects, lib))
         except Exception as ex:      # keep the window alive; show what went wrong
-            self._bridge.meshed.emit(gen, [], {'error': str(ex) or ex.__class__.__name__}, PART if part else DONE)
+            bg.emit(self._bridge.meshed, gen, [], {'error': str(ex) or ex.__class__.__name__}, PART if part else DONE)
 
     # ------------------------------------------------------------------ changes from the map page
     def edited(self, cols, objects=False):

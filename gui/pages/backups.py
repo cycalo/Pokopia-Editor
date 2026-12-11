@@ -28,8 +28,10 @@ class BackupsPage(Page):
         top.actions.addWidget(W.button('Open folder', T.G['folder'], self.open_folder))
         self.tv = QTreeWidget()
         self.tv.setRootIsDecorated(False)
-        self.tv.setHeaderLabels(['Saved', 'Folder', 'Player', 'Played', 'Residents', 'Bag items'])
-        for i, w in enumerate((150, 300, 110, 90, 90, 80)):
+        self.tv.setHeaderLabels(['Backed up', 'Game saved', 'Folder', 'Player', 'Played', 'Residents', 'Bag items'])
+        self.tv.headerItem().setToolTip(0, 'When this backup was made')
+        self.tv.headerItem().setToolTip(1, 'When the game saved the save inside it: the state Restore brings back')
+        for i, w in enumerate((140, 140, 260, 110, 90, 90, 80)):
             self.tv.setColumnWidth(i, w)
         self.tv.header().setStretchLastSection(True)
         self.tv.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -63,10 +65,10 @@ class BackupsPage(Page):
         keep = self.tv.currentIndex().row()
         self.tv.clear()
         for e in self.rows:
-            it = QTreeWidgetItem([f'{e["when"]:%d %b %Y  %H:%M}', e['name'], e['player'],
+            it = QTreeWidgetItem([f'{e["made"]:%d %b %Y  %H:%M}', f'{e["when"]:%d %b %Y  %H:%M}', e['name'], e['player'],
                                   ps.fmt_playtime(e['playtime']) if e['playtime'] is not None else '-',
                                   str(e['residents']), str(e['items'])])
-            it.setToolTip(1, e['path'])
+            it.setToolTip(2, e['path'])
             self.tv.addTopLevelItem(it)
         self.top.set_subtitle(f'{len(self.rows)} backup{"s" if len(self.rows) != 1 else ""} in {ps.default_backup_root()}')
         if self.rows:          # the newest backup is picked, so Restore and the comparison work straight away
@@ -141,7 +143,7 @@ class BackupsPage(Page):
         it = self.tv.currentItem()
         p = self.rows[self.tv.indexOfTopLevelItem(it)]['path'] if it else ps.default_backup_root()
         if os.path.isdir(p):
-            os.startfile(p)
+            W.open_path(p)
 
     def restore(self):
         e = self.chosen()
