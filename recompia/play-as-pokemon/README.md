@@ -2,7 +2,7 @@
 
 The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.
 
-**Game version 2.0.1 only** (the version Recompia needs). Windows and Linux (x86-64; the Linux library needs glibc 2.17 or newer). The Linux build is untested in game so far.
+**Game versions 2.0.1 and 3.0.0** (3.0.0 since 1.8.0; checked in game there: transforming, flying, Water and Burn, talking). Windows and Linux (x86-64; the Linux library needs glibc 2.17 or newer). The Linux build is untested in game so far.
 
 ## Controls
 
@@ -207,6 +207,8 @@ The emulator version is an IPS patch plus a cheat file. Recompia runs the game a
 - following and emotes (1.7.7): the follow command waits for motion kind 46 on the player (player vfunc 0x228, main+0x3FC460), which returns the byte at player `+0x59EC` when it is 1..100: a tap of D-pad Up sets it to 46 for 0.12 s; the stop is player vfunc 0x220 (`main+0x2DF220`) called with event 47. The follow manager is `[main+0x35659F8]` (a resident's leader at `+0x35F0`). The emotes are residents' actions (e.g. 882, 1022) requested on the player; the wheel's human emote (actions 500..552, started at `main+0x2DF01C`) becomes one of them at `main+0x2DF014` (`emote`). `remote_motion` (FUN `main+0x71B590`'s entry) turns the record id a game receives into that record's global motion id;
 - abilities: the residents' specialty actions (Burn 700, Water 703, Bubble 705, Grow 706, Generate 709) only animate when the player asks for them, because the game applies their effect for residents only. So the mod plays the action for the animation and calls the effect itself on the cell in front of the player (found as the game finds the target of the player's own moves): Grow `main+0x1F1200`, Burn and Generate `main+0x77CEA0` (the object at the cell, as a town Pokémon), Bubble the handler of action 705, the Water Gun's hit `main+0x3694C0`.
 
+**Game 3.0.0** (1.8.0): one library runs on both game versions. `mod.toml` lists every hook point for each version, and `src/layout.h` holds the places that differ (functions, globals, structure offsets); the mod picks the column by the game version the host reports and refuses any other. The addresses in this README are those of 2.0.1. Besides moved offsets, 3.0.0 changed the motion transitions (the command is a u16 at `+0xA`, its argument at `+0x32`, the target at `+0x12`), allows 143 entities instead of 75, and gave two functions the mod calls one more argument.
+
 A test slot in unused game memory (`main+0x3D14D00`, used by nothing in normal play) lets a script on the PC run single ability steps; it does nothing unless a script writes its marker.
 
 The source is `src/play_as_pokemon.c`. `include/modtopia/modtopia.h` is the Modtopia SDK header (MIT, see the LICENSE beside it).
@@ -216,5 +218,7 @@ The source is `src/play_as_pokemon.c`. `include/modtopia/modtopia.h` is the Modt
 ```bash
 py recompia\play-as-pokemon\build.py --zig "C:\path\to\recompia\tools\build\zig\zig.exe"
 ```
+
+Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1, whatever the game files are ([Dittobyte/Recompia#1299](https://github.com/Dittobyte/Recompia/issues/1299)), so a 3.0.0 mod gets no hooks there. `--launcher-0.25` builds a test package for that (`-test300` in its name: the 2.0.1 list holds the 3.0.0 places). It breaks on game 2.0.1, so never publish it.
 
 It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json` and `experimental.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.
