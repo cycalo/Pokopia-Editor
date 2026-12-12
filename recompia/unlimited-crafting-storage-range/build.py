@@ -65,7 +65,7 @@ def write_mod_toml(pap, launcher_2_0_1=False):
     ]
     points = {'2.0.1': HOOKS, '3.0.0': [(name, *HOOKS_300[name], what) for name, _, _, what in HOOKS]}
     if launcher_2_0_1:   # see --launcher-0.25
-        L.append('# TEST BUILD for game 3.0.0 only: the 2.0.1 list holds the 3.0.0 places (build.py --launcher-0.25). Do not publish.')
+        L.append('# For game 3.0.0 only. Recompia 0.25.0 to 0.25.3 read the 2.0.1 list on game 3.0.0 too, so it holds the 3.0.0 places (build.py --launcher-0.25).')
         points['2.0.1'] = points['3.0.0']
     for game, rows in points.items():
         for name, off, word, what in rows:
@@ -132,9 +132,9 @@ def main():
     ap.add_argument('--zig')
     ap.add_argument('--clang', help='clang with ld.lld beside it, for the Linux library when zig has no Linux headers')
     ap.add_argument('--launcher-0.25', dest='launcher', action='store_true',
-                    help='a TEST build for game 3.0.0 only, for Recompia 0.25.0 to 0.25.3 (as in ../play-as-pokemon/build.py)')
+                    help='the build for game 3.0.0 only, for Recompia 0.25.0 to 0.25.3 (as in ../play-as-pokemon/build.py)')
     a = ap.parse_args()
-    out_name = OUT_NAME + ('-test300' if a.launcher else '')
+    out_name = OUT_NAME + ('-game3.0.0' if a.launcher else '')
     pap = load_pap_build()
     write_mod_toml(pap, a.launcher)
     stage = os.path.join(HERE, 'build', 'stage')

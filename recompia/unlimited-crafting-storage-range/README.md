@@ -7,12 +7,12 @@ materials out of whichever box holds them, and from your bag if the boxes run sh
 
 No buttons and no settings: install it and craft as usual.
 
-**Game versions 2.0.1 and 3.0.0** (3.0.0 since 1.2.0, tested in game). Windows and Linux (x86-64; the Linux library needs glibc 2.17
+**Game version 3.0.0 only** (tested in game with Recompia 0.25.3). Still on game 2.0.1? Use 1.1.0 from [release v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2). Windows and Linux (x86-64; the Linux library needs glibc 2.17
 or newer).
 
 ## Install
 
-1. Copy `recompia_unlimited_crafting_storage_range-1.2.0.pkmod` into Recompia's `mods` folder (on Windows, next to
+1. Copy `recompia_unlimited_crafting_storage_range-1.2.0-game3.0.0.pkmod` into Recompia's `mods` folder (on Windows, next to
    `pkp.exe`).
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The mod adds new hook points, so the launcher rebuilds the game once before the next start (a few minutes). Then
@@ -54,4 +54,4 @@ py recompia\unlimited-crafting-storage-range\build.py --zig "C:\path\to\recompia
 It writes `mod.toml`, compiles `mod.dll` with zig and `mod.so` for Linux (with zig if it has Linux headers, else with
 clang + ld.lld), and packs `dist/recompia_unlimited_crafting_storage_range-<version>.pkmod` with a `.sha256` file and a
 `.zip` (the package and this README) beside it. It reuses the build helpers of `../play-as-pokemon/build.py`, and takes the same
-`--launcher-0.25` for a test package on game 3.0.0 (never publish that one).
+`--launcher-0.25` for the package for game 3.0.0 (`-game3.0.0` in its name).
