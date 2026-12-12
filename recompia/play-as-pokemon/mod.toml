@@ -121,143 +121,142 @@ label = "Keyboard key: open the list of Pokémon (as ZL + R3)"
 description = "In the list: Up / Down move, Left / Right move by 10, L / R jump to the next letter, A or Enter chooses, B or Esc closes. The choice lasts until the next start."
 
 # The code patches of the emulator version (an IPS for main build 76a489f3bd3642fa) but the two small-space ground writers, as a take_over point.
-# For game 3.0.0 only. Recompia 0.25.0 to 0.25.3 read the 2.0.1 list on game 3.0.0 too, so it holds the 3.0.0 places (build.py --launcher-0.25).
 
 [[hooks."2.0.1"]]
 name = "form_get"   # desired-form getter (entry): returns the form while transformed
-target = "main+0x6e33a0"
-word = 0x528d0ec8
+target = "main+0x6671b0"
+word = 0x528b48c8
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "form_set"   # desired-form setter (entry): stores the form while transformed
-target = "main+0x6e33ac"
-word = 0x528d0ec8
+target = "main+0x6671bc"
+word = 0x528b48c8
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "request_state"   # RequestState (entry): drops "back to human" while transformed
-target = "main+0x320350"
+target = "main+0x2f14e0"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "probe"   # animation condition 0x56 (entry): no stand-up stretch for the player
-target = "main+0x774d8c"
+target = "main+0x6f2310"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "swim_cond"   # animation condition 0xAF (entry; a resident's, false for any player): as for a resident while transformed, so Totodile and the like swim
-target = "main+0x778be4"
+target = "main+0x6f6150"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "char_setup"   # strh w8, [x25, #0xe94]: the model setup, loads the form's animations
-target = "main+0x2a3c34"
-word = 0x791e3b28
+target = "main+0x27cbd0"
+word = 0x791d2b28
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "player_tick"   # blr x8 in the player update: buttons, animations, flying
-target = "main+0x329ee8"
+target = "main+0x2face0"
 word = 0xd63f0100
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "to_human"   # turns the player human for an interaction (entry): noted, the player turns back after it (talking)
-target = "main+0x4a2f68"
+target = "main+0x455580"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "motion_reset"   # releases every motion set (entry), in the world reset (end of a Link Play session): the mod forgets what it loaded
-target = "main+0x98c6c0"
+target = "main+0x8d12c0"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "face"   # mov w0, w21 before setting a player character's face: no underwater face 22 for a Pokemon (blank eyes)
-target = "main+0x28c644"
+target = "main+0x2666c4"
 word = 0x2a1503e0
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "chair_use"   # a player sits on a chair (entry): not while transformed (a Pokemon gets stuck there)
-target = "main+0x84ef3c"
+target = "main+0x7c1838"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "attach"   # puts a model on the player hand (entry): nothing for a transformed player (a picked-up item stuck at the feet)
-target = "main+0x2cfb30"
+target = "main+0x2a5d5c"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "bed_use"   # a player lies down on a bed (entry): not while transformed (a Pokemon gets stuck there)
-target = "main+0x82a770"
+target = "main+0x79d948"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "air_menu"   # tbz w8, #0 in the button handler (w8 = body flags, bit 0 in the air): the bag while flying
-target = "main+0x34678c"
-word = 0x360000e8
+target = "main+0x3164a4"
+word = 0x360000c8
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "flag_get"   # function flag getter (entry): Dive (flag 0x94) reads as learnt while transformed (camera, bubbles)
-target = "main+0x122910"
+target = "main+0x113f10"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "can_dive"   # can this character dive (entry; Dive, function flag 0x94): yes for a Pokemon (no drowning bubbles, the underwater camera)
-target = "main+0x7201a0"
+target = "main+0x69e1e0"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "drown"   # the drowning check (entry, each frame in water without Surf): never for a Pokemon (no drowning motion: stuck)
-target = "main+0x30a4a0"
+target = "main+0x2dd384"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "place_motion"   # sub w8, w22, #1 in the action starter (w22 = the motion picked, w28 = the action): placing as a Pokemon uses a motion the form has
-target = "main+0x2a5460"
+target = "main+0x27e540"
 word = 0x510006c8
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "emote"   # ldr x8, [x19] before the emote wheel starts its emote (w1 = the human emote action, w22 = the emote id): a Pokemon emote while transformed
-target = "main+0x30c178"
+target = "main+0x2df014"
 word = 0xf9400268
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "remote_motion"   # plays another player motion (entry; w2 = the record id its game sent): the global id of that record, so a transformed player emotes and poses show right
-target = "main+0x79fd80"
+target = "main+0x71b590"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "air_act"   # tbz w8, #0 in the player's "can interact now" (vfunc 0x4B0; w8 = body flags, bit 0 in the air): the Pick Up prompt while flying
-target = "main+0x3206dc"
-word = 0x36000348
+target = "main+0x2f1844"
+word = 0x36000308
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "bag_motion"   # the motion player (entry; x0 = the entity motion part, w1 = the motion asked for): the bag as a Pokemon plays its idle, not its stand-in (a happy dance in Link Play)
-target = "main+0x752dd8"
+target = "main+0x6d0858"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "elevator_out"   # a player walks out of an elevator (entry; x1 = the spot outside): a Pokemon is put there and leaves the ride mode (it has no walk-out animation)
-target = "main+0x7ab480"
+target = "main+0x725b80"
 word = 0xd503237f
 kind = "take_over"
 

@@ -7,12 +7,12 @@ materials out of whichever box holds them, and from your bag if the boxes run sh
 
 No buttons and no settings: install it and craft as usual.
 
-**Game version 3.0.0 only** (tested in game with Recompia 0.25.3). Still on game 2.0.1? Use 1.1.0 from [release v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2). Windows and Linux (x86-64; the Linux library needs glibc 2.17
+**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64; the Linux library needs glibc 2.17
 or newer).
 
 ## Install
 
-1. Copy `recompia_unlimited_crafting_storage_range-1.2.0-game3.0.0.pkmod` into Recompia's `mods` folder (on Windows, next to
+1. Copy `recompia_unlimited_crafting_storage_range-1.2.0.pkmod` into Recompia's `mods` folder (on Windows, next to
    `pkp.exe`).
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The mod adds new hook points, so the launcher rebuilds the game once before the next start (a few minutes). Then

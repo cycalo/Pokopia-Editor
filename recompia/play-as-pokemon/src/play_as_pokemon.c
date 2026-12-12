@@ -55,7 +55,7 @@ MT_DECLARE_MOD()
    (build_emulator.py places .text2.* there). Nothing on Recompia. */
 #ifdef PAP_SWITCH
 #define CAVE2_FN __attribute__((section(".text2.moved"), noinline))
-#define CAVE3_FN __attribute__((section(".text3.moved"), noinline))   /* 1.7.14: the third cave (build_emulator.py) */
+#define CAVE3_FN CAVE2_FN   /* up to 1.7.19 in a third place, which the game runs at start-up (a static initialiser): not any more */
 #else
 #define CAVE2_FN
 #define CAVE3_FN
@@ -3231,7 +3231,7 @@ CAVE3_FN static int h_elevator_out(MtHookCtx *c, void *u) {
     memset(&k, 0, sizeof k);
     k.x[0] = P, k.x[1] = H->reg_get(c, 1), k.x[2] = k.x[3] = k.x[4] = 1;
     for (int i = 0; i < 4; i++) k.v[0][i] = ((const uint8_t *)&YAW[dir])[i];   /* s0 */
-#ifdef PAP_SWITCH
+#ifdef PAP_SWITCH   /* (3.0.0's extra argument on the stack: switch_host.c's guest call puts a 0 there) */
     if (H->call_guest(MAIN + FN_PUT_AT, &k) != MT_OK) return MT_CONTINUE;
 #else   /* 3.0.0 reads one more argument, always 0, from the stack, where the caller's own data is: put back after the call */
     uint64_t sp = GAME_300 ? H->reg_get(c, MT_REG_SP) : 0, kept = 0;

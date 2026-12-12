@@ -12,29 +12,28 @@ platforms = ["windows-x64", "linux-x64"]   # the libraries in bin/
 affects = "gameplay"
 
 # Every code patch of the emulator version (an IPS for main build 76a489f3bd3642fa), as a take_over point.
-# For game 3.0.0 only. Recompia 0.25.0 to 0.25.3 read the 2.0.1 list on game 3.0.0 too, so it holds the 3.0.0 places (build.py --launcher-0.25).
 
 [[hooks."2.0.1"]]
 name = "scan_local"   # bl right after the station's own scan: station x19
-target = "main+0x7d8190"
-word = 0x97ea7abe
+target = "main+0x7504f0"
+word = 0x97ec1e55
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "scan_shared"   # mov x0, x20 right after the scan for a station in use: station x20, flag w21, player w19
-target = "main+0x7d8288"
+target = "main+0x7505e8"
 word = 0xaa1403e0
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "range_count"   # slot range for counting (entry): w1 kind, w2 index, x4 *start, x5 *count
-target = "main+0x61a9c4"
+target = "main+0x5b1c84"
 word = 0xd503237f
 kind = "take_over"
 
 [[hooks."2.0.1"]]
 name = "range_take"   # slot range for checking and taking (entry): w0 kind, w1 index, x2 *start, x3 *count
-target = "main+0x31d290"
+target = "main+0x2ee4bc"
 word = 0xd503237f
 kind = "take_over"
 

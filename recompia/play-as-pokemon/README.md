@@ -2,7 +2,7 @@
 
 The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.
 
-**Game version 3.0.0 only** (made for Recompia 0.25.3). Still on game 2.0.1? Use 1.7.19 from [release v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2). Windows and Linux (x86-64; the Linux library needs glibc 2.17 or newer). The Linux build is untested in game so far.
+**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64; the Linux library needs glibc 2.17 or newer). The Linux build is untested in game so far.
 
 ## Controls
 
@@ -27,7 +27,7 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.9.0-game3.0.0.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.0.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond` and 1.7.18 to 1.9.0 add none, so each of those updates rebuilds once more. Then press **Play**.
 
@@ -209,7 +209,7 @@ The emulator version is an IPS patch plus a cheat file. Recompia runs the game a
 
 **Game 3.0.0** (1.8.0): one library runs on both game versions. `mod.toml` lists every hook point for each version, and `src/layout.h` holds the places that differ (functions, globals, structure offsets); the mod picks the column by the game version the host reports and refuses any other. The addresses in this README are those of 2.0.1. Besides moved offsets, 3.0.0 changed the motion transitions (the command is a u16 at `+0xA`, its argument at `+0x32`, the target at `+0x12`), allows 143 entities instead of 75, and gave two functions the mod calls one more argument.
 
-**The forms of game 3.0.0** (1.9.0): `forms_3.0.0.json`. A form is a record of the character definitions (LINKDATA 1147 in 3.0.0); 25 records have a model in 3.0.0 and had none in 2.0.1, and those are all of them: 23 Pokémon, a second Alcremie record (441, the same model as 438) and a nameless one (420). The game's code puts 420 in front of the camera, so it is taken to be the new camera drone. Names come from the game's Pokémon table (LINKDATA 519: u16 form at `+6`, name at `+18`). On game 2.0.1 the mod refuses them.
+**The forms of game 3.0.0** (1.9.0): `mods/play-as-pokemon/forms_3.0.0.json`. A form is a record of the character definitions (LINKDATA 1147 in 3.0.0); 25 records have a model in 3.0.0 and had none in 2.0.1, and those are all of them: 23 Pokémon, a second Alcremie record (441, the same model as 438) and a nameless one (420). The game's code puts 420 in front of the camera, so it is taken to be the new camera drone. Names come from the game's Pokémon table (LINKDATA 519: u16 form at `+6`, name at `+18`). On game 2.0.1 the mod refuses them.
 
 A test slot in unused game memory (`main+0x3D14D00`, used by nothing in normal play) lets a script on the PC run single ability steps; it does nothing unless a script writes its marker.
 
@@ -221,6 +221,6 @@ The source is `src/play_as_pokemon.c`. `include/modtopia/modtopia.h` is the Modt
 py recompia\play-as-pokemon\build.py --zig "C:\path\to\recompia\tools\build\zig\zig.exe"
 ```
 
-Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1, whatever the game files are ([Dittobyte/Recompia#1299](https://github.com/Dittobyte/Recompia/issues/1299)), so a 3.0.0 mod gets no hooks there. `--launcher-0.25` builds the package for that (`-game3.0.0` in its name: the 2.0.1 list holds the 3.0.0 places). It does not work on game 2.0.1.
+Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1, whatever the game files are ([Dittobyte/Recompia#1299](https://github.com/Dittobyte/Recompia/issues/1299)), so a 3.0.0 mod gets no hooks there. `--launcher-0.25` builds a package for those versions (`-game3.0.0` in its name: the 2.0.1 list holds the 3.0.0 places), which does not work on game 2.0.1. Recompia 0.25.4 fixed it, so releases use the normal package.
 
 It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json`, `experimental.json` and `forms_3.0.0.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.

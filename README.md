@@ -49,7 +49,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades (including the drone camera) and set your Life Coins |
-| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range (game 2.0.x only for now) |
+| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range (game 3.0.0 and 2.0.x) |
 | 🔧 | **Advanced** | Raw save flags and other values that aren't checked yet. Locked until you unlock it |
 
 Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folders, and help are on the **Settings** page (bottom of the sidebar, `Ctrl+,`).
@@ -93,7 +93,7 @@ Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folder
 
 ## 🧩 Mods
 
-> ⚠️ **The mods work on game 2.0.x only.** Versions for game 3.0.0 come once Modtopia is updated. The editor itself works with both.
+> **The mods work on game 3.0.0 and 2.0.x.** Recompia needs version **0.25.4 or newer**. The emulator versions for 3.0.0 are new and not tested in an emulator yet: [tell us](https://github.com/cycalo/Pokopia-Editor/issues) how they run.
 
 <img src="docs/transform_demo.gif" width="600" alt="Turning into Mewtwo, Lugia, Heracross and Flareon, then back into the player">
 
@@ -116,14 +116,14 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 | **A** | Open doors, craft, open boxes and the bag, pick things up, build and headbutt fruit trees, as a Pokémon too |
 | **ZL** / **ZR** while swimming | Dive / rise again |
 
-- **Only for Pokopia 2.0.0** (update 655360).
+- For game 3.0.0 and 2.0.x (update 655360). The Pokémon new in 3.0.0 (Delibird, Swirlix, Doduo, Turtwig, Fennekin, Alcremie, ...) need 3.0.0.
 - **Transform** on the Mods page needs the emulator on the same PC. On a console, pick the Pokémon before installing.
 - Tilt the left stick all the way to fly or swim fast. A Pokémon doesn't drown, and Dive works while you're transformed.
 - **Experimental forms**, below the Pokémon list, turn you into things like the Master Ball.
 
-**Without the editor:** `z-PlayAsPokemon-emulator-1.7.19.zip` from the [v1.10.2 release](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.7.19.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
+**Without the editor:** `z-PlayAsPokemon-emulator-1.9.0.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.0.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Recompia:** copy `recompia_play_as_pokemon-1.7.19.pkmod` (from [v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
+**Recompia:** copy `recompia_play_as_pokemon-1.9.0.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). [Install steps](recompia/play-as-pokemon/README.md).
 
 More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 
@@ -134,12 +134,12 @@ Crafting stations use the items in every storage box, chest, crate and Portal Po
 1. On the editor's **Mods** page, press **Install**.
 2. Restart the game and tick **Unlimited Crafting Storage Range** in its Properties → Add-Ons.
 
-- **Only for Pokopia 2.0.0** (update 655360). Works together with Play as Pokemon.
+- For game 3.0.0 and 2.0.x (update 655360). Works together with Play as Pokemon.
 - Not tested in multiplayer.
 
-**Without the editor:** `z-UnlimitedCraftingStorageRange-emulator-1.1.0.zip` from the [v1.10.2 release](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2) or `z-UnlimitedCraftingStorageRange-SD-card-1.1.0.zip` (Atmosphère, untested).
+**Without the editor:** `z-UnlimitedCraftingStorageRange-emulator-1.2.0.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) or `z-UnlimitedCraftingStorageRange-SD-card-1.2.0.zip` (Atmosphère, untested).
 
-**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.1.0.pkmod` (from [v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2)) into Recompia's `mods` folder. Windows and Linux. [Install steps](recompia/unlimited-crafting-storage-range/README.md).
+**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.2.0.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows and Linux. [Install steps](recompia/unlimited-crafting-storage-range/README.md).
 
 More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-storage-range/).
 

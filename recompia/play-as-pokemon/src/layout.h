@@ -2,8 +2,8 @@
  * 3.0.0 was lined up with 2.0.1 on 2026-12-12 with Recompia's tools/version_map (functions matched by their code, data by the code that
  * uses it), then each struct offset was read off the instructions of the matched functions. What is the same in both versions stays
  * a #define in play_as_pokemon.c.
- * On Recompia these are variables, set once by layout_set() before any hook. The Switch / emulator build targets 2.0.1 only, so there
- * they are constants. */
+ * On Recompia these are variables, set once by layout_set() before any hook. The Switch / emulator build makes one patch per game
+ * version (PAP_GAME_300: the one for 3.0.0), so there they are constants. */
 #pragma once
 
 #define PAP_LAYOUT(X) \
@@ -98,10 +98,15 @@
     X(TR_ARG,          0x24,  0x32)           /* u8 that command's argument */
 
 #ifdef PAP_SWITCH
+#ifdef PAP_GAME_300
+#define PAP_X(name, v201, v300) name = v300,
+#define GAME_300 1
+#else
 #define PAP_X(name, v201, v300) name = v201,
+#define GAME_300 0
+#endif
 enum { PAP_LAYOUT(PAP_X) PAP_LAYOUT_END };
 #undef PAP_X
-#define GAME_300 0
 #else
 #define PAP_X(name, v201, v300) static uint32_t name = v201;
 PAP_LAYOUT(PAP_X)
