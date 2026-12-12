@@ -491,7 +491,21 @@ static void request_form(uint64_t P, uint16_t form) {
     g_load = 0;
     request(P, form);
 }
+#ifndef PAP_SWITCH
+/* 1.9.0: game 3.0.0 has 25 forms more. On 2.0.1 their definitions are empty (an invisible player), so there they are refused. */
+static int form_missing(uint16_t id) {
+    for (int i = 0; !GAME_300 && i < FORM_COUNT; i++)
+        if (FORMS[i].id == id) return FORMS[i].new_300;
+    return 0;
+}
+#else
+#define form_missing(id) 0
+#endif
 static void transform(uint64_t P, uint16_t form) {
+    if (form_missing(form)) {
+        say("Play as Pokemon: %s is only in game 3.0.0", form_name(form));
+        return;
+    }
     atomic_store(&g_form, form);
     g_wrong_since = g_revert_window = 0, g_reverts = 0;
     atomic_store(&g_interaction_at, 0);
@@ -611,7 +625,8 @@ static void cycle(int dir) {
     int at = -1;
     for (int i = 0; i < POKEMON_COUNT; i++)
         if (FORMS[i].id == cur) at = i;
-    at = at < 0 ? 0 : (at + dir + POKEMON_COUNT) % POKEMON_COUNT;
+    do at = at < 0 ? 0 : (at + dir + POKEMON_COUNT) % POKEMON_COUNT;
+    while (form_missing(FORMS[at].id));   /* the first one is in both games */
     uint16_t form = FORMS[at].id;
     atomic_store(&g_selected, form);
     if (atomic_load(&g_form) || g_want > 0) {   /* transformed: turn into it once the player stops flicking through */

@@ -2,7 +2,7 @@
 
 The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.
 
-**Game versions 2.0.1 and 3.0.0** (3.0.0 since 1.8.0; checked in game there: transforming, flying, Water and Burn, talking). Windows and Linux (x86-64; the Linux library needs glibc 2.17 or newer). The Linux build is untested in game so far.
+**Game version 3.0.0 only** (made for Recompia 0.25.3). Still on game 2.0.1? Use 1.7.19 from [release v1.10.2](https://github.com/cycalo/Pokopia-Editor/releases/tag/v1.10.2). Windows and Linux (x86-64; the Linux library needs glibc 2.17 or newer). The Linux build is untested in game so far.
 
 ## Controls
 
@@ -27,11 +27,11 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.7.18.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.0-game3.0.0.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond` and 1.7.18 adds none, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond` and 1.7.18 to 1.9.0 add none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.7.18 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.9.0 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -59,14 +59,14 @@ A transformed Pokémon can use its town specialty: press **ZR**, or **ZL + D-pad
 
 | Ability | Pokémon | Does |
 |---|---|---|
-| **Grow** | Bulbasaur, Oddish, Snivy, Rowlet, Corsola, Applin, ... (35) | The crops and plants in front of you grow a stage, each once, as when a resident uses Grow |
-| **Burn** | Charmander, Vulpix, Torchic, Litwick, Frillish, ... (38) | The object in front of you is burnt: a campfire lights |
+| **Grow** | Bulbasaur, Oddish, Snivy, Rowlet, Corsola, Applin, Turtwig, Petilil, ... (40) | The crops and plants in front of you grow a stage, each once, as when a resident uses Grow |
+| **Burn** | Charmander, Vulpix, Torchic, Litwick, Frillish, Fennekin, ... (41) | The object in front of you is burnt: a campfire lights |
 | **Water** | Squirtle, Piplup, Marill, Lapras, Mudkip, Horsea, ... (50) | Sludge that is not bubbled yet (Bleak Beach) gets Bubbled, with the Bubble animation. Otherwise the Water Gun: it waters soil and plants, washes bubbled sludge away and puts out burning items in front of you (1.7.13) |
 | **Generate** | Pikachu, Pawmi, Mareep, Magnemite, Chinchou, Stunfisk, ... (32) | The light or machine in front of you is powered |
 
 The setting **Ability** is `Auto` by default: each Pokémon uses its own specialty. Pick Grow, Burn, Water or Generate there to use that one with any Pokémon. A Pokémon without one of these says so when you press the button. Flying Pokémon with one of these (Charizard: Burn and Fly) fly with ZR and use the other with ZL + D-pad Down.
 
-Burn, Generate and Bubble act as one of the Pokémon living in the area (the game only lets a town Pokémon light a campfire), so a Pokémon must live where you are. The other specialties (Chop, Crush, Recycle, Search, ...) are not in yet: the game does those inside each Pokémon's job routine, not as an effect the mod can call. Which Pokémon has which specialty comes from the lists on pokopialab.com and, since 1.7.18, Serebii's for the Bubbly Basin Pokémon and the others those lists missed (Corsola, Dhelmise, the Horsea and Chinchou lines, Mudkip, Popplio, Frillish, Stunfisk, Pincurchin, Feebas, Applin, Hoppip, ...). Lanturn has two: Generate on a light or machine in front of you, Water otherwise.
+Burn, Generate and Bubble act as one of the Pokémon living in the area (the game only lets a town Pokémon light a campfire), so a Pokémon must live where you are. The other specialties (Chop, Crush, Recycle, Search, ...) are not in yet: the game does those inside each Pokémon's job routine, not as an effect the mod can call. Which Pokémon has which specialty is the game's own table since 1.9.0 (it agrees with every entry of the earlier lists, from pokopialab.com and, since 1.7.18, Serebii's for the Bubbly Basin Pokémon and the others those lists missed (Corsola, Dhelmise, the Horsea and Chinchou lines, Mudkip, Popplio, Frillish, Stunfisk, Pincurchin, Feebas, Applin, Hoppip, ...)). Lanturn has two: Generate on a light or machine in front of you, Water otherwise.
 
 Press the button once you have finished transforming: a press during the transformation is ignored (`busy` in `pkp.log`).
 
@@ -209,6 +209,8 @@ The emulator version is an IPS patch plus a cheat file. Recompia runs the game a
 
 **Game 3.0.0** (1.8.0): one library runs on both game versions. `mod.toml` lists every hook point for each version, and `src/layout.h` holds the places that differ (functions, globals, structure offsets); the mod picks the column by the game version the host reports and refuses any other. The addresses in this README are those of 2.0.1. Besides moved offsets, 3.0.0 changed the motion transitions (the command is a u16 at `+0xA`, its argument at `+0x32`, the target at `+0x12`), allows 143 entities instead of 75, and gave two functions the mod calls one more argument.
 
+**The forms of game 3.0.0** (1.9.0): `forms_3.0.0.json`. A form is a record of the character definitions (LINKDATA 1147 in 3.0.0); 25 records have a model in 3.0.0 and had none in 2.0.1, and those are all of them: 23 Pokémon, a second Alcremie record (441, the same model as 438) and a nameless one (420). The game's code puts 420 in front of the camera, so it is taken to be the new camera drone. Names come from the game's Pokémon table (LINKDATA 519: u16 form at `+6`, name at `+18`). On game 2.0.1 the mod refuses them.
+
 A test slot in unused game memory (`main+0x3D14D00`, used by nothing in normal play) lets a script on the PC run single ability steps; it does nothing unless a script writes its marker.
 
 The source is `src/play_as_pokemon.c`. `include/modtopia/modtopia.h` is the Modtopia SDK header (MIT, see the LICENSE beside it).
@@ -219,6 +221,6 @@ The source is `src/play_as_pokemon.c`. `include/modtopia/modtopia.h` is the Modt
 py recompia\play-as-pokemon\build.py --zig "C:\path\to\recompia\tools\build\zig\zig.exe"
 ```
 
-Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1, whatever the game files are ([Dittobyte/Recompia#1299](https://github.com/Dittobyte/Recompia/issues/1299)), so a 3.0.0 mod gets no hooks there. `--launcher-0.25` builds a test package for that (`-test300` in its name: the 2.0.1 list holds the 3.0.0 places). It breaks on game 2.0.1, so never publish it.
+Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1, whatever the game files are ([Dittobyte/Recompia#1299](https://github.com/Dittobyte/Recompia/issues/1299)), so a 3.0.0 mod gets no hooks there. `--launcher-0.25` builds the package for that (`-game3.0.0` in its name: the 2.0.1 list holds the 3.0.0 places). It does not work on game 2.0.1.
 
-It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json` and `experimental.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.
+It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json`, `experimental.json` and `forms_3.0.0.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.

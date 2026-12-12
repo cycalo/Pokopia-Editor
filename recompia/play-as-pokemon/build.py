@@ -3,7 +3,7 @@
 Usage:  py recompia\\play-as-pokemon\\build.py [--zig PATH] [--clang PATH]
 
 Steps: write src/forms.h and mod.toml from the emulator mod's Pokemon lists (mods/play-as-pokemon/pokemon.json and
-experimental.json), compile src/play_as_pokemon.c for windows-x64 (mod.dll) and linux-x64 (mod.so) with zig, then pack
+experimental.json) and forms_3.0.0.json, the forms only game 3.0.0 has, compile src/play_as_pokemon.c for windows-x64 (mod.dll) and linux-x64 (mod.so) with zig, then pack
 mod.toml + bin/ into the .pkmod (a zip) and print its sha256. Also writes a .zip of the .pkmod, its .sha256 and the README.
 
 zig: --zig, else the ZIG environment variable, else `zig` on PATH. Recompia ships one in its install folder
@@ -18,20 +18,21 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.8.0'
+VERSION = '1.9.0'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
-# Which Pokemon have each ability (the in-game specialty lists; the game's own table for it is not found yet). A Pokemon in none of
-# the lists has no ability the mod can use. 1.7.18: the Bubbly Basin Pokemon and the rest the first lists missed, from
+# Which Pokemon have each ability. The game's own table agrees with all of it (2026-12-12: 3.0.0 LINKDATA 1186, 104-byte records, u8
+# specialties at +95 and +96: Grow 5, Water 8, Generate 9, Burn 10). A Pokemon in none of the lists has no ability the mod can use. 1.7.18: the Bubbly Basin Pokemon and the rest the first lists missed, from
 # serebii.net/pokemonpokopia (2026-12-05); '_' stands for a space in a name. A Pokemon may have two (Lanturn: Generate and Water).
 ABILITY_POKEMON = {
     'Grow': 'Appletun Applin Corsola Dhelmise Dipplin Flapple Hoppip Jumpluff Skiploom '
+            'Turtwig Grotle Torterra Petilil Lilligant '
             'Bellossom Bellsprout Bulbasaur Cacnea Cacturne Dartrix Decidueye Exeggcute Exeggutor Floragato Gloom Ivysaur Leafeon '
             'Meowscarada Oddish Rowlet Serperior Servine Snivy Sprigatito Tangela Tangrowth Venusaur Victreebel Vileplume Weepinbell',
     'Burn': 'Arcanine Armarouge Blaziken Carkol Ceruledge Chandelure Charcadet Charizard Charmander Charmeleon Cinderace Coalossal '
             'Combusken Cyndaquil Entei Flareon Growlithe Lampent Larvesta Litwick Magby Magmar Magmortar Ninetales Quilava Raboot '
             'Rolycoly Scorbunny Torchic Torkoal Typhlosion Volcanion Volcarona Vulpix '
-            'Frillish Frillish_(2) Jellicent Jellicent_(2)',
+            'Fennekin Braixen Delphox Frillish Frillish_(2) Jellicent Jellicent_(2)',
     'Water': 'Azumarill Azurill Blastoise Cramorant Dragonair Dragonite Dratini Empoleon Froakie Frogadier Gastrodon Goodra Goomy '
              'Greninja Gyarados Lapras Lombre Lotad Ludicolo Marill Pelipper Piplup Politoed Poliwag Poliwhirl Poliwrath Prinplup '
              'Shellos Sliggoo Slowbro Slowking Slowpoke Squirtle Suicune Vaporeon Wartortle Wingull '
@@ -121,6 +122,14 @@ def load_lists():
         pokemon = {ascii_name(k): v for k, v in json.load(f).items()}
     with open(os.path.join(LISTS, 'experimental.json'), encoding='utf-8') as f:
         experimental = {ascii_name(k): v for k, v in json.load(f).items()}
+    with open(os.path.join(HERE, 'forms_3.0.0.json'), encoding='utf-8') as f:   # the emulator mod (2.0.1) does not have these
+        new = json.load(f)
+    assert not set(new['pokemon']) & set(pokemon) and not set(new['experimental']) & set(experimental), 'a 3.0.0 form already listed'
+    pokemon.update(new['pokemon'])
+    experimental.update(new['experimental'])
+    new_ids = {*new['pokemon'].values(), *new['experimental'].values()}
+    ids = [*pokemon.values(), *experimental.values()]
+    assert len(set(ids)) == len(ids), 'two names for one form'
     names = sorted(pokemon, key=str.lower)
     a_l = [n for n in names if n[0].upper() <= 'L']
     m_z = [n for n in names if n[0].upper() > 'L']
@@ -129,11 +138,14 @@ def load_lists():
     for lst in (a_l, m_z, exp):
         assert len(lst) <= 255, 'the in-game menu shows at most 256 choices'
     assert DEFAULT_A_L in a_l and DEFAULT_M_Z in m_z and DEFAULT_EXPERIMENTAL in exp
-    return pokemon, experimental, names, a_l, m_z, exp
+    return pokemon, experimental, names, a_l, m_z, exp, new_ids
 
 
-def write_forms_h(pokemon, experimental, names, exp):
-    rows = [f'    {{{pokemon[n]} PAP_NAME({json.dumps(n)})}},' for n in names] +            [f'    {{{experimental[n]} PAP_NAME({json.dumps(n)})}},' for n in exp]
+def write_forms_h(pokemon, experimental, names, exp, new_ids):
+    # a 3.0.0 form's row is marked NEW_300: left out of the Switch build (game 2.0.1), refused by the mod on game 2.0.1
+    rows = [f'    {"NEW_300" if i in new_ids else "FORM"}({i}, {json.dumps(n)})'
+            for n, i in [(n, pokemon[n]) for n in names] + [(n, experimental[n]) for n in exp]]
+    new_pokemon, new_exp = (sum(v in new_ids for v in d.values()) for d in (pokemon, experimental))
     seen = {}
     for kind, (ab, members) in enumerate((a, ABILITY_POKEMON[a].split()) for a in ABILITIES):
         for n in members:
@@ -145,28 +157,37 @@ def write_forms_h(pokemon, experimental, names, exp):
     for n, kinds in sorted(seen.items(), key=lambda e: (e[1][0], e[0].lower())):
         second = kinds[1] if len(kinds) > 1 else 0xFF
         what = ' and '.join(ABILITIES[k] for k in kinds)
-        ab_rows.append(f'    {{{pokemon[n]}, {kinds[0]}, {second}}},  /* {n}: {what} */')
+        row = 'ABILITY_300' if pokemon[n] in new_ids else 'ABILITY'
+        ab_rows.append(f'    {row}({pokemon[n]}, {kinds[0]}, {second})  /* {n}: {what} */')
     assert len(names) == len(pokemon) and len(rows) == len(pokemon) + len(experimental), 'not every Pokemon is in the list'
     text = '\n'.join([
-        '/* Generated by build.py from mods/play-as-pokemon/pokemon.json and experimental.json: do not edit. */',
+        '/* Generated by build.py from mods/play-as-pokemon/pokemon.json and experimental.json, and forms_3.0.0.json: do not edit. */',
         '#pragma once',
         '#ifdef PAP_SWITCH   /* the Switch build has no log or message box, and its code may hold no addresses: ids only */',
-        '#define PAP_NAME(s)',
         '#define PAP_NAME_FIELD',
+        '#define FORM(id, name) {id},',
+        '#define NEW_300(id, name)   /* not in game 2.0.1 */',
+        '#define ABILITY_300(id, first, second)',
+        f'#define POKEMON_COUNT {len(names) - new_pokemon}',
+        f'#define FORM_COUNT {len(rows) - new_pokemon - new_exp}',
+        f'#define ABILITY_COUNT {sum("ABILITY_300" not in r for r in ab_rows)}',
         '#else',
-        '#define PAP_NAME(s) , s',
-        '#define PAP_NAME_FIELD const char *name;',
+        '#define PAP_NAME_FIELD const char *name; unsigned char new_300;',
+        '#define FORM(id, name) {id, name, 0},',
+        '#define NEW_300(id, name) {id, name, 1},   /* only in game 3.0.0 */',
+        '#define ABILITY_300(id, first, second) ABILITY(id, first, second)',
+        f'#define POKEMON_COUNT {len(names)}  /* FORMS[0 .. POKEMON_COUNT-1]: the Pokemon, A to Z; then the experimental forms */',
+        f'#define FORM_COUNT {len(rows)}',
+        f'#define ABILITY_COUNT {len(ab_rows)}',
         '#endif',
+        '#define ABILITY(id, first, second) {id, first, second},',
         f'#define DEFAULT_FORM {pokemon[DEFAULT_A_L]}  /* {DEFAULT_A_L} */',
         f'#define LIST_A_L {json.dumps(LIST_A_L)}',
         f'#define LIST_M_Z {json.dumps(LIST_M_Z)}',
         f'#define LIST_EXPERIMENTAL {json.dumps(LIST_EXPERIMENTAL)}',
-        f'#define POKEMON_COUNT {len(names)}  /* FORMS[0 .. POKEMON_COUNT-1]: the Pokemon, A to Z; then the experimental forms */',
-        f'#define FORM_COUNT {len(names) + len(exp)}',
         'static const struct { unsigned short id; PAP_NAME_FIELD } FORMS[] = {',
         *rows,
         '};',
-        f'#define ABILITY_COUNT {len(ab_rows)}',
         'static const struct { unsigned short id; unsigned char ability, second; } ABILITY_OF[] = {   /* AB_GROW, AB_BURN, AB_WATER, AB_GENERATE; second 0xFF: none */',
         *ab_rows,
         '};',
@@ -305,7 +326,7 @@ def write_mod_toml(a_l, m_z, exp, launcher_2_0_1=False):
     points = {'2.0.1': [(name, off, word, what) for name, off, word, what in HOOKS],
               '3.0.0': [(name, *HOOKS_300[name], what) for name, _, _, what in HOOKS]}
     if launcher_2_0_1:   # see --launcher-0.25
-        L.append('# TEST BUILD for game 3.0.0 only: the 2.0.1 list holds the 3.0.0 places (build.py --launcher-0.25). Do not publish.')
+        L.append('# For game 3.0.0 only. Recompia 0.25.0 to 0.25.3 read the 2.0.1 list on game 3.0.0 too, so it holds the 3.0.0 places (build.py --launcher-0.25).')
         points['2.0.1'] = points['3.0.0']
     for game, rows in points.items():
         for name, off, word, what in rows:
@@ -423,11 +444,11 @@ def main():
     ap.add_argument('--zig')
     ap.add_argument('--clang', help='clang with ld.lld beside it, for the Linux library when zig has no Linux headers')
     ap.add_argument('--launcher-0.25', dest='launcher', action='store_true',
-                    help='a TEST build for game 3.0.0 only: Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1 '
+                    help='the build for game 3.0.0 only: Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1 '
                          '(Dittobyte/Recompia#1299), so the 2.0.1 hook points get the 3.0.0 places too')
     a = ap.parse_args()
-    pokemon, experimental, names, a_l, m_z, exp = load_lists()
-    write_forms_h(pokemon, experimental, names, exp)
+    pokemon, experimental, names, a_l, m_z, exp, new_ids = load_lists()
+    write_forms_h(pokemon, experimental, names, exp, new_ids)
     write_mod_toml(a_l, m_z, exp, a.launcher)
     stage = os.path.join(HERE, 'build', 'stage')
     shutil.rmtree(stage, ignore_errors=True)
@@ -435,7 +456,7 @@ def main():
     shutil.copy(os.path.join(HERE, 'mod.toml'), stage)
     files = ['mod.toml'] + compile_all(find_zig(a.zig), find_clang(a.clang), stage)
     os.makedirs(DIST, exist_ok=True)
-    out = os.path.join(DIST, f'recompia_{MOD_ID}-{VERSION}{"-test300" if a.launcher else ""}.pkmod')
+    out = os.path.join(DIST, f'recompia_{MOD_ID}-{VERSION}{"-game3.0.0" if a.launcher else ""}.pkmod')
     sha = pack(stage, files, out)
     with open(out + '.sha256', 'w', encoding='ascii', newline='\n') as f:
         f.write(f'{sha}  {os.path.basename(out)}\n')
