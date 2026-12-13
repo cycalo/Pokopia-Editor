@@ -67,18 +67,27 @@ def run(cmd):
     return r.stdout
 
 
-MID = {'char_setup', 'player_tick', 'face', 'air_menu', 'place_motion', 'emote', 'air_act'}   # hook points inside a function: everything may be live there
+MID = {'char_setup', 'player_tick', 'face', 'air_menu', 'place_motion', 'emote', 'air_act', 'undress'}   # hook points inside a function: everything may be live there
+
+
+# Hook points answered by a few instructions instead of the mod's C (the two spare functions are full).
+# undress = h_undress: w0 = "is the player transformed" counts as no while the mod's Pokemon is on; x0 is free from there on.
+SMALL = {'undress': ['  cbz w0, 1f', '  adrp x0, pap_form', '  ldrh w0, [x0, :lo12:pap_form]', '  cbnz w0, 1f', '  b ret_undress', '1: b tgt_undress']}
 
 
 def test_branch(off, word):
-    """tbz / tbnz at main+off -> (mnemonic, register, bit, target), else None. The trampoline cannot run such an instruction where
+    """tbz / tbnz / cbz / cbnz at main+off -> (test, target), else None. The trampoline cannot run such an instruction where
     it is (its target is relative to it), so it runs the same test with a branch to the game's target instead."""
+    if word & 0x7E000000 == 0x34000000:
+        imm = (word >> 5) & 0x7FFFF
+        imm -= (1 << 19) if imm & (1 << 18) else 0
+        return f"{'cbnz' if word & (1 << 24) else 'cbz'} {'x' if word >> 31 else 'w'}{word & 31}", off + 4 * imm
     if word & 0x7E000000 != 0x36000000:
         return None
     imm = (word >> 5) & 0x3FFF
     imm -= (1 << 14) if imm & (1 << 13) else 0
     b5 = word >> 31
-    return ('tbnz' if word & (1 << 24) else 'tbz', ('x' if b5 else 'w') + str(word & 31), (b5 << 5) | ((word >> 19) & 31), off + 4 * imm)
+    return f"{'tbnz' if word & (1 << 24) else 'tbz'} {'x' if b5 else 'w'}{word & 31}, #{(b5 << 5) | ((word >> 19) & 31)}", off + 4 * imm
 
 
 def save_restore(name, frame, xs, qs, mid):
@@ -106,11 +115,14 @@ def trampolines(hooks):
         out += save_restore(kind, frame, xs, qs, mid)
     out += ['handled:', '  ret', '']   # MT_HANDLED: back from the game's function
     for name, off, word, _ in hooks:
+        if name in SMALL:
+            out += [f'.global tramp_{name}', f'tramp_{name}:', *SMALL[name], '']
+            continue
         kind, frame, _, _ = frames[name in MID]
         out += [f'.global tramp_{name}', f'tramp_{name}:', f'  sub sp, sp, #{frame:#x}', '  str x30, [sp, #0xf0]', f'  bl save_{kind}',
                 f'  bl pap_hook_{name}', f'  bl restore_{kind}', '  ldr x30, [sp, #0xf0]', f'  add sp, sp, #{frame:#x}']
         tb = test_branch(off, word)
-        game = ([f'  {tb[0]} {tb[1]}, #{tb[2]}, 2f   // the test of the game at main+{off:#x}', f'  b ret_{name}', f'2: b tgt_{name}']
+        game = ([f'  {tb[0]}, 2f   // the test of the game at main+{off:#x}', f'  b ret_{name}', f'2: b tgt_{name}']
                 if tb else [f'  .inst {word:#010x}   // the instruction of the game at main+{off:#x}', f'  b ret_{name}'])
         out += ['  cbnz w16, handled'] + game + ['']
     return '\n'.join(out) + '\n'
@@ -160,7 +172,7 @@ def main():
     pokemon, experimental, names, a_l, m_z, exp, new_ids = rb.load_lists()
     rb.write_forms_h(pokemon, experimental, names, exp, new_ids)
     for game, g in GAMES.items():
-        hooks = rb.HOOKS if game == '2.0.1' else [(n, *rb.HOOKS_300[n], what) for n, _, _, what in rb.HOOKS]
+        hooks = rb.HOOKS if game == '2.0.1' else [(n, *rb.HOOKS_300[n], what) for n, _, _, what in rb.HOOKS] + rb.HOOKS_300_ONLY
         build_game(tool, game, g, hooks)
 
 
@@ -201,7 +213,7 @@ def build_game(tool, game, g, hooks):
     script = os.path.join(build, 'play_as_pokemon.ld')
     syms = {'pap_main_base': 0, 'pap_form': FORM, 'pap_selected': SELECTED, **dict(zip(HID, g['hid'])),
             **{f'ret_{name}': off + 4 for name, off, _, _ in hooks},
-            **{f'tgt_{name}': test_branch(off, word)[3] for name, off, word, _ in hooks if test_branch(off, word)}}
+            **{f'tgt_{name}': test_branch(off, word)[1] for name, off, word, _ in hooks if test_branch(off, word)}}
     with open(script, 'w', newline='\n') as f:
         for k, v in syms.items():
             f.write(f'{k} = {v:#x};\n')

@@ -18,7 +18,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.9.1'
+VERSION = '1.9.3'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability. The game's own table agrees with all of it (2026-12-12: 3.0.0 LINKDATA 1186, 104-byte records, u8
@@ -99,6 +99,18 @@ HOOKS_300 = {
     'elevator_out': (0x7ab480, 0xd503237f),
 }
 assert {h[0] for h in HOOKS} == set(HOOKS_300), 'a hook point without a 3.0.0 place'
+# What game 2.0.1 does not have (accessories): name, main offset, the instruction there, what
+HOOKS_300_ONLY = [
+    ('undress', 0x447d40, 0x340012a0, 'cbz w0 after "is the player transformed" in the target finder (x20 = the player): Remove Accessories while transformed (1.9.3)'),
+]
+
+# Not from the IPS, and not in the emulator build (no render resolutions there): name -> (what, {game version: (main offset, the instruction there)})
+HOOKS_RECOMPIA = {
+    'gfx_arena': ('the memory setup (entry; x1 = the sizes): room for the larger graphics pool (1.9.2)',
+                  {'2.0.1': (0x22e480, 0xd503237f), '3.0.0': (0x249600, 0xd503237f)}),
+    'gfx_pools': ('the graphics setup (entry; x1 = the config): the graphics pool Recompia cuts off at 4095 MB gets its full size at 4K (1.9.2)',
+                  {'2.0.1': (0x1793db0, 0xd503237f), '3.0.0': (0x18da050, 0xd503237f)}),
+}
 
 DESCRIPTION = (
     "Play as any Pokémon: fly, swim, emote, use its ability. "
@@ -337,7 +349,9 @@ def write_mod_toml(a_l, m_z, exp, launcher_2_0_1=False):
         '# The code patches of the emulator version (an IPS for main build 76a489f3bd3642fa) but the two small-space ground writers, as a take_over point.',
     ]
     points = {'2.0.1': [(name, off, word, what) for name, off, word, what in HOOKS],
-              '3.0.0': [(name, *HOOKS_300[name], what) for name, _, _, what in HOOKS]}
+              '3.0.0': [(name, *HOOKS_300[name], what) for name, _, _, what in HOOKS] + HOOKS_300_ONLY}
+    for game, rows in points.items():
+        rows += [(name, *at[game], what) for name, (what, at) in HOOKS_RECOMPIA.items()]
     if launcher_2_0_1:   # see --launcher-0.25
         L.append('# For game 3.0.0 only. Recompia 0.25.0 to 0.25.3 read the 2.0.1 list on game 3.0.0 too, so it holds the 3.0.0 places (build.py --launcher-0.25).')
         points['2.0.1'] = points['3.0.0']
