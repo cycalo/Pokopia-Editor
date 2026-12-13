@@ -300,12 +300,13 @@ static int form_by_name(const char *name) {
 #ifdef PAP_SWITCH
 #define say(fmt, a) ((void)0)   /* no message box */
 #else
-static void say(const char *fmt, const char *a) {
+static void say_for(double seconds, const char *fmt, const char *a) {
     if (!atomic_load(&g_messages) || !MT_HOST_HAS(H, notify) || !H->notify) return;
-    char t[160];
+    char t[200];
     snprintf(t, sizeof t, fmt, a);
-    H->notify(M, t, 2.5);
+    H->notify(M, t, seconds);
 }
+static void say(const char *fmt, const char *a) { say_for(2.5, fmt, a); }
 /* How to transform and turn back: ZL + L3, and the toggle key if one is set (F4 by default, 1.7.18) */
 static const char *turn_keys(void) {
     static char b[48];
@@ -346,17 +347,92 @@ static int mod_form(uint16_t f) { return f > HUMAN && f <= FORM_MAX && !game_for
 #define HOLDS       4
 #define RELEASE_MS  3000    /* a form's holds are given back this long after the character left it */
 #define LOAD_MAX_MS 15000   /* a form whose package has not loaded in this time is given up */
-enum { LOAD_WAIT, LOAD_READY, LOAD_FAILED };
+enum { LOAD_WAIT, LOAD_READY, LOAD_FAILED, LOAD_NO_ROOM, LOAD_STUCK };
 typedef struct {
     uint16_t form, res, pkg[2];   /* the form, its animation resource, its packages: the animations' and the model's (0: none) */
     uint8_t held[2], set, filled; /* package k requested by this mod; motion set acquired; res / pkg looked up */
-    uint8_t ready, pad;           /* LOAD_READY was logged */
+    uint8_t ready, no_room;       /* LOAD_READY was logged; not requested: LOAD_NO_ROOM or LOAD_STUCK (1.9.1) */
     uint32_t gen;                 /* g_reset_gen when taken */
     uint32_t asked, used;         /* ms clock: packages requested; the character last in or going into the form */
+#ifndef PAP_SWITCH
+    uint32_t looked;              /* when the room was last looked at */
+#endif
 } Hold;
 typedef struct { Hold h[HOLDS]; } Holds;
 static _Atomic uint32_t g_reset_gen = 1;
 static Holds g_holds;   /* the player's own: its update and model setup only */
+
+/* ---------------------------------------------------------------- room (1.9.1)
+ * The game keeps its textures, models and render targets in one graphics pool of fixed size (3.0.0: 3700 MB). Recompia makes the pool
+ * larger for a higher render resolution, but only up to 4095 MB, which is enough for 2880x1620 (Render Scale 150 %). At 4K (200 %) the
+ * render targets take about 550 MB more than that: 44 MB were left in a quiet house, and a player's full town was at 99 % at load.
+ * A Pokemon takes 4 to 21 MB (Alcremie 17). When one piece of it does not fit, the game's resource manager sets RES_FAILED, which nothing in the
+ * game ever clears: its loader thread then runs in circles, and no Pokemon, resident or object loads again until a restart. That is
+ * what players saw as "after Alcremie no other Pokemon shows" (reports of 2026-12-12, all at 4K; made to happen here 2026-12-13).
+ * So the mod looks before it asks: a package that is not loaded yet is requested only when the free blocks hold it and
+ * GFX_SPARE_MB more (the game loads residents itself). When they do not, the player's last Pokemon is given back first (make_room).
+ * The pool: [[[main + RES_MGR] + 0xF0] + 0x18] + 0x48B8 (the same in 2.0.1 and 3.0.0); its free blocks are a list of { offset, size,
+ * next }, its used bytes are at +0x58. Most of a Pokemon is 1024 x 1024 textures, GFX_PIECE bytes each; a few forms have a larger one,
+ * which needs one block of that size (FORMS: mb in all, piece the largest, measured form by form).
+ * Not on a Switch or an emulator: there the pool is the console's, with room to spare. */
+#ifndef PAP_SWITCH
+#define RES_FLAGS     0x2C0
+#define RES_FAILED    0x80000000u
+#define GFX_PIECE     1399296ull
+#define GFX_BLOCKS    0xC400      /* the most blocks the pool can have */
+#define GFX_SPARE_MB  8
+#define ROOM_LOOK_MS  200         /* look again this often while there is no room */
+#define NO_ROOM(h)    ((h)->no_room)
+#define LOOK_AGAIN(h, now) (!NO_ROOM(h) || (now) - (h)->looked >= ROOM_LOOK_MS)
+static int loader_stuck(void) {
+    uint64_t m = r64(MAIN + RES_MGR);
+    uint32_t f = 0;
+    return m && rd(m + RES_FLAGS, &f, 4) && (f & RES_FAILED);
+}
+/* The MB that pieces of GFX_PIECE find in the pool, and its largest free block. -1: not known (no pool there, or it keeps changing). */
+static int gfx_room_mb(int *largest_mb) {
+    uint64_t m = r64(MAIN + RES_MGR), dev = m ? r64(r64(m + 0xF0) + 0x18) : 0, pool = dev ? dev + 0x48B8 : 0;
+    if (!pool || r64(pool) != MAIN + GFX_POOL_VT) return -1;
+    for (int t = 0; t < 3; t++) {
+        uint64_t used = r64(pool + 0x58), n = r64(pool + 0x30), pieces = 0, largest = 0;
+        struct { uint64_t at, size, next; } b;
+        int k = 0;
+        for (; n && k < GFX_BLOCKS && rd(n, &b, sizeof b); k++, n = b.next) {
+            pieces += b.size / GFX_PIECE;
+            if (b.size > largest) largest = b.size;
+        }
+        *largest_mb = (int)(largest >> 20);
+        if (!n && used == r64(pool + 0x58)) return (int)(pieces * GFX_PIECE >> 20);   /* else changed meanwhile by another thread */
+    }
+    return -1;
+}
+static int form_mb(uint16_t form, int *piece) {
+    *piece = GFX_PIECE_MAX;
+    for (int i = 0; i < FORM_COUNT; i++)
+        if (FORMS[i].id == form) return *piece = FORMS[i].piece, FORMS[i].mb;
+    return GFX_MB_MAX;
+}
+/* Is there room for the hold's packages (looked up, not requested yet)? Notes why not. */
+static int hold_room(Hold *h, uint64_t mgr, uint32_t now) {
+    int load = 0, was = h->no_room;
+    h->no_room = 0, h->looked = now;
+    for (int k = 0; k < 2; k++) load |= (uint16_t)(h->pkg[k] - 1) < PKG_MAX && !(uint32_t)game_call(FN_PKG_READY, mgr, h->pkg[k], 0);
+    if (!load) return 1;   /* the game has it loaded (one lives here): nothing more to load */
+    int largest = 0, piece, room = gfx_room_mb(&largest), need = form_mb(h->form, &piece);
+    if (loader_stuck()) h->no_room = LOAD_STUCK;
+    else if (room >= 0 && (room < need + GFX_SPARE_MB || largest < piece)) h->no_room = LOAD_NO_ROOM;
+    if (h->no_room != was || !h->no_room)
+        mt_logf(H, M, h->no_room ? MT_LOG_WARN : MT_LOG_INFO, "graphics memory: room for %d MB, largest block %d; %s needs %d + %d spare, a block of %d%s",
+                room, largest, form_name(h->form), need, GFX_SPARE_MB, piece, h->no_room == LOAD_STUCK ? ": the game ran out of it before and loads nothing any more" :
+                h->no_room ? ": not enough" : "");
+    return !h->no_room;
+}
+#else
+#define NO_ROOM(h) 0
+#define LOOK_AGAIN(h, now) 1
+#define loader_stuck() 0
+#define hold_room(h, mgr, now) 1
+#endif
 
 static void hold_clear(Hold *h) { memset(h, 0, sizeof *h); }
 static void hold_release(Hold *h) {   /* gives back what this mod took for the form */
@@ -379,6 +455,7 @@ static void hold_fill(Hold *h, uint64_t rec, uint32_t now) {
     h->res = res;
     h->pkg[0] = res ? pkg_of(mgr, res) : 0;
     h->pkg[1] = model != h->pkg[0] ? model : 0;
+    if (!hold_room(h, mgr, now)) return;   /* 1.9.1: looked at again at a later look */
     for (int k = 0; k < 2; k++) {
         if ((uint16_t)(h->pkg[k] - 1) >= PKG_MAX) h->pkg[k] = 0;
         else game_call(FN_PKG_REQ, mgr, h->pkg[k], 0), h->held[k] = 1;
@@ -404,7 +481,7 @@ CAVE2_FN static Hold *hold_take(Holds *hs, uint16_t form, uint64_t rec, uint64_t
         h = free_one;
         h->form = form, h->gen = gen, h->asked = h->used = now;
     }
-    if (!h->filled) hold_fill(h, rec, now);
+    if (!h->filled && LOOK_AGAIN(h, now)) hold_fill(h, rec, now);
     h->used = now;
     return h;
 }
@@ -414,6 +491,7 @@ CAVE2_FN static Hold *hold_take(Holds *hs, uint16_t form, uint64_t rec, uint64_t
 CAVE2_FN static int hold_ready(Hold *h, uint64_t now_full) {
     uint32_t now = (uint32_t)now_full;
     uint64_t mgr = pkg_mgr();
+    if (NO_ROOM(h)) return NO_ROOM(h);
     if (!h->filled) {
         static _Atomic int warned;
         if (!atomic_exchange(&warned, 1))
@@ -423,7 +501,7 @@ CAVE2_FN static int hold_ready(Hold *h, uint64_t now_full) {
     if (!mgr) return LOAD_WAIT;
     for (int k = 0; k < 2; k++)
         if (h->held[k] && !(uint32_t)game_call(FN_PKG_READY, mgr, h->pkg[k], 0))
-            return now - h->asked > LOAD_MAX_MS ? LOAD_FAILED : LOAD_WAIT;
+            return loader_stuck() ? LOAD_STUCK : now - h->asked > LOAD_MAX_MS ? LOAD_FAILED : LOAD_WAIT;
     if (!h->set && h->res && motion_set_uses(motion_set(h->res)) >= 0) {
         game_call(FN_MSET_ACQ, mgr, h->res, 0);
         h->set = 1;
@@ -531,6 +609,29 @@ static void turn_back(uint64_t P) {
     g_wrong_since = 0;
     atomic_store(&g_interaction_at, 0);
 }
+#ifndef PAP_SWITCH
+/* 1.9.1: no room for the form. The Pokemon the player is now, and the ones before it, take as much: the player turns human, holds_tick
+   gives them back, and the next look finds their room. 1: wait for that. 0: nothing of the mod's is left to give back, and still no room. */
+#define ROOM_WAIT_MS 2000   /* the game unloads a package this long after it was given back, at most */
+static int make_room(uint64_t P, uint16_t form, uint64_t now) {
+    static uint64_t given;   /* when the mod last held another form's packages */
+    uint16_t cur = 0;
+    uint8_t go = 1;
+    int others = 0;
+    for (int i = 0; i < HOLDS; i++) {
+        const Hold *x = &g_holds.h[i];
+        others |= x->form && x->form != form && (x->held[0] || x->held[1]);
+    }
+    if (!others) return now - g_load_since < ROOM_WAIT_MS || now - given < ROOM_WAIT_MS;
+    given = now;
+    if (r16(P + P_FORM_NOW, &cur) && mod_form(cur) && rd(P + P_REQ_GO, &go, 1) && !go && now - g_last_request >= REQUEST_GAP_MS) {
+        mt_logf(H, M, MT_LOG_INFO, "giving %s back first to make room for %s", form_name(cur), form_name(form));
+        say("Play as Pokemon: making room for %s", form_name(form));
+        request(P, HUMAN);
+    }
+    return now - g_load_since < LOAD_MAX_MS;
+}
+#endif
 /* The player's update: the form waiting for its animations is requested once they are loaded. */
 static void load_tick(uint64_t P) {
     uint16_t form = g_load, cur = 0;
@@ -544,6 +645,9 @@ static void load_tick(uint64_t P) {
     Hold *h = hold_take(&g_holds, form, 0, now);
     int st = h ? hold_ready(h, now) : now - g_load_since > LOAD_MAX_MS ? LOAD_FAILED : LOAD_WAIT;
     if (st == LOAD_WAIT) return;
+#ifndef PAP_SWITCH
+    if (st == LOAD_NO_ROOM && make_room(P, form, now)) return;
+#endif
     if (st == LOAD_READY) {   /* one form change at a time, as ever */
         if (now - g_last_request < REQUEST_GAP_MS || !rd(P + P_REQ_GO, &go, 1) || go) return;
         g_load = 0;
@@ -551,8 +655,22 @@ static void load_tick(uint64_t P) {
         return;
     }
     g_load = 0;
-    mt_logf(H, M, MT_LOG_WARN, "%s (form %u): its animations did not load, staying as you are", form_name(form), form);
-    say("Play as Pokemon: %s could not be loaded", form_name(form));
+#ifndef PAP_SWITCH
+    if (st == LOAD_NO_ROOM || st == LOAD_STUCK) {
+        mt_logf(H, M, MT_LOG_WARN, "%s (form %u): %s. Render resolution (Render Scale) 1440p or lower leaves the game more", form_name(form), form,
+                st == LOAD_STUCK ? "the game ran out of graphics memory and loads nothing until a restart" : "no room in the game's graphics memory");
+        say_for(8.0, st == LOAD_STUCK ? "Play as Pokemon: the game ran out of graphics memory (%s). Save, set Render resolution to 1440p or lower, restart"
+                                      : "Play as Pokemon: no graphics memory left for %s. Set Render resolution to 1440p or lower and restart", form_name(form));
+        if (st == LOAD_STUCK && r16(P + P_FORM_NOW, &cur) && mod_form(cur)) {   /* this one is loaded: stay it, it would not come back */
+            atomic_store(&g_form, cur);
+            return;
+        }
+    } else
+#endif
+    {
+        mt_logf(H, M, MT_LOG_WARN, "%s (form %u): its animations did not load, staying as you are", form_name(form), form);
+        say("Play as Pokemon: %s could not be loaded", form_name(form));
+    }
     atomic_store(&g_form, 0);
     if (r16(P + P_FORM_NOW, &cur) && cur != HUMAN) request(P, HUMAN);
 }
@@ -2242,6 +2360,10 @@ static void remote_tick(uint64_t ch) {
     if (mod_form(want)) {   /* its animations first */
         Hold *h = hold_take(&R->holds, want, 0, now);
         int st = h ? hold_ready(h, now) : LOAD_WAIT;
+#ifndef PAP_SWITCH
+        if (st == LOAD_NO_ROOM || st == LOAD_STUCK)   /* 1.9.1: room may still come */
+            st = (uint32_t)now - h->asked > LOAD_MAX_MS ? LOAD_FAILED : LOAD_WAIT;
+#endif
         if (st == LOAD_FAILED) {
             mt_logf(H, M, MT_LOG_WARN, "remote player id 0x%x: %s (form %u) did not load, not shown", R->id, form_name(want), want);
             R->asked = want, R->tries = REMOTE_TRIES;

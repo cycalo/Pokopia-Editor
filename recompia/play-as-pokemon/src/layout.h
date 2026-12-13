@@ -23,6 +23,8 @@
     X(TALK_PTR,        0x35650F8, 0x36E7FF8)  /* [main+this] = the talk controller */ \
     X(FOLLOW_MGR,      0x35659F8, 0x36E88F8)  /* [main+this] = the follow manager */ \
     X(TREE_VT,         0x32669B0, 0x33D34D0)  /* a fruit tree's vtable */ \
+    X(RES_MGR,         0x35AEBF0, 0x3732800)  /* [main+this] = the resource manager (see "room" in play_as_pokemon.c) */ \
+    X(GFX_POOL_VT,     0x33963C8, 0x350CCF0)  /* the vtable of its graphics pools */ \
     X(SLOT,            0x3D14D00, 0x3E9DD00)  /* past the end of bss, in its last page: the test slot, and the cell passed to the game */ \
     /* functions */ \
     X(FN_MSET_ACQ,     0x8D11C0, 0x98C5C0)    /* (x0, w1 resource): acquire a motion set, binding its animations on the first use */ \

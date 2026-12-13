@@ -27,11 +27,11 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.9.0.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.1.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond` and 1.7.18 to 1.9.0 add none, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond` and 1.7.18 to 1.9.1 add none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.9.0 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.9.1 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -44,6 +44,15 @@ In the launcher's **Mods** page, or in game with **F1 → Mods**:
 The F3 / ZL + R3 list opens on the Pokémon you are, or the one ZL + L3 would turn you into, and lists only Pokémon and forms: turn back with ZL + L3 (1.7.1). A change made in F1 while you are transformed turns you into the new Pokémon at once. The list and ZL + D-pad Left / Right pick one for this session only: the settings stay as they are.
 
 The other settings switch flying, the Left / Right picking, the name message and using doors and the rest while transformed off.
+
+## "No graphics memory left" (1.9.1)
+
+The game keeps everything it draws in one block of graphics memory. At a high **render resolution** the picture itself fills it, and a full town leaves no room for one more Pokémon.
+
+- **What to do:** in Recompia's Settings > Graphics, set **Render resolution** to **1440p** or lower (or a custom 150 % at most) and restart the game. On a 4K screen "Match window" also means 2160p. At 2160p only about 40 MB are left, and a Pokémon needs 4 to 21 MB (Alcremie 17).
+- **What the mod does:** it checks for room before it loads a Pokémon. If there is not enough, you turn human for a few seconds while your last Pokémon is unloaded, then you become the new one. If that is still not enough, you stay human and a message says so.
+- **Before 1.9.1:** the mod loaded the Pokémon anyway. The game's loader then stopped for good, and no Pokémon showed any more until a restart.
+- If the message says the game **ran out** of graphics memory, its loader has already stopped: save and restart the game.
 
 ## Flying
 
@@ -209,6 +218,8 @@ The emulator version is an IPS patch plus a cheat file. Recompia runs the game a
 
 **Game 3.0.0** (1.8.0): one library runs on both game versions. `mod.toml` lists every hook point for each version, and `src/layout.h` holds the places that differ (functions, globals, structure offsets); the mod picks the column by the game version the host reports and refuses any other. The addresses in this README are those of 2.0.1. Besides moved offsets, 3.0.0 changed the motion transitions (the command is a u16 at `+0xA`, its argument at `+0x32`, the target at `+0x12`), allows 143 entities instead of 75, and gave two functions the mod calls one more argument.
 
+**Graphics memory** (1.9.1): textures, models and render targets share one pool (`[[[main+0x35AEBF0] + 0xF0] + 0x18] + 0x48B8`, 3.0.0: `main+0x3732800`; its free blocks are the list at `+0x30`). It is 3700 MB in 3.0.0. Recompia adds 160 bytes per pixel above 1080p, up to 4095 MB, so 4K gets about 550 MB less than it needs. When a texture does not fit, the resource manager sets bit 31 of its state (`+0x2C0`), which nothing clears: its thread runs in circles and every later load waits for ever. So the mod asks for a package only when the free blocks hold it (`mods/play-as-pokemon/graphics_memory.json`, measured per form, with the largest single piece) and 8 MB more, since the game loads residents itself. A Pokémon that lives nearby is loaded already and needs no room.
+
 **The forms of game 3.0.0** (1.9.0): `mods/play-as-pokemon/forms_3.0.0.json`. A form is a record of the character definitions (LINKDATA 1147 in 3.0.0); 25 records have a model in 3.0.0 and had none in 2.0.1, and those are all of them: 23 Pokémon, a second Alcremie record (441, the same model as 438) and a nameless one (420). The game's code puts 420 in front of the camera, so it is taken to be the new camera drone. Names come from the game's Pokémon table (LINKDATA 519: u16 form at `+6`, name at `+18`). On game 2.0.1 the mod refuses them.
 
 A test slot in unused game memory (`main+0x3D14D00`, used by nothing in normal play) lets a script on the PC run single ability steps; it does nothing unless a script writes its marker.
@@ -223,4 +234,4 @@ py recompia\play-as-pokemon\build.py --zig "C:\path\to\recompia\tools\build\zig\
 
 Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1, whatever the game files are ([Dittobyte/Recompia#1299](https://github.com/Dittobyte/Recompia/issues/1299)), so a 3.0.0 mod gets no hooks there. `--launcher-0.25` builds a package for those versions (`-game3.0.0` in its name: the 2.0.1 list holds the 3.0.0 places), which does not work on game 2.0.1. Recompia 0.25.4 fixed it, so releases use the normal package.
 
-It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json`, `experimental.json` and `forms_3.0.0.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.
+It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json`, `experimental.json`, `forms_3.0.0.json` and `graphics_memory.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.

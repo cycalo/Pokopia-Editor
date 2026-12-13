@@ -18,7 +18,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.9.0'
+VERSION = '1.9.1'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability. The game's own table agrees with all of it (2026-12-12: 3.0.0 LINKDATA 1186, 104-byte records, u8
@@ -143,7 +143,11 @@ def load_lists():
 
 def write_forms_h(pokemon, experimental, names, exp, new_ids):
     # a 3.0.0 form's row is marked NEW_300: left out of the Switch build for game 2.0.1, refused by the mod on game 2.0.1
-    rows = [f'    {"NEW_300" if i in new_ids else "FORM"}({i}, {json.dumps(n)})'
+    # what the form's package takes of the game's graphics memory in MB, and its largest piece (1.9.1, see "room" in play_as_pokemon.c)
+    with open(os.path.join(LISTS, 'graphics_memory.json'), encoding='utf-8') as f:
+        gfx = {int(k): v for k, v in json.load(f)['forms'].items()}
+    mb_max, piece_max = sorted(v[0] for v in gfx.values())[len(gfx) * 98 // 100], max(v[1] for v in gfx.values())   # for the forms not measured
+    rows = [f'    {"NEW_300" if i in new_ids else "FORM"}({i}, {json.dumps(n)}, {", ".join(map(str, gfx.get(i, (mb_max, piece_max))))})'
             for n, i in [(n, pokemon[n]) for n in names] + [(n, experimental[n]) for n in exp]]
     new_pokemon, new_exp = (sum(v in new_ids for v in d.values()) for d in (pokemon, experimental))
     seen = {}
@@ -165,22 +169,24 @@ def write_forms_h(pokemon, experimental, names, exp, new_ids):
         '#pragma once',
         '#ifdef PAP_SWITCH   /* the Switch build has no log or message box, and its code may hold no addresses: ids only */',
         '#define PAP_NAME_FIELD',
-        '#define FORM(id, name) {id},',
+        '#define FORM(id, name, mb, piece) {id},',
         '#else',
-        '#define PAP_NAME_FIELD const char *name; unsigned char new_300;',
-        '#define FORM(id, name) {id, name, 0},',
+        '#define PAP_NAME_FIELD const char *name; unsigned char new_300, mb, piece;',
+        '#define FORM(id, name, mb, piece) {id, name, 0, mb, piece},',
+        f'#define GFX_MB_MAX {mb_max}   /* mb: the MB a form takes of the graphics memory, piece: its largest part; these for a form not measured (98 % take less) */',
+        f'#define GFX_PIECE_MAX {piece_max}',
         '#endif',
         '#if defined(PAP_SWITCH) && !defined(PAP_GAME_300)   /* the patch for game 2.0.1 */',
-        '#define NEW_300(id, name)',
+        '#define NEW_300(id, name, mb, piece)',
         '#define ABILITY_300(id, first, second)',
         f'#define POKEMON_COUNT {len(names) - new_pokemon}',
         f'#define FORM_COUNT {len(rows) - new_pokemon - new_exp}',
         f'#define ABILITY_COUNT {sum("ABILITY_300" not in r for r in ab_rows)}',
         '#else',
         '#ifdef PAP_SWITCH',
-        '#define NEW_300(id, name) FORM(id, name)',
+        '#define NEW_300(id, name, mb, piece) FORM(id, name, mb, piece)',
         '#else',
-        '#define NEW_300(id, name) {id, name, 1},   /* only in game 3.0.0 */',
+        '#define NEW_300(id, name, mb, piece) {id, name, 1, mb, piece},   /* only in game 3.0.0 */',
         '#endif',
         '#define ABILITY_300(id, first, second) ABILITY(id, first, second)',
         f'#define POKEMON_COUNT {len(names)}  /* FORMS[0 .. POKEMON_COUNT-1]: the Pokemon, A to Z; then the experimental forms */',
