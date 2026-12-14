@@ -29,11 +29,11 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.9.4.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.6.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools`, 1.9.3 adds `undress` (game 3.0.0) and 1.9.4 adds none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.9.4 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.9.6 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -163,7 +163,15 @@ Some of the human's things don't suit a Pokémon, so the mod keeps them away:
 
 **Removing accessories** (1.9.3, game 3.0.0): next to Talk, the game offers **Remove Accessories** (Y) for a resident that wears some, but only to the human. The target finder (`main+0x447504`) asks the player's virtual `0x100` ("is the player transformed") and only then whether the resident wears anything (`main+0x2E2CE0`). Hook point `undress` (`main+0x447D40`) answers "no" there for your Pokémon. The rest is a talk like any other, so you stay a Pokémon.
 
-**Walking speed** (1.9.4): each Pokémon has its own from the game (in cm a second: Corsola runs at 70, most Pokémon at 250 to 400, the human at 350). As a Pokémon you now walk and run at 1.5 times its own speed, and sprint at 2 times (before, a Pokémon could not sprint). So a slow Pokémon stays slower than a fast one. The human, Ditto's own forms (Surf, Rollout, Glide, Magnet Rise), the residents, swimming and flying are not changed, and there is nothing to set. `pkp.log` shows the numbers: `speed: Corsola walks at 20 and runs at 70, here at 30 and 105`. A speed that another mod has changed is left alone.
+**Walking speed** (setting, reworked in 1.9.6): each Pokémon has its own from the game, from 58 cm a second (Pincurchin) to 500 (Mewtwo); your human character runs at 350 and sprints at 490. 1.9.4 made all of them 1.5 times as fast, and 2 times sprinting: too much for the fast ones, too little for the slow ones. [Every Pokémon's speeds](https://github.com/cycalo/Pokopia-Editor/blob/main/recompia/play-as-pokemon/SPEEDS.md).
+
+| Setting | Running | Sprint (left stick click) |
+|---|---|---|
+| **Original** | the game's own | none |
+| **Balanced** (default) | the slower the Pokémon, the more it gains (Pincurchin 2.9 times, Corsola 2.6, Cramorant 1.1); from the human's speed up, its own | 1.4 times, as the human's, up to 500 (the game's fastest Pokémon) |
+| **Fast** | 1.5 times its own (or 1.25 times Balanced, if that is more) | 1.4 times, no limit |
+
+A slow Pokémon stays slower than a fast one. The human, Ditto's own forms (Surf, Rollout, Glide, Magnet Rise), the residents, swimming and flying are not changed. `pkp.log` shows the numbers: `speed: Corsola runs at 70 of its own, here at 184, sprinting at 257`. A speed that another mod has changed is left alone.
 
 **Building with an item in hand** (1.7.1): ZL + D-pad Up / Down raise and lower the block you're about to place and ZL + D-pad Left / Right rotate an object, but ZL + D-pad Down also used the ability and Left / Right picked another Pokémon. While you hold something to place (a block, furniture) the mod leaves those three to the game, transformed or not; ZR (Pokémon that can't fly) and the ability key still work. The mod tells from the player's item-in-hand state (`+0x53A8` = 2, the held item `+0x2AD8`, the placement preview `+0x36A0`).
 

@@ -132,6 +132,8 @@ static _Atomic uint16_t g_selected = DEFAULT_FORM;   /* what the combo turns the
 static _Atomic int g_settings_changed;
 static _Atomic int g_fly = 1, g_cycle = 1, g_messages = 1;
 static _Atomic int g_fly_top = 400;   /* the top climbing / descending speed, cm per second (setting fly_speed) */
+enum { WALK_BALANCED, WALK_ORIGINAL, WALK_FAST };
+static _Atomic int g_walk;           /* the walking speed (setting walk_speed), see speed_tick */
 enum { AB_GROW, AB_BURN, AB_WATER, AB_GENERATE, AB_KINDS };
 #ifndef PAP_SWITCH
 static const char *const AB_NAMES[] = {"Grow", "Burn", "Water", "Generate"};
@@ -768,7 +770,7 @@ static void apply_wanted(uint64_t P) {
 
 /* ---------------------------------------------------------------- settings */
 #ifdef PAP_SWITCH
-/* No settings on a Switch: everything on, each Pokemon's own ability, Normal flying speed. The Pokemon comes from the cheat. */
+/* No settings on a Switch: everything on, each Pokemon's own ability, Balanced walking and Normal flying speed. The Pokemon comes from the cheat. */
 static void read_settings(void) {}
 #else
 static void read_settings(void) {
@@ -779,6 +781,8 @@ static void read_settings(void) {
     atomic_store(&g_fly, H->config_bool(M, "fly"));
     const char *speed = H->config_string(M, "fly_speed");
     atomic_store(&g_fly_top, speed && !strcmp(speed, "Slow") ? 250 : speed && !strcmp(speed, "Fast") ? 600 : 400);
+    const char *walk = H->config_string(M, "walk_speed");
+    atomic_store(&g_walk, walk && !strcmp(walk, "Original") ? WALK_ORIGINAL : walk && !strcmp(walk, "Fast") ? WALK_FAST : WALK_BALANCED);
     atomic_store(&g_cycle, H->config_bool(M, "cycle"));
     atomic_store(&g_messages, H->config_bool(M, "messages"));
     atomic_store(&g_abilities, H->config_bool(M, "abilities"));
@@ -2025,19 +2029,43 @@ static int in_flight(void) {
     return E && motion_kind(r64(E + E_MOTION), &kind) && kind == INFO_FLYING;
 }
 
-/* 1.9.4: Pokemon move at 1.5 times their own speed and can sprint, at 2 times. Every form has its own walk and run speed in its
-   definition; most Pokemon run below the human's 350 cm a second (Corsola 70), and a slow one stays slower than a fast one. The game
-   copies the form's two speeds to the player at each form change (2.0.1 main+0x263B44, 3.0.0 main+0x289A2C) and reads them every frame.
+/* Walking speed (1.9.4, reworked in 1.9.6). Every form has its own walk and run speed in its definition: the human runs at 350 cm a
+   second, Mewtwo at 500, most Pokemon at 200 to 400, a few at 58 to 150. The game copies the form's two speeds to the player at each form
+   change (2.0.1 main+0x263B44, 3.0.0 main+0x289A2C) and reads them every frame.
+   1.9.4 gave every Pokemon 1.5 times its own speed and 2 times sprinting: too much for a fast one (Mewtwo 1000), too little for a slow
+   one (Pincurchin 87). The setting walk_speed now has three:
+   Balanced: one that runs slower than the human gets 350 * (own / 350) ^ 0.4: Pincurchin 58 -> 170,
+   Cramorant 300 -> 329 (a tester found the square root, 142, still a little slow for the slowest; the others felt right). The order stays, so a slow one is still slower. The others keep their own. Sprinting is the human's
+   1.4 times (its definition, +0x60 in 3.0.0), up to 500, the fastest any Pokemon runs in the game.
+   Fast: 1.5 times its own (or 1.25 times Balanced, if that is more), sprinting 1.4 times that, no limit.
+   Original: the game's own, no sprint. Walking always gets the same factor as running.
    Sprinting: the human has a sprint motion, which moves faster. A Pokemon has none and never sprinted, so its run speed is raised while
    the sprint is on. It starts and ends as the human's (seen live 2026-12-13): a click of the left stick while moving starts it, another
    click or letting go of the stick ends it.
    Ditto's own forms (Surf, Rollout, Glide, Magnet Rise, the blob) are left as the game has them.
    On land only: swimming and flying keep the Pokemon's own. A speed that is neither the form's own nor the last one set here was changed by
    something else (another mod) and is left alone. */
-#define SPEED_MOVE   1.5f   /* walking and running, times the form's own */
-#define SPEED_SPRINT 2.0f
+#define RUN_HUMAN    350.0f
+#define RUN_TOP      500.0f
+#define RUN_FAST     1.5f
+#define RUN_FAST_SLOW 1.25f
+#define RUN_SPRINT   1.4f
 #define SPRINT_STICK 0.3f
 #define HUMAN_UNDERWATER 0xD0   /* the list's "Ditto (human form, underwater sounds)" */
+/* A form's run speed here, from its own. */
+static float run_speed(float own, int mode, int sprint) {
+    float v = own;
+    if (mode == WALK_ORIGINAL) return own;
+    if (own < RUN_HUMAN) {   /* RUN_HUMAN * (own / RUN_HUMAN) ^ 0.4: the fifth root of the square (no libm here) */
+        float q = own / RUN_HUMAN, x = 1.0f;
+        for (int i = 0; i < 16; i++) x = (4.0f * x + q * q / (x * x * x * x)) / 5.0f;
+        v = RUN_HUMAN * x;
+    }
+    if (mode == WALK_FAST) v = own * RUN_FAST > v * RUN_FAST_SLOW ? own * RUN_FAST : v * RUN_FAST_SLOW;
+    if (!sprint) return v;
+    float s = v * RUN_SPRINT;
+    return mode == WALK_FAST || s <= RUN_TOP ? s : v > RUN_TOP ? v : RUN_TOP;
+}
 static int speed_is(float v, float w) { return v - w < 0.5f && w - v < 0.5f; }
 static void speed_tick(uint64_t P) {
     static uint32_t was;
@@ -2048,20 +2076,22 @@ static void speed_tick(uint64_t P) {
     uint16_t cur = 0, form = atomic_load(&g_form);
     uint8_t kind = 0;
     float now[2], to[2];
+    int mode = atomic_load(&g_walk);
     was = b;
     if (!form || !r16(P + P_FORM_NOW, &cur) || cur != form || game_form(cur) || cur == HUMAN_UNDERWATER) { sprint = 0; return; }
     if (cur != of) {
         uint64_t rec = def_record(cur), d = rec ? def_data(rec) : 0;
-        if (!d || !rd(d + DEF_WALK, &own[0], 4) || !rd(d + DEF_RUN, &own[1], 4)) return;
+        if (!d || !rd(d + DEF_WALK, &own[0], 4) || !rd(d + DEF_RUN, &own[1], 4) || !(own[1] > 0.01f)) return;
         own[0] *= 100.0f, own[1] *= 100.0f, of = cur, set[0] = set[1] = -1.0f;
-        mt_logf(H, M, MT_LOG_INFO, "speed: %s walks at %.0f and runs at %.0f, here at %.0f and %.0f", form_name(cur), own[0], own[1],
-                own[0] * SPEED_MOVE, own[1] * SPEED_MOVE);
+        mt_logf(H, M, MT_LOG_INFO, "speed: %s runs at %.0f of its own, here at %.0f, sprinting at %.0f", form_name(cur), own[1],
+                run_speed(own[1], mode, 0), run_speed(own[1], mode, 1));
     }
     uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0;
     int land = !E || !motion_kind(r64(E + E_MOTION), &kind) || (kind != INFO_SWIMMING && kind != INFO_FLYING);
     if (!land || g_menu || !stick_far(SPRINT_STICK)) sprint = 0;
     else if (click && !(b & MT_PAD_ZL)) sprint = !sprint;
-    to[0] = own[0] * (land ? SPEED_MOVE : 1.0f), to[1] = own[1] * (!land ? 1.0f : sprint ? SPEED_SPRINT : SPEED_MOVE);
+    if (!land) mode = WALK_ORIGINAL;
+    to[0] = own[0] * (run_speed(own[1], mode, 0) / own[1]), to[1] = run_speed(own[1], mode, sprint);
     if (!rd(P + P_WALK, now, 8)) return;
     for (int i = 0; i < 2; i++) {
         if (speed_is(now[i], to[i]) || !(speed_is(now[i], own[i]) || speed_is(now[i], set[i]))) continue;

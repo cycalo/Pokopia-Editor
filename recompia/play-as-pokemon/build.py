@@ -18,7 +18,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.9.4'
+VERSION = '1.9.6'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability. The game's own table agrees with all of it (2026-12-12: 3.0.0 LINKDATA 1186, 104-byte records, u8
@@ -265,6 +265,14 @@ def write_mod_toml(a_l, m_z, exp, launcher_2_0_1=False):
         f'choices = {toml_list(exp)}',
         f'default = {toml_str(DEFAULT_EXPERIMENTAL)}',
         'label = "Experimental form"',
+        '',
+        '[[settings]]',
+        'key = "walk_speed"',
+        'type = "choice"',
+        'choices = ["Original", "Balanced", "Fast"]',
+        'default = "Balanced"',
+        'label = "Walking speed"',
+        'description = "Original: the game\'s own speeds, no sprint. Balanced: slow Pokémon are faster, left stick click sprints. Fast: 1.5 times as fast, sprint has no limit."',
         '',
         '[[settings]]',
         'key = "fly"',

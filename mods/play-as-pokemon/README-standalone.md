@@ -27,7 +27,7 @@ Works on **game 3.0.0** and **2.0.x (update 655360)**. The files for both are in
 | D-pad Up (facing a resident) | Ask it to follow you. Hold D-pad Up to send your followers back |
 | D-pad Down | The game's emote wheel: while you're a Pokémon, an emote you pick plays one of the Pokémon's own emotes |
 
-Pokémon move at 1.5 times their own speed, and sprint at 2 times. Tilt the left stick all the way to fly or swim fast at once.
+Slow Pokémon are faster than in the game, and sprinting is 1.4 times as fast, never faster than the game's fastest Pokémon. Tilt the left stick all the way to fly or swim fast at once.
 
 Talking to a Pokémon turns you back into your character for the conversation; walk off afterwards and you turn back into your Pokémon. In Link Play everyone needs the mod, and then the others see your Pokémon (with its animations) and you see theirs.
 
