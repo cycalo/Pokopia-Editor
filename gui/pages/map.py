@@ -1769,7 +1769,7 @@ class MapPage(Page):
         side.setWidgetResizable(True)
         side.setFrameShape(QFrame.NoFrame)
         side.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        side.setFixedWidth(300)
+        side.setFixedWidth(326)
         inner = QWidget()
         inner.setObjectName('PageInner')
         sl = QVBoxLayout(inner)
