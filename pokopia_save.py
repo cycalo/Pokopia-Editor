@@ -1496,6 +1496,20 @@ class SaveFolder:
                 return key, label
         return None
 
+    def _next(self, order, stack):
+        """Label of the edit on top of an undo or redo stack."""
+        for key in reversed(order):
+            part = self.common if key == 'c' else self.islands.get(key)
+            if part and getattr(part, stack):
+                return getattr(part, stack)[-1][0]
+        return None
+
+    def next_undo(self):
+        return self._next(self.order, '_undo')
+
+    def next_redo(self):
+        return self._next(self.redo_order, '_redo')
+
     def history(self):
         """Labels of every edit not saved yet, oldest first."""
         seen, out = {}, []

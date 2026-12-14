@@ -8,6 +8,8 @@ island in 3D (gui/view3d.py), where the same tools work: blocks go on the face c
 clicked, objects are dragged along their own height, and the previews the 2D overlay draws are shown as boxes.
 Both views hand the tools a gui.mesh3d.Hit: the 2D map knows the column under the pointer, the 3D view also the
 height, the face and the object there.
+Around the map: the tool strip with the options of the tool in use beside it on the left; above it the bar with the
+areas, the Find box (gui/mapfind.py) and the View and Island panels (gui/mapbar.py).
 Edits go into the island's own undo journal and the app's shared history; Save writes the island file
 (after the usual automatic backup of the whole save folder).
 """
@@ -16,7 +18,7 @@ import os
 import sys
 from collections import Counter, OrderedDict
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal, QPoint
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal, QPoint
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap,
                            QPolygonF, QCursor)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsItem, QGraphicsScene,
@@ -30,6 +32,8 @@ import pokopia_extras as px
 import pokopia_island as pi
 import pokopia_items as pit
 import pokopia_save as ps
+from gui import mapbar as mb
+from gui import mapfind as mf
 from gui import mesh3d as m3
 from gui import theme as T
 from gui import widgets as W
@@ -45,6 +49,8 @@ MIN_ZOOM, MAX_ZOOM = 0.2, 64.0
 TOOLS = [('select', 'Select and move', 'V'), ('place', 'Place objects', 'P'), ('paint', 'Paint ground', 'B'),
          ('habitat', 'Make a habitat', 'T'), ('height', 'Ground height', 'H'), ('stamp', 'Blueprints', 'S'),
          ('pick', 'Pick', 'I')]
+SHORT_NAMES = dict(select='Select', place='Place', paint='Paint', habitat='Habitat', height='Height', stamp='Blueprints',
+                   pick='Pick')
 HEIGHT_MODES = [('raise', 'Raise', 'Each click or stroke adds one layer of ground'),
                 ('lower', 'Lower', 'Each click or stroke takes one layer away'),
                 ('flatten', 'Flatten', 'Raise or lower everything you brush to one height')]
@@ -53,7 +59,9 @@ SHAPES = [('square', 'Brush', 'Paint where you click or drag'), ('box', 'Box', '
 VIEW_MODES = [('all', 'All heights', 'Show everything (L: one layer)'),
               ('below', 'Look inside', 'Hide everything above the height on the right'),
               ('layer', 'One layer', 'One height at a time; painting puts blocks there (L)')]
+VIEW_SHORT = dict(all='All', below='Inside', layer='Layer')
 ROT_NAMES = ['0°', '90°', '180°', '270°']
+CATALOGUE_NAMES = dict(pit.CATALOGUE)
 PLACE_AS = {649: 1158, 1651: 2971, 2645: 1352}     # item -> the variation the game itself places, when it is not the first
 ZONE_GLYPH = {'island': 'map', 'center': 'home', 'dream': 'star', 'plot': 'pin'}
 
@@ -1168,6 +1176,7 @@ class MapView(QGraphicsView):
         self.setStyleSheet('QGraphicsView { background: transparent; border: none; }')
         self.anim = None
         self.pan = None
+        self.menu_at = None         # where a right button went down that no tool wanted: a menu, or a pan
         self.space = False
 
     def zoom(self):
@@ -1221,10 +1230,17 @@ class MapView(QGraphicsView):
             # nothing handled it: pan with the left button
             if e.button() in (Qt.LeftButton, Qt.RightButton):
                 self.pan = e.position()
+                self.menu_at = e.position() if e.button() == Qt.RightButton else None
                 self.viewport().setCursor(Qt.ClosedHandCursor)
 
     def mouseMoveEvent(self, e):
+        self.page.pointer = e.position()
         if self.pan is not None:
+            if self.menu_at is not None:
+                if (e.position() - self.menu_at).manhattanLength() <= 4:
+                    return
+                self.menu_at = None
+            self.page.hide_tip()
             d = e.position() - self.pan
             self.pan = e.position()
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - int(d.x()))
@@ -1238,6 +1254,9 @@ class MapView(QGraphicsView):
         if self.pan is not None:
             self.pan = None
             self.viewport().setCursor(self.page.cursor_for_tool())
+            at, self.menu_at = self.menu_at, None
+            if at is not None and e.button() == Qt.RightButton:
+                self.page.ground_menu(self.hit(e))
             return
         super().mouseReleaseEvent(e)
         self.page.release(self.hit(e), e)
@@ -1249,7 +1268,8 @@ class MapView(QGraphicsView):
     def leaveEvent(self, e):
         self.page.brush_at = None
         self.page.ghost = None
-        self.page.overlay.update()
+        self.page.hide_tip()
+        self.page.overlay and self.page.overlay.update()
         super().leaveEvent(e)
 
     def keyPressEvent(self, e):
@@ -1336,7 +1356,7 @@ class HeightBar(QFrame):
         lay.setSpacing(3)
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
-        self.mode_btns = {}
+        self.mode_btns, self.tight = {}, False
         for key, text, tip in VIEW_MODES:
             b = QToolButton()
             b.setText(text)
@@ -1373,6 +1393,15 @@ class HeightBar(QFrame):
         self._quiet = False
         self.sync()
 
+    def set_tight(self, on):
+        """Shorter words on a narrow map."""
+        if on != self.tight:
+            self.tight = on
+            for key, text, _ in VIEW_MODES:
+                self.mode_btns[key].setText(VIEW_SHORT[key] if on else text)
+            self.spin.setMinimumWidth(52 if on else 66)
+            self.adjustSize()
+
     def sync(self):
         page = self.page
         self.mode_btns[page.view_mode].setChecked(True)
@@ -1404,30 +1433,6 @@ class YButton(QToolButton):
         y, ok = QInputDialog.getInt(self, 'Height', 'Look at height Y (1-126):', self.page.view_y or 40, 1, 126)
         if ok:
             self.page.set_view(y=y)
-
-
-class ToolBox(QFrame):
-    """The floating tool bar; widens to show each tool's name and key while the mouse is over it."""
-
-    def __init__(self, page):
-        super().__init__(page.view)
-        self.page = page
-        self.anim = None
-
-    def set_expanded(self, on):
-        for b in self.page.tool_btns.values():
-            b.setText(b.property('label') if on else b.property('key'))
-            b.setMinimumWidth(b.fontMetrics().horizontalAdvance(b.property('label')) + 60 if on else 0)
-        self.adjustSize()
-        self.raise_()
-
-    def enterEvent(self, e):
-        self.set_expanded(True)
-        super().enterEvent(e)
-
-    def leaveEvent(self, e):
-        self.set_expanded(False)
-        super().leaveEvent(e)
 
 
 class ScaleBar(QWidget):
@@ -1661,7 +1666,8 @@ class MapPage(Page):
         self.area, self.pending, self.highlight, self.view_data = None, None, None, None
         self.loading = set()
         self.opts = dict(textures=True, contours=False, objects=True, icons=True, arrows=True, homes=True,
-                         habitats=True, grid=False, areas=True, minimap=True)
+                         habitats=True, grid=False, areas=True, minimap=True, tip=True, walk=False, water=False)
+        self.pointer = None                 # last pointer position over the 2D map
         self.tool = 'select'
         self.selection = []
         self.sel_box = None                 # world rectangle of the last box selection (copies take its blocks too)
@@ -1694,9 +1700,12 @@ class MapPage(Page):
         # the ground like the 2D map), the layer the brush works on, the block under the pointer, the last hit
         self.op3d, self.brush_y, self.hover_cell, self.last_hit, self._p3d = 'put', None, None, None, False
         self.view3d, self.mode3d, self.zone3d = None, False, None
-        lay = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(10)
+        lay = QHBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(14)
+        lay.setSpacing(10)
         mapc = QFrame()
         mapc.setObjectName('Card')
         ml = QVBoxLayout(mapc)
@@ -1708,43 +1717,9 @@ class MapPage(Page):
         self.view.zoomed.connect(self.zoom_changed)
         self.views = QStackedWidget()
         self.views.addWidget(self.view)
-        ml.addWidget(self.build_where_bar())
         ml.addWidget(self.views, 1)
         self.scalebar = ScaleBar(self.view)
         self.minimap = Minimap(self)
-        # tool bar
-        self.toolbox = ToolBox(self)
-        self.toolbox.setStyleSheet(f'QFrame#Tools {{ background: rgba(10,16,24,0.88); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; }}'
-                                   f'QToolButton {{ border: none; border-radius: 10px; padding: 6px; background: transparent; color: #e9eff5; text-align: left; font-weight: 600; }}'
-                                   f'QToolButton:checked {{ color: {T.P["onaccent"]}; }}'
-                                   f'QToolButton:hover {{ background: rgba(255,255,255,0.08); }}'
-                                   f'QToolButton:checked {{ background: {T.P["accent"]}; }}')
-        self.toolbox.setObjectName('Tools')
-        tb = QVBoxLayout(self.toolbox)
-        tb.setContentsMargins(6, 6, 6, 6)
-        tb.setSpacing(4)
-        self.tool_group = QButtonGroup(self)
-        self.tool_btns = {}
-        for key, name, sc in TOOLS:
-            b = QToolButton()
-            ic = QIcon()
-            ic.addPixmap(tool_icon(key, '#e9eff5'), QIcon.Normal, QIcon.Off)
-            ic.addPixmap(tool_icon(key, T.P['onaccent']), QIcon.Normal, QIcon.On)
-            b.setIcon(ic)
-            b.setIconSize(QSize(22, 22))
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip(f'{name}  ({sc})')
-            b.setProperty('label', f'  {name}   {sc}')
-            b.setProperty('key', sc)
-            b.setText(sc)
-            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            b.setSizePolicy(b.sizePolicy().horizontalPolicy(), b.sizePolicy().verticalPolicy())
-            b.clicked.connect(lambda _=False, k=key: self.set_tool(k))
-            self.tool_group.addButton(b)
-            self.tool_btns[key] = b
-            tb.addWidget(b)
-        self.tool_btns['select'].setChecked(True)
         # zoom buttons
         self.zoombox = QFrame(self.view)
         zb = QVBoxLayout(self.zoombox)
@@ -1760,14 +1735,20 @@ class MapPage(Page):
         self.height_bar = HeightBar(self)
         self.view_timer = QTimer(self, singleShot=True, interval=70, timeout=self.apply_view)
         self.fill_timer = QTimer(self, singleShot=True, interval=60, timeout=self.update_fill_preview)
+        self.marks_timer = QTimer(self, singleShot=True, interval=150, timeout=self.rebuild_marks)
         self.overlay_msg = W.label('', 'h3')
         self.overlay_msg.setParent(self.view)
         self.overlay_msg.setAlignment(Qt.AlignCenter)
         self.overlay_msg.setStyleSheet(f'background: {T.P["card"]}; border: 1px solid {T.P["line2"]}; border-radius: 12px; padding: 14px 22px;')
         self.overlay_msg.hide()
-        self.hint = QLabel(self.view)
-        self.hint.setStyleSheet('background: rgba(10,16,24,0.86); color: #e9eff5; border-radius: 10px; padding: 6px 12px;')
-        self.hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.hint, self.legend, self.tip = QLabel(self.view), QLabel(self.view), QLabel(self.view)
+        for w, style in ((self.hint, 'border-radius: 10px; padding: 6px 12px;'),
+                         (self.legend, 'border-radius: 10px; padding: 4px 12px;'),
+                         (self.tip, 'border: 1px solid rgba(255,255,255,0.16); border-radius: 9px; padding: 5px 10px;')):
+            w.setStyleSheet(f'background: rgba(10,16,24,0.9); color: #e9eff5; {style}')
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.legend.hide()
+        self.tip.hide()
         info = QFrame()
         info.setStyleSheet(f'border-top: 1px solid {T.P["line"]};')
         il = QHBoxLayout(info)
@@ -1779,21 +1760,23 @@ class MapPage(Page):
         il.addWidget(self.i_obj, 1)
         il.addWidget(self.i_zoom)
         ml.addWidget(info)
-        lay.addWidget(mapc, 1)
-        # side panel
-        side = QScrollArea()
+        # what the bar's View and Island panels hold is made before the bar
+        outer.addWidget(self.build_bar())
+        outer.addLayout(lay, 1)
+        # the tools, and beside them the options of the one in use
+        lay.addWidget(self.build_strip())
+        side = self.side = QScrollArea()
         side.setWidgetResizable(True)
         side.setFrameShape(QFrame.NoFrame)
         side.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        side.setFixedWidth(330)
+        side.setFixedWidth(300)
         inner = QWidget()
         inner.setObjectName('PageInner')
         sl = QVBoxLayout(inner)
-        sl.setContentsMargins(0, 0, 8, 0)
-        sl.setSpacing(12)
+        sl.setContentsMargins(0, 0, 4, 0)
+        sl.setSpacing(10)
         side.setWidget(inner)
-        # tool panel (first: it is what you work with)
-        self.tool_card = W.Card('Select', None, T.G['edit'], padding=12)
+        self.tool_card = W.Card('Select and move', None, T.G['edit'], padding=12)
         self.tool_stack = PanelStack()
         self.tool_card.body.addWidget(self.tool_stack)
         self.build_select_panel()
@@ -1803,24 +1786,7 @@ class MapPage(Page):
         self.build_habitat_panel()
         self.build_stamp_panel()
         sl.addWidget(self.tool_card)
-        self.build_3d_card()
-        sl.addWidget(self.card3d)
-        lc = W.Card('Layers', None, T.G['layers'], padding=12)
-        self.layer_rows = {}
-        for key, text, note in (('textures', 'Block textures', 'When zoomed in'), ('objects', 'Placed objects', ''),
-                                ('icons', 'Object icons', 'When zoomed in close'),
-                                ('arrows', 'Facing arrows', 'Which way each object faces, up close'),
-                                ('habitats', 'Habitats', ''),
-                                ('homes', 'Resident homes', ''), ('areas', 'Area names', ''),
-                                ('contours', 'Height lines', 'Every 4 blocks'), ('grid', 'Grid', 'Chunks, or blocks up close'),
-                                ('minimap', 'Mini map', '')):
-            row = W.ToggleRow(text, note)
-            row.toggle.set_quiet(self.opts[key])
-            row.toggle.toggled.connect(lambda on, k=key: self.set_opt(k, on))
-            lc.body.addWidget(row)
-            self.layer_rows[key] = row
-        sl.addWidget(lc)
-        rc = W.Card('Residents here', None, T.G['people'], padding=12)
+        rc = self.res_card = W.Card('Residents here', None, T.G['people'], padding=12)
         self.res_list = QListWidget()
         self.res_list.setIconSize(QSize(28, 28))
         self.res_list.setStyleSheet('QListWidget::item { padding: 4px 6px; border-radius: 8px; }'
@@ -1829,27 +1795,17 @@ class MapPage(Page):
         self.res_list.setMinimumHeight(170)
         self.res_list.itemClicked.connect(lambda it: self.fly_home(it.data(Qt.UserRole)))
         rc.body.addWidget(self.res_list)
-        sl.addWidget(rc)
-        sc = W.Card('This island', None, T.G['info'], padding=12)
-        self.stats = W.label('', 'muted', wrap=True)
-        sc.body.addWidget(self.stats)
-        self.top_box = QGridLayout()
-        self.top_box.setHorizontalSpacing(8)
-        self.top_box.setVerticalSpacing(4)
-        sc.body.addLayout(self.top_box)
-        sc.body.addWidget(W.label('LAYOUT', 'caps'))
-        sc.body.addLayout(W.hbox(
-            W.button('Save layout…', T.G['save'], self.save_layout, small=True,
-                     tip='Save the whole island as a file'),
-            W.button('Load layout…', T.G['open'], self.load_layout, small=True,
-                     tip='Replace this island with a saved layout (undoable)')))
-        self.export_btn = W.button('Export PNG…', T.G['export'], self.export, tip='Save the map as a picture')
-        sc.body.addWidget(self.export_btn)
-        sl.addWidget(sc)
-        sl.addStretch(1)
+        sl.addWidget(rc, 1)
+        sl.addStretch(0)
         lay.addWidget(side)
+        lay.addWidget(mapc, 1)
+        self.find_panel = mf.FindPanel(self)
+        self.find_box.textChanged.connect(self.find_panel.typed)
+        self.find_box.returnPressed.connect(lambda: self.find_panel.step(1))
         self.terrain = self.objects_item = self.habitats_item = self.grid_item = self.overlay = None
+        self.marks_item = self.walk_item = None
         self.markers, self.zone_labels = [], []
+        self.show_side(not self.app.settings.get('map_options_hidden'))
         self.update_tool_panels()
         self._fit_stack()
         self.update_hint()
@@ -1857,6 +1813,181 @@ class MapPage(Page):
         self.tour = Tour3D(self)
         self.hint3d = Callout(self, 'Try the 3D view', 'Look around your island and build in 3D',
                               on_click=lambda: self.toggle_3d(True), on_close=self.dismiss_hint3d)
+
+    # ---------- the tool strip ----------
+    def build_strip(self):
+        self.toolbox = QFrame()
+        self.toolbox.setObjectName('Card')
+        self.toolbox.setFixedWidth(76)
+        tb = QVBoxLayout(self.toolbox)
+        tb.setContentsMargins(5, 6, 5, 6)
+        tb.setSpacing(3)
+        self.tool_group = QButtonGroup(self)
+        self.tool_btns = {}
+        for key, name, sc in TOOLS:
+            ic = QIcon()
+            ic.addPixmap(tool_icon(key, T.P['text'], 24), QIcon.Normal, QIcon.Off)
+            ic.addPixmap(tool_icon(key, T.P['onaccent'], 24), QIcon.Normal, QIcon.On)
+            b = mb.StripButton(ic, SHORT_NAMES[key], sc, f'{name}  ({sc})')
+            b.setStyleSheet(mb.strip_style())
+            b.clicked.connect(lambda _=False, k=key: self.strip_clicked(k))
+            self.tool_group.addButton(b)
+            self.tool_btns[key] = b
+            tb.addWidget(b, 0, Qt.AlignHCenter)
+        self.tool_btns['select'].setChecked(True)
+        tb.addStretch(1)
+        self.side_btn = W.button('', T.G['back'], lambda: self.show_side(not self.side.isVisibleTo(self)), flat=True,
+                                 glyph_color='muted')
+        tb.addWidget(self.side_btn, 0, Qt.AlignHCenter)
+        return self.toolbox
+
+    def strip_clicked(self, key):
+        """A tool's button: use it, with its options beside it."""
+        if not self.side.isVisibleTo(self):
+            self.show_side(True)
+        self.set_tool(key)
+
+    def show_side(self, on):
+        """The tool options beside the strip, or a wider map."""
+        self.side.setVisible(on)
+        self.side_btn.setIcon(T.glyph_icon(T.G['back' if on else 'next'], 'muted', 16))
+        self.side_btn.setToolTip('Hide the tool options: a wider map' if on else 'Show the tool options')
+        if bool(self.app.settings.get('map_options_hidden')) == on:
+            self.app.settings['map_options_hidden'] = not on
+            self.app.write_settings()
+        QTimer.singleShot(0, self.place_floating)
+
+    # ---------- the bar above the map ----------
+    def build_bar(self):
+        """Which island and area, the Find box, the View and Island panels, the tutorial and the 2D / 3D switch."""
+        bar = QFrame()
+        bar.setObjectName('Card')
+        bl = QHBoxLayout(bar)
+        bl.setContentsMargins(12, 8, 8, 8)
+        bl.setSpacing(8)
+        self.isl_combo = QComboBox()
+        self.isl_combo.setToolTip('Island to show')
+        self.isl_combo.currentIndexChanged.connect(
+            lambda i: i >= 0 and self.isl_combo.itemData(i) is not None and self.choose(self.isl_combo.itemData(i)))
+        self.zone_sep = QLabel()
+        self.zone_sep.setPixmap(T.glyph_pixmap(T.G['chevron'], 14, T.P['faint']))
+        self.zone_combo = QComboBox()
+        self.zone_combo.activated.connect(lambda i: self.zone_combo.itemData(i) and self.fly_zone(self.zone_combo.itemData(i)))
+        for c in (self.isl_combo, self.zone_combo):
+            c.setMinimumWidth(130)
+            c.setMaximumWidth(260)
+            c.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            c.view().setMinimumWidth(250)
+        self.area_lbl = W.label('Area', 'muted')
+        self.zone_lbl = W.label('Sub Area', 'muted')
+        bl.addWidget(self.area_lbl)
+        bl.addWidget(self.isl_combo, 2)
+        bl.addWidget(self.zone_sep)
+        bl.addWidget(self.zone_lbl)
+        bl.addWidget(self.zone_combo, 2)
+        self.find_box = W.SearchField('Find on map')
+        self.find_box.setToolTip('Show only the objects, blocks, habitats or residents with this name  (Ctrl+F)')
+        self.find_box.setMinimumWidth(130)
+        self.find_box.installEventFilter(self)
+        bl.addWidget(self.find_box, 3)
+        self.view_btn = W.button('View', T.G['layers'], tip='What the map shows')
+        self.island_btn = W.button('Island', T.G['info'], tip='Layouts, picture, and what is on this island')
+        for b in (self.view_btn, self.island_btn):
+            b.setLayoutDirection(Qt.LeftToRight)
+            bl.addWidget(b)
+        self.build_view_panel()
+        self.build_island_panel()
+        self.tour_btn = W.button('Tutorial', T.G['bulb'], self.open_tour, flat=True,
+                                 tip='Learn the 3D editor, step by step')
+        bl.addWidget(self.tour_btn)
+        bl.addWidget(self.build_dim_switch())
+        return bar
+
+    def build_dim_switch(self):
+        self.dim_btns = {}
+        seg_box = QFrame()
+        seg_box.setObjectName('DimSeg')
+        seg_box.setStyleSheet(
+            f'QFrame#DimSeg {{ border: 1px solid {T.P["line2"]}; border-radius: 10px; background: {T.P["card2"]}; }}'
+            f'QToolButton {{ border: none; border-radius: 7px; padding: 4px 10px; color: {T.P["muted"]}; '
+            f'font-weight: 700; background: transparent; }}'
+            f'QToolButton:hover {{ color: {T.P["text"]}; background: {T.P["tilehi"]}; }}'
+            f'QToolButton:checked {{ background: {T.P["accent"]}; color: {T.P["onaccent"]}; }}')
+        seg = QHBoxLayout(seg_box)
+        seg.setContentsMargins(3, 3, 3, 3)
+        seg.setSpacing(2)
+        grp = QButtonGroup(self)
+        grp.setExclusive(True)
+        for key, text, tip in (('2d', '2D', 'Map from above (3)'), ('3d', '3D', 'Look around in 3D (3)')):
+            b = QToolButton()
+            b.setText(text)
+            ic = QIcon()
+            ic.addPixmap(dim_icon(key, T.P['muted']), QIcon.Normal, QIcon.Off)
+            ic.addPixmap(dim_icon(key, T.P['onaccent']), QIcon.Normal, QIcon.On)
+            b.setIcon(ic)
+            b.setIconSize(QSize(16, 16))
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=key: self.toggle_3d(k == '3d'))
+            grp.addButton(b)
+            seg.addWidget(b)
+            self.dim_btns[key] = b
+        self.dim_btns['2d'].setChecked(True)
+        return seg_box
+
+    LAYER_ROWS = (
+        ('HELP', (('tip', 'Info by the pointer', 'Name, height, place and colour of what you point at'),
+                  ('walk', 'Walkable areas', 'Where you can walk or swim, and steps too high to jump'),
+                  ('water', 'Water sources', 'The blocks water comes from, without the open sea'),
+                  ('contours', 'Height lines', 'A line every 4 blocks of height'),
+                  ('grid', 'Grid', 'Chunks, or blocks up close'))),
+        ('ON THE MAP', (('objects', 'Placed objects', ''), ('habitats', 'Habitats', ''), ('homes', 'Resident homes', ''),
+                        ('areas', 'Area names', ''), ('minimap', 'Mini map', ''))),
+        ('UP CLOSE', (('textures', 'Block textures', 'When zoomed in'), ('icons', 'Object icons', 'When zoomed in close'),
+                      ('arrows', 'Facing arrows', 'Which way each object faces'))))
+
+    def build_view_panel(self):
+        """The View panel: the 3D view's settings (in 3D), and what the map shows."""
+        po = self.view_panel = mb.Popover(self.view_btn, 300)
+        self.build_3d_card()
+        po.body.addWidget(self.card3d)
+        self.layer_rows, self.layer_caps = {}, []
+        for cap, rows in self.LAYER_ROWS:
+            lab = W.label(cap, 'caps')
+            lab.setContentsMargins(0, 6, 0, 0)
+            po.body.addWidget(lab)
+            self.layer_caps.append((lab, [k for k, _, _ in rows]))
+            for key, text, tip in rows:
+                row = W.ToggleRow(text)
+                row.setToolTip(tip)
+                row.toggle.set_quiet(self.opts[key])
+                row.toggle.toggled.connect(lambda on, k=key: self.set_opt(k, on))
+                po.body.addWidget(row)
+                self.layer_rows[key] = row
+
+    def build_island_panel(self):
+        """The Island panel: layouts and the picture, then what is on the island."""
+        po = self.island_panel = mb.Popover(self.island_btn, 320)
+        self.stats = W.label('', 'muted', wrap=True)
+        po.body.addWidget(self.stats)
+        po.body.addWidget(W.label('LAYOUT', 'caps'))
+        close = lambda fn: lambda: (po.hide(), fn())
+        po.body.addLayout(W.hbox(
+            W.button('Save layout…', T.G['save'], close(self.save_layout), small=True, tip='Save the whole island as a file'),
+            W.button('Load layout…', T.G['open'], close(self.load_layout), small=True,
+                     tip='Replace this island with a saved layout (undoable)')))
+        po.body.addWidget(W.label('CHANGE AND EXPORT', 'caps'))
+        self.replace_btn = W.button('Replace blocks…', T.G['swap'], close(self.open_replace), small=True,
+                                    tip='Turn every block of one kind into another')
+        self.export_btn = W.button('Export PNG…', T.G['export'], close(self.export), small=True,
+                                   tip='Save the map as a picture')
+        po.body.addLayout(W.hbox(self.replace_btn, self.export_btn))
+        self.top_box = QGridLayout()
+        self.top_box.setHorizontalSpacing(8)
+        self.top_box.setVerticalSpacing(4)
+        po.body.addLayout(self.top_box)
 
     # ---------- 3D help: the first-time callout and the tour (gui/tour3d.py) ----------
     def maybe_hint3d(self):
@@ -1888,7 +2019,9 @@ class MapPage(Page):
 
     # ---------- 3D view ----------
     def build_3d_card(self):
-        c = self.card3d = W.Card('3D view', None, T.G['world'], padding=12)
+        c = self.card3d = W.Card(None, padding=2)
+        c.setStyleSheet('QFrame#Card { background: transparent; border: none; }')
+        c.body.addWidget(W.label('3D VIEW', 'caps'))
         c.body.addWidget(W.bullets(['Right + left drag: turn the camera', 'Right-drag: move  ·  Wheel: zoom',
                                     'Double-click: look at a spot', 'W A S D, Q E: fly  ·  Shift: faster',
                                     'Home: whole area']))
@@ -1925,14 +2058,15 @@ class MapPage(Page):
                 self.models_bar.hide()
                 c.body.addWidget(self.models_bar)
                 self.models_btn = W.button('Game files…', T.G['folder'],
-                                           lambda: self.game_models.choose(self),
+                                           lambda: (self.view_panel.hide(), self.game_models.choose(self)),
                                            tip='Pick your game files folder and rebuild the models')
                 c.body.addWidget(self.models_btn)
         self.models_state3d()
         bl = QHBoxLayout()
         bl.addWidget(W.button('Whole area', T.G['fit'], lambda: self.view3d and self.view3d.fit(),
                               tip='Show the whole area (Home)'))
-        bl.addWidget(W.button('Screenshot…', T.G['photo'], self.export, tip='Save the 3D view as a PNG image'))
+        bl.addWidget(W.button('Screenshot…', T.G['photo'], lambda: (self.view_panel.hide(), self.export()),
+                              tip='Save the 3D view as a PNG image'))
         c.body.addLayout(bl)
         c.hide()
         self.set_hour3d(self.hour_slider.value())
@@ -2011,6 +2145,8 @@ class MapPage(Page):
             if self.view3d:
                 self.view3d.set_models(on)
             if on and self.mode3d:
+                if self.game_models.state in ('idle', 'missing', 'error'):
+                    self.view_panel.hide()          # it may ask for the game files
                 self.game_models.start(self, ask=True)
             self.models_state3d()
         elif self.view3d:
@@ -2092,12 +2228,13 @@ class MapPage(Page):
         self.drag, self.brush_at, self.brush_y, self.ghost, self.last_hit = None, None, None, None, None
         self.hover_obj = self.hover_cell = None
         self.fill_preview = None
-        # the tool bar, the height bar (look inside, one layer) and the hint float over whichever view is showing
+        # the height bar (look inside, one layer) and the hint float over whichever view is showing
         host = self.view3d if on else self.view
-        for w in (self.toolbox, self.height_bar, self.hint):
+        self.hide_tip()
+        for w in (self.height_bar, self.hint, self.legend, self.tip):
             if w.parent() is not host:
                 w.setParent(host)
-                w.show()
+                w.setVisible(w in (self.height_bar, self.hint))
         self.card3d.setVisible(on)
         self.show_2d_only(not on)
         if on:
@@ -2113,16 +2250,22 @@ class MapPage(Page):
         self.place_floating()
         self.update_hint()
         self.show_models_progress()
+        if self.find_panel.active():
+            self.find_panel.run(keep=True)          # in 3D only the area shown is searched
+        else:
+            self.refresh_marks()
         if on:
             self.update3d()
 
-    TWO_D_LAYERS = ('textures', 'icons', 'arrows', 'areas', 'contours', 'grid', 'minimap')
+    TWO_D_LAYERS = ('walk', 'textures', 'icons', 'arrows', 'areas', 'contours', 'grid', 'minimap')
 
     def show_2d_only(self, on):
         """Controls that only do something on the 2D map: hidden while the 3D view shows."""
         for k in self.TWO_D_LAYERS:
             self.layer_rows[k].setVisible(on)
-        for w in (self.export_btn, self.heights_check, self.height_legend, self.i_zoom):
+        for lab, keys in self.layer_caps:
+            lab.setVisible(on or any(k not in self.TWO_D_LAYERS for k in keys))
+        for w in (self.heights_check, self.height_legend, self.i_zoom):
             w.setVisible(on)
 
     def labels3d(self):
@@ -2261,7 +2404,7 @@ class MapPage(Page):
             if o is not None and o.handle not in self.selection:
                 x0, z0, x1, z1 = o.box
                 add(x0, o.y, z0, x1 + 1, o.y + o.h, z1 + 1, white, 40, 235, 0.04)
-                tag = (o.name, '#ffffff')
+                tag = None if self.opts['tip'] else (o.name, '#ffffff')
             elif self.hover_cell is not None:
                 x, y, z = self.hover_cell
                 add(x, y, z, x + 1, y + 1, z + 1, white, 0, 190, 0.02)
@@ -2548,8 +2691,8 @@ class MapPage(Page):
                                  tip='Pick a resident to live here (not tested in game)')
         hv2.addWidget(self.hab_move)
         v.addWidget(self.hab_box)
-        self.sel_hint = W.bullets(['Drag: move  ·  Right-click: grab or copy', 'Arrow keys: nudge  ·  Esc: clear',
-                                   'Ctrl+C / Ctrl+V: copy and paste'])
+        self.sel_hint = W.bullets(['Drag: move  ·  Right-click: grab or copy', 'Arrow keys: one block, as you look at it',
+                                   'Page Up / Down: higher or lower', 'Ctrl+C / Ctrl+V: copy, paste  ·  Esc: clear'])
         v.addWidget(self.sel_hint)
         v.addStretch(1)
         self.tool_stack.addWidget(w)
@@ -2561,8 +2704,14 @@ class MapPage(Page):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
         self.place_search = W.SearchField('Search objects')
-        self.place_search.textChanged.connect(self.fill_place_grid)
+        self.place_search.textChanged.connect(self.place_typed)
         v.addWidget(self.place_search)
+        # the catalogue's categories, as in the game
+        self.place_tabs = mb.CatalogueTabs(self.app.assets)
+        self.place_tabs.changed.connect(self.place_category)
+        v.addWidget(self.place_tabs)
+        self.place_cat_lbl = W.label('', 'small')
+        v.addWidget(self.place_cat_lbl)
         self.place_grid = IconGrid(40)
         self.place_grid.setMinimumHeight(300)
         self.place_grid.currentItemChanged.connect(self.place_chosen)
@@ -2654,6 +2803,8 @@ class MapPage(Page):
         v.addWidget(self.layer_seg)
         self.block_info = W.label('', 'small', wrap=True)
         v.addWidget(self.block_info)
+        v.addWidget(W.button('Replace blocks…', T.G['swap'], lambda: self.open_replace(dst=self.paint_block), small=True,
+                             tip='Turn every block of one kind into another'))
         self.block_hint = W.label('', 'muted', wrap=True)
         v.addWidget(self.block_hint)
         self.tool_stack.addWidget(w)
@@ -3017,22 +3168,41 @@ class MapPage(Page):
             return self.fail(ex)
         self.commit(f'Built a habitat: {self.recipe["name"]}')
 
+    def place_typed(self, text):
+        """A search looks in every category."""
+        if text.strip():
+            self.place_tabs.set_value(0)
+        self.fill_place_grid()
+
+    def place_category(self, _):
+        if self.place_search.text():
+            self.place_search.blockSignals(True)
+            self.place_search.clear()
+            self.place_search.blockSignals(False)
+        self.fill_place_grid()
+        self.place_grid.scrollToTop()
+
     def fill_place_grid(self):
         q = self.place_search.text().strip().lower()
         self.place_grid.blockSignals(True)
         self.place_grid.clear()
-        items = self.placeable()
-        sel = None
+        items = [t for t in self.placeable() if self.knows('variation', t[1])]
+        self.place_tabs.set_items([t[0] for t in items])
+        cat = self.place_tabs.value
+        sel, n = None, 0
         for item, var, (w, h, d) in items:
             name = ps.item_name(item)
-            if q and q not in name.lower() or not self.knows('variation', var):
+            if q and q not in name.lower() or cat and pit.catalogue_category(item) != cat:
                 continue
+            n += 1
             it = QListWidgetItem(QIcon(self.app.assets.item(item, 40)), '')
             it.setData(Qt.UserRole, (item, var))
-            it.setToolTip(f'{name}\n{w} × {d} blocks, {h} high')
+            it.setToolTip(f'{name}\n{CATALOGUE_NAMES.get(pit.catalogue_category(item), "")}  ·  '
+                          f'{w} × {d} blocks, {h} high')
             self.place_grid.addItem(it)
             if var == self.place_var:
                 sel = it
+        self.place_cat_lbl.setText(f'{"Search" if q else self.place_tabs.name()[0]}  ·  {n:,} item{"s" if n != 1 else ""}')
         if sel:
             self.place_grid.setCurrentItem(sel)
         self.place_grid.blockSignals(False)
@@ -3054,7 +3224,9 @@ class MapPage(Page):
                 if item and item not in seen and ps.item_name(item) and not ps.item_name(item).startswith('Item '):
                     seen.add(item)
                     out.append((item, var, (max(1, w), max(1, h), max(1, d))))
-            out.sort(key=lambda t: ps.item_name(t[0]).lower())
+            # by the catalogue's categories, then by name
+            order = {k: n for n, (k, _) in enumerate(pit.CATALOGUE)}
+            out.sort(key=lambda t: (order[pit.catalogue_category(t[0])], ps.item_name(t[0]).lower()))
             self._placeable = out
         return self._placeable
 
@@ -3298,6 +3470,8 @@ class MapPage(Page):
                 self.fill_block_grid()
             self.tool_stack.setCurrentWidget(self.block_panel)
             self.update_block_info()
+        self.res_card.setVisible(key in ('select', 'pick'))
+        self.hide_tip()
         self.update_tool_panels()
         self.set_cursor()
         self.stamp_ghost = None
@@ -3352,7 +3526,7 @@ class MapPage(Page):
             paint = {'fill': 'Click: fill the patch', 'box': 'Drag: paint a box'}.get(
                 sh, 'Click or drag: paint  ·  Shift-click: line') + size
         text = self.carry_hint() or {
-            'select': 'Click: select  ·  Shift-drag: box  ·  Right-click: grab or copy  ·  Drag a home pin: move in',
+            'select': 'Click: select  ·  Shift-drag: box  ·  Right-click: more  ·  Drag a home pin: move in',
             'place': 'Click: place  ·  R: turn  ·  Right-click: stop',
             'paint': paint,
             'height': self.height_line() + (size if sh != 'box' else '  ·  Drag: a box'),
@@ -3389,7 +3563,7 @@ class MapPage(Page):
         else:
             paint = ''
         text = self.carry_hint() or {
-            'select': 'Click: select  ·  Drag: move  ·  Right-click: grab or copy  ·  Shift-drag: box',
+            'select': 'Click: select  ·  Drag: move  ·  Right-click: more  ·  Shift-drag: box',
             'place': 'Click: place  ·  R: turn  ·  Right-click: stop' + turn,
             'paint': paint + turn,
             'height': self.height_line() + (size if sh != 'box' else '  ·  Drag: a box') + turn,
@@ -3431,36 +3605,60 @@ class MapPage(Page):
                 z0 += sz
 
     # ---------- floating widgets ----------
+    def narrow(self):
+        return self.width() < 1120
+
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        # a narrow window keeps the bar's controls and drops its words
+        tight = self.narrow()
+        self.area_lbl.setVisible(not tight)
+        self.zone_lbl.setVisible(not tight and self.zone_combo.isVisibleTo(self))
+        self.tour_btn.setText('' if tight else 'Tutorial')
+        for c in (self.isl_combo, self.zone_combo):
+            c.setMinimumWidth(130 if tight else 196)
+        if self.find_panel.isVisible():
+            self.find_panel.show_at()
         QTimer.singleShot(0, self.place_floating)
 
     def place_floating(self):
         v = self.view
-        host = self.view3d if self.mode3d and self.view3d else v      # the tool bar, height bar and hint go here
-        self.zoombox.adjustSize()
-        self.zoombox.move(v.width() - self.zoombox.width() - 14, 14)
-        self.toolbox.adjustSize()
-        self.toolbox.move(14, 14)
+        host = self.view3d if self.mode3d and self.view3d else v      # the height bar and the hint go here
+        self.height_bar.set_tight(host.width() < 660)
         self.height_bar.adjustSize()
-        self.height_bar.move(max(70, (host.width() - self.height_bar.width()) // 2), 14)
+        self.height_bar.move(max(8, (host.width() - self.height_bar.width()) // 2), 14)
         self.height_bar.setVisible(self.view_data is not None)
-        self.toolbox.raise_()
         self.height_bar.raise_()
+        self.zoombox.adjustSize()
+        # on a narrow map the zoom buttons go under the height bar
+        side_y = 14 if self.height_bar.geometry().right() < host.width() - 64 else 66
+        self.zoombox.move(v.width() - self.zoombox.width() - 14, side_y)
         self.scalebar.move(14, v.height() - self.scalebar.height() - 12)
+        text = mf.legend_html(self) if self.view_data else ''
+        self.legend.setVisible(bool(text))
+        if text:
+            self.legend.setText(text)
+            self.legend.adjustSize()
+            self.legend.move(14, (self.scalebar.y() if host is v else host.height() - 12) - self.legend.height() - 8)
+            self.legend.raise_()
         self.minimap.move(v.width() - self.minimap.width() - 14, v.height() - self.minimap.height() - 14)
         self.minimap.setVisible(self.opts['minimap'] and self.view_data is not None and not self.mode3d)
-        # one line when it fits, wrapped to the view's width when it does not
+        # one line when it fits, wrapped when it does not; on the 2D map left of the mini map, in the bottom right
+        left, right = 14, host.width() - 14
+        if host is v and self.minimap.isVisibleTo(v):
+            right = self.minimap.x() - 8
         self.hint.setWordWrap(True)
         natural = self.hint.fontMetrics().horizontalAdvance(self.hint.text()) + 28
-        self.hint.setFixedWidth(max(120, min(natural, host.width() - 40)))
+        self.hint.setFixedWidth(max(120, min(natural, right - left)))
         self.hint.setFixedHeight(self.hint.heightForWidth(self.hint.width()))
-        hx, hy = (host.width() - self.hint.width()) // 2, host.height() - self.hint.height() - 14
-        if host is v:            # 2D: the scale bar (bottom left) and the mini map (bottom right) share the bottom edge
-            hr = self.hint.geometry().translated(hx - self.hint.x(), hy - self.hint.y())
-            for w in (self.scalebar, self.minimap):
-                if w.isVisible() and hr.intersects(w.geometry()):
-                    hy = min(hy, w.y() - self.hint.height() - 8)
+        # in the middle of the view if that is free, else in the middle of what is
+        hx = min((host.width() - self.hint.width()) // 2, right - self.hint.width())
+        hy = host.height() - self.hint.height() - 14
+        for w in (self.scalebar, self.legend):          # the bottom left corner
+            if w.isVisibleTo(host) and w.parentWidget() is host:
+                hr = self.hint.geometry().translated(hx - self.hint.x(), hy - self.hint.y())
+                if hr.intersects(w.geometry()):
+                    hy = w.y() - self.hint.height() - 8
         self.hint.move(hx, hy)
         self.hint.raise_()
         self.overlay_msg.adjustSize()
@@ -3472,7 +3670,7 @@ class MapPage(Page):
         zb3 = getattr(self, 'zoombox3d', None)
         if zb3 is not None:
             zb3.adjustSize()
-            zb3.move(host.width() - zb3.width() - 14, 14)
+            zb3.move(host.width() - zb3.width() - 14, side_y)
             zb3.raise_()
 
     # ---------- islands ----------
@@ -3481,14 +3679,16 @@ class MapPage(Page):
         self.view_data, self.area = None, None
         self.selection, self.sel_habitat, self.sel_box = [], None, None
         self.view_mode = 'all'
-        st = self.app.save.stage_files() if self.app.save else {}
-        self.isl_combo.blockSignals(True)
-        self.isl_combo.clear()
-        for n in st:
-            self.isl_combo.addItem(T.glyph_icon(T.G['map'], 'muted', 16), ps.name_of(ps.AREA_NAMES, n, 'Area'), n)
-        self.isl_combo.blockSignals(False)
+        self.fill_islands()
         self.update_zones()
         self.clear_scene()
+
+    def fill_islands(self):
+        self.isl_combo.blockSignals(True)
+        self.isl_combo.clear()
+        for n in self.app.save.stage_files() if self.app.save else ():
+            self.isl_combo.addItem(T.glyph_icon(T.G['map'], 'muted', 16), ps.name_of(ps.AREA_NAMES, n, 'Area'), n)
+        self.isl_combo.blockSignals(False)
 
     @property
     def data(self):
@@ -3502,6 +3702,8 @@ class MapPage(Page):
             self.area = self.pending[0]
         if self.area not in st:
             self.area = next(iter(st), None)
+        if not self.isl_combo.count():
+            self.fill_islands()             # the page was made again (another theme) with a save already open
         self.show_island_choice()
         self.ensure()
 
@@ -3568,8 +3770,11 @@ class MapPage(Page):
             self.toggle_3d(False)
         self.scene.clear()
         self.terrain = self.objects_item = self.habitats_item = self.grid_item = self.overlay = None
+        self.marks_item = self.walk_item = None
         self.markers, self.zone_labels = [], []
         self.view_data = None
+        self.find_panel.hide()
+        self.hide_tip()
         self.place_floating()
 
     def show_island(self, v):
@@ -3590,6 +3795,9 @@ class MapPage(Page):
             self.scene.addItem(self.objects_item)
             self.habitats_item = HabitatsItem(self)
             self.scene.addItem(self.habitats_item)
+            self.walk_item, self.marks_item = mf.WalkItem(self), mf.MarksItem(self)
+            self.scene.addItem(self.walk_item)
+            self.scene.addItem(self.marks_item)
             self.overlay = OverlayItem(self)
             self.scene.addItem(self.overlay)
             for z in isl.zones:
@@ -3629,6 +3837,10 @@ class MapPage(Page):
             if v.isl.last_dirty or v.objects_seen != v.isl.objects_version:
                 # undo / redo changed this island while another one was on screen
                 self.after_edit()
+            if self.find_box.text():
+                self.find_panel.run()
+            else:
+                self.refresh_marks()
         QTimer.singleShot(400, self.maybe_hint3d)
 
     def prepare_view(self, v):
@@ -3677,7 +3889,7 @@ class MapPage(Page):
         n = len(v.isl.zones) if v else 0
         zc.setEnabled(n > 1)
         self.zone_sep.setVisible(n > 0)
-        self.zone_lbl.setVisible(n > 0)
+        self.zone_lbl.setVisible(n > 0 and not self.narrow())
         zc.setVisible(n > 0)
         zc.setToolTip('Other places stored in this island file' if n > 1 else 'This file holds only the island')
 
@@ -3687,69 +3899,6 @@ class MapPage(Page):
             self.isl_combo.blockSignals(True)
             self.isl_combo.setCurrentIndex(i)
             self.isl_combo.blockSignals(False)
-
-    def build_where_bar(self):
-        """Above the map: which island and which area of its file, and the 2D / 3D switch."""
-        bar = QFrame()
-        bar.setStyleSheet(f'QFrame#Where {{ border: none; border-bottom: 1px solid {T.P["line"]}; }}')
-        bar.setObjectName('Where')
-        bl = QHBoxLayout(bar)
-        bl.setContentsMargins(12, 8, 12, 8)
-        bl.setSpacing(8)
-        self.isl_combo = QComboBox()
-        self.isl_combo.setMinimumWidth(200)
-        self.isl_combo.setToolTip('Island to show')
-        self.isl_combo.currentIndexChanged.connect(
-            lambda i: i >= 0 and self.isl_combo.itemData(i) is not None and self.choose(self.isl_combo.itemData(i)))
-        self.zone_sep = QLabel()
-        self.zone_sep.setPixmap(T.glyph_pixmap(T.G['chevron'], 14, T.P['faint']))
-        self.zone_combo = QComboBox()
-        self.zone_combo.setMinimumWidth(220)
-        self.zone_combo.activated.connect(lambda i: self.zone_combo.itemData(i) and self.fly_zone(self.zone_combo.itemData(i)))
-        self.zone_note = QLabel()          # kept for older callers; the area's description shows as a tooltip
-        self.zone_lbl = W.label('Sub Area', 'muted')
-        bl.addWidget(W.label('Area', 'muted'))
-        bl.addWidget(self.isl_combo)
-        bl.addWidget(self.zone_sep)
-        bl.addWidget(self.zone_lbl)
-        bl.addWidget(self.zone_combo)
-        bl.addStretch(1)
-        self.dim_btns = {}
-        seg_box = QFrame()
-        seg_box.setObjectName('DimSeg')
-        seg_box.setStyleSheet(
-            f'QFrame#DimSeg {{ border: 1px solid {T.P["line2"]}; border-radius: 10px; background: {T.P["card2"]}; }}'
-            f'QToolButton {{ border: none; border-radius: 7px; padding: 4px 12px; color: {T.P["muted"]}; '
-            f'font-weight: 700; background: transparent; }}'
-            f'QToolButton:hover {{ color: {T.P["text"]}; background: {T.P["tilehi"]}; }}'
-            f'QToolButton:checked {{ background: {T.P["accent"]}; color: {T.P["onaccent"]}; }}')
-        seg = QHBoxLayout(seg_box)
-        seg.setContentsMargins(3, 3, 3, 3)
-        seg.setSpacing(2)
-        grp = QButtonGroup(self)
-        grp.setExclusive(True)
-        for key, text, tip in (('2d', '2D', 'Map from above (3)'), ('3d', '3D', 'Look around in 3D (3)')):
-            b = QToolButton()
-            b.setText(text)
-            ic = QIcon()
-            ic.addPixmap(dim_icon(key, T.P['muted']), QIcon.Normal, QIcon.Off)
-            ic.addPixmap(dim_icon(key, T.P['onaccent']), QIcon.Normal, QIcon.On)
-            b.setIcon(ic)
-            b.setIconSize(QSize(16, 16))
-            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            b.setCheckable(True)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setToolTip(tip)
-            b.clicked.connect(lambda _=False, k=key: self.toggle_3d(k == '3d'))
-            grp.addButton(b)
-            seg.addWidget(b)
-            self.dim_btns[key] = b
-        self.dim_btns['2d'].setChecked(True)
-        self.tour_btn = W.button('Tutorial', T.G['bulb'], self.open_tour, flat=True, small=True,
-                                 tip='Learn the 3D editor, step by step')
-        bl.addWidget(self.tour_btn)
-        bl.addWidget(seg_box)
-        return bar
 
     def start_pick_cut(self):
         if self.tool != 'select':
@@ -3832,6 +3981,7 @@ class MapPage(Page):
             QTimer.singleShot(0, self.view3d.rehover)      # the pointer may now look at what was hidden
         elif self.brush_at:
             self.hover_info(*self.brush_at)
+        self.refresh_marks()
 
     def ensure_layer_pm(self, v):
         """The veil over empty cells for the one-layer view at the current height."""
@@ -3852,6 +4002,9 @@ class MapPage(Page):
         if self.mode3d and self.view3d:
             self.view3d.set_island(v.isl, z)
             self.labels3d()
+            if self.find_panel.active():
+                self.find_panel.run()
+            self.refresh_marks()
         isl = v.isl
         x0, z0, x1, z1 = z.box
         vw, vh = max(50, self.view.viewport().width()), max(50, self.view.viewport().height())
@@ -4249,7 +4402,10 @@ class MapPage(Page):
                 if o:
                     self.object_menu(o, hit)
                     return True
-                return False
+                if in3d:
+                    self.ground_menu(hit)       # a click: the 3D view keeps right drags to itself
+                    return True
+                return False                    # 2D: a pan, or a click (MapView then asks for ground_menu)
             if btn != Qt.LeftButton:
                 return False
             if mods & Qt.ShiftModifier:
@@ -4306,13 +4462,7 @@ class MapPage(Page):
             if bid is not None and pi.block_kind(bid) in (pi.K_TERRAIN, pi.K_BUILD):
                 cy = hit.y if in3d else col[2]
                 cell = isl.get_cell(hit.x if in3d else wx, cy, hit.z if in3d else wz) if cy is not None else None
-                self.paint_block = bid & pi.ID_MASK
-                self._blocks_filled = False
-                if self.repaint:
-                    self.set_repaint(False)          # a picked block is one to build with
-                self.set_block_color(pi.cell_paint(cell))
-                self.set_tool('paint')
-                return True
+                self.use_block(bid, pi.cell_paint(cell))
             return True
         if self.tool == 'habitat':
             if btn == Qt.RightButton:
@@ -4422,6 +4572,7 @@ class MapPage(Page):
             self.brush_at, self.brush_y, self.ghost, self.hover_obj, self.hover_cell = None, None, None, None, None
             self.stamp_ghost = None
             self.overlay and self.overlay.update()
+        self.hide_tip()
         self.i_pos.setText('Hover the island')
         self.i_obj.setText('')
 
@@ -4435,6 +4586,7 @@ class MapPage(Page):
         isl = v.isl
         wx, wz = hit.x, hit.z
         self.hover_info(wx, wz, hit)
+        self.show_tip(hit)
         if self.pick_cut:
             self.overlay_changed()          # 3D: the height a click would hide from
         d = self.drag
@@ -4665,8 +4817,7 @@ class MapPage(Page):
             elif k == Qt.Key_PageDown:
                 self.sel_action('down')
             elif k in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
-                dx = {Qt.Key_Left: -1, Qt.Key_Right: 1}.get(k, 0)
-                dz = {Qt.Key_Up: -1, Qt.Key_Down: 1}.get(k, 0)
+                dx, dz = self.arrow_step(k)
                 why = self.check_move(dx, dz)
                 if why:
                     self.app.toast(f'Not moved: {why}', 'err')
@@ -4676,6 +4827,18 @@ class MapPage(Page):
                 return False
             return True
         return False
+
+    def arrow_step(self, k):
+        """(dx, dz) an arrow key moves the selection: up is away from you. On the 2D map that is north; in 3D it is
+        the side of the block grid nearest to where the camera looks."""
+        right, away = (1, 0), (0, -1)
+        if self.mode3d and self.view3d:
+            # quarter turns first, so that up and right always stay two different directions
+            q = round(self.view3d.cam.goal_values()[1] / (math.pi / 2)) % 4
+            right = ((1, 0), (0, -1), (-1, 0), (0, 1))[q]
+            away = ((0, -1), (-1, 0), (0, 1), (1, 0))[q]
+        x, z = right if k in (Qt.Key_Left, Qt.Key_Right) else away
+        return (-x, -z) if k in (Qt.Key_Left, Qt.Key_Down) else (x, z)
 
     # ---------- edits ----------
     def isl(self):
@@ -4720,6 +4883,11 @@ class MapPage(Page):
         self.terrain.update()
         self.overlay.update()
         self.minimap.update()
+        self.hide_tip()
+        if self.find_panel.active():
+            self.find_panel.run(keep=True)
+        else:
+            self.refresh_marks()
 
     def cols_changed(self, cols, objects=False):
         """Blocks changed in these columns (and the objects, if objects): redraw the 2D map there and tell the 3D
@@ -4767,6 +4935,9 @@ class MapPage(Page):
                 hp.drawImage(x0, z0, pil_to_qimage(render_heights(isl, x0, z0, x1, z1)))
                 hp.end()
         self.terrain.drop_tiles(keys)
+        self.walk_item.drop(keys)
+        if self.opts['walk']:
+            self.walk_item.update()
         v._contour = None
 
     def brush_apply(self, wx, wz):
@@ -5249,9 +5420,84 @@ class MapPage(Page):
         m = QMenu(self)
         grab = m.addAction(T.glyph_icon(T.G['pin'], 'text', 16), f'Grab {what}')
         copy = m.addAction(T.glyph_icon(T.G['copy'], 'text', 16), f'Copy {what}')
+        m.addSeparator()
+        layer = m.addAction(T.glyph_icon(T.G['layers'], 'text', 16), f'Go to this layer (Y {o.y})')
+        every = self.all_heights_action(m)
+        find = m.addAction(T.glyph_icon(T.G['search'], 'text', 16), f'Find every {o.name}') if o.item else None
+        self.hide_tip()
         act = m.exec(QCursor.pos())
+        if act is None:
+            return
         if act in (grab, copy):
             self.start_carry('copy' if act is copy else 'grab', o, hit)
+        elif act is layer:
+            self.set_view('layer', o.y)
+        elif act is every:
+            self.set_view('all')
+        elif act is find:
+            self.find_name(o.name)
+
+    def all_heights_action(self, m):
+        return m.addAction(T.glyph_icon(T.G['world'], 'text', 16), 'Show all heights') if self.view_mode != 'all' else None
+
+    def block_under(self, hit):
+        """(x, y, z, block id) of the block or liquid a hit shows: in 3D the one pointed at, on the 2D map the top one
+        of its column, or the one at the layer shown. None for air."""
+        isl = self.isl()
+        x, z = hit.x, hit.z
+        if hit.y is not None:
+            return (x, hit.y, z, hit.bid) if hit.bid else None
+        if self.view_mode == 'layer':
+            st = isl.layer_state(x, self.view_y, z)
+            return (x, self.view_y, z, st[1]) if st and st[0] in ('block', 'liquid') else None
+        col = isl.column(x, z)
+        return (x, col[0], z, col[1]) if col else None
+
+    def ground_menu(self, hit):
+        """Right-click on a block (Select): look at its layer, build with it, find or replace all of it."""
+        if not self.view_data or hit is None or self.tool not in ('select', 'pick') or self.drag:
+            return
+        b = self.block_under(hit)
+        m = QMenu(self)
+        layer = build = find = swap = None
+        if b:
+            x, y, z, bid = b
+            name, kind = pi.block_name(bid), pi.block_kind(bid)
+            layer = m.addAction(T.glyph_icon(T.G['layers'], 'text', 16), f'Go to this layer (Y {y})')
+        every = self.all_heights_action(m)
+        if b and kind != pi.K_NONE:
+            m.addSeparator()
+            solid = kind in (pi.K_TERRAIN, pi.K_BUILD)
+            if solid:
+                build = m.addAction(T.glyph_icon(T.G['brush'], 'text', 16), f'Build with {name}')
+            find = m.addAction(T.glyph_icon(T.G['search'], 'text', 16), f'Find every {name}')
+            if solid:
+                swap = m.addAction(T.glyph_icon(T.G['swap'], 'text', 16), f'Replace every {name}…')
+        if m.isEmpty():
+            return
+        self.hide_tip()
+        act = m.exec(QCursor.pos())
+        if act is None:
+            return
+        if act is layer:
+            self.set_view('layer', y)
+        elif act is every:
+            self.set_view('all')
+        elif act is build:
+            self.use_block(bid, pi.cell_paint(self.isl().get_cell(x, y, z)))
+        elif act is find:
+            self.find_name(name)
+        elif act is swap:
+            self.open_replace(bid)
+
+    def use_block(self, bid, color=0):
+        """Paint with a block (and its paint colour) taken from the map."""
+        self.paint_block = bid & pi.ID_MASK
+        self._blocks_filled = False
+        if self.repaint:
+            self.set_repaint(False)          # a picked block is one to build with
+        self.set_block_color(color)
+        self.set_tool('paint')
 
     def start_carry(self, kind, o, hit):
         """Pick up the selection (or a copy of it): it follows the pointer until a left click puts it down."""
@@ -5440,6 +5686,162 @@ class MapPage(Page):
             parts.append(z.title)
         self.i_obj.setText(('   ·   ' + '   ·   '.join(parts)) if parts else '')
 
+    # ---------- the box by the pointer ----------
+    def tip_wanted(self):
+        """It shows where no other label does: choosing things, and placing or painting on the 2D map (the other tools
+        and the 3D view's say what a click does there)."""
+        if not self.opts['tip'] or self.drag or self.pick_cut or self.home_drag:
+            return False
+        return self.tool in ('select', 'pick') or not self.mode3d and (
+            self.tool == 'place' or self.tool == 'paint' and self.view_mode != 'layer' and self.shape() != 'fill')
+
+    def show_tip(self, hit):
+        """Name, height, place and colour of what is under the pointer, beside it."""
+        pos = self.view3d._mouse if self.mode3d and self.view3d else self.pointer
+        text = self.tip_text(hit) if hit is not None and pos is not None and self.tip_wanted() else None
+        if not text:
+            return self.hide_tip()
+        if text != self.tip.text():
+            self.tip.setText(text)
+            self.tip.adjustSize()
+        host = self.tip.parentWidget()
+        x, y = int(pos.x()) + 18, int(pos.y()) + 20
+        if x + self.tip.width() > host.width() - 4:
+            x = int(pos.x()) - self.tip.width() - 12
+        if y + self.tip.height() > host.height() - 4:
+            y = int(pos.y()) - self.tip.height() - 12
+        self.tip.move(max(4, x), max(4, y))
+        if not self.tip.isVisible():
+            self.tip.show()
+            self.tip.raise_()
+
+    def hide_tip(self):
+        if self.tip.isVisible():
+            self.tip.hide()
+
+    def tip_text(self, hit):
+        isl = self.isl()
+        o = self.obj_at(hit) if self.opts['objects'] else None
+        if o:
+            n, colour = o.paint[0], None
+            if pi.dyeable(o.item) or n in pi.PAINT_COLORS:
+                colour = (pi.paint_label(n), pi.PAINT_COLORS[n][1] if n in pi.PAINT_COLORS else None)
+            return mb.tip_html(o.name, (o.x, o.y, o.z), colour)
+        b = self.block_under(hit)
+        if not b:
+            return None
+        x, y, z, bid = b
+        name, colour = pi.block_name(bid), None
+        if hit.y is None and self.view_mode != 'layer':
+            col = isl.column(x, z)
+            if col[0] != col[2]:
+                name = f'{name}, {col[0] - col[2]} deep'
+        if pi.takes_paint(bid):
+            n = pi.cell_paint(isl.get_cell(x, y, z))
+            colour = (pi.paint_label(n), pi.PAINT_COLORS[n][1] if n else None)
+        return mb.tip_html(name, (x, y, z), colour)
+
+    # ---------- finding and replacing ----------
+    def focus_search(self):
+        self.find_box.setFocus()
+        self.find_box.selectAll()
+
+    def focus_map(self):
+        (self.view3d if self.mode3d and self.view3d else self.view).setFocus()
+
+    def eventFilter(self, w, e):
+        if w is getattr(self, 'find_box', None) and e.type() == QEvent.KeyPress and e.key() == Qt.Key_Escape:
+            self.find_panel.close_find()
+            return True
+        return super().eventFilter(w, e)
+
+    def find_name(self, name):
+        """Find every object or block with this very name."""
+        self.find_box.setText(name)
+        self.find_panel.find_exact(name)
+
+    def shown_chunks(self):
+        """Chunks to search and mark: in 3D those of the area shown, on the 2D map the whole file (None)."""
+        if self.mode3d and self.view3d and self.view3d.zone is not None:
+            return self.view3d.zone.chunks
+        return None
+
+    def looking_at(self):
+        """World (x, z) in the middle of the view."""
+        isl = self.isl()
+        if self.mode3d and self.view3d and self.view3d.isl is isl:
+            t, (ox, oz) = self.view3d.cam.goal_values()[0], self.view3d.origin
+            return t[0] + ox, t[2] + oz
+        c = self.view.mapToScene(self.view.viewport().rect().center())
+        return c.x() + isl.x0, c.y() + isl.z0
+
+    def fly_to_spot(self, x0, z0, x1, z1, y):
+        """Look at a place found, close enough to see it."""
+        isl = self.isl()
+        cx, cz, size = (x0 + x1 + 1) / 2, (z0 + z1 + 1) / 2, max(x1 - x0, z1 - z0) + 1
+        if self.mode3d and self.view3d:
+            ox, oz = self.view3d.origin
+            dist = self.view3d.cam.goal_values()[3]
+            self.view3d.cam.set_goal(target=(cx - ox, y + 0.5, cz - oz), dist=max(size * 2.0, min(dist, 34.0)))
+            self.view3d.update()
+        else:
+            vp = self.view.viewport()
+            fit = min(vp.width(), vp.height()) / (size + 8)
+            self.view.fly_to(QPointF(cx - isl.x0, cz - isl.z0), min(max(12.0, self.view.zoom()), max(1.0, fit)))
+
+    def select_handles(self, handles):
+        isl = self.isl()
+        if self.tool != 'select':
+            self.set_tool('select')
+        self.selection, self.sel_box, self.sel_habitat = [h for h in handles if h in isl.by_handle], None, None
+        self.update_inspector()
+        self.overlay.update()
+        self.habitats_item.update()
+        self.show_side(True)
+        self.focus_map()
+
+    def refresh_marks(self, now=False):
+        """The search's matches and the water sources, worked out again a moment later (or now) if any show."""
+        if self.marks_item is None:
+            return
+        if now:
+            self.marks_timer.stop()
+            self.rebuild_marks()
+        elif self.find_panel.active() or self.opts['water'] or self.marks_item.veil is not None or self.marks_item.water:
+            self.marks_timer.start()
+
+    def rebuild_marks(self):
+        if self.marks_item is not None and self.view_data:
+            self.marks_item.rebuild()
+
+    def replace_zone(self):
+        """The area Replace works on: the one shown in 3D, or in the middle of the 2D map."""
+        isl = self.isl()
+        if self.mode3d and self.view3d and self.view3d.zone in isl.zones:
+            return self.view3d.zone
+        x, z = self.looking_at()
+        return isl.zone_at(int(x), int(z)) or isl.zones[0]
+
+    def open_replace(self, src=None, dst=None):
+        if not self.view_data:
+            return self.app.toast('Open an island first.', 'info')
+        self.hide_tip()
+        mb.ReplaceDialog(self, src, dst).exec()
+
+    def replace_all(self, src, dst, where):
+        isl = self.isl()
+        self.set_busy(True)
+        try:
+            n = isl.replace_blocks(src, dst, **where)
+            if n:
+                self.commit(f'Replaced {n:,} {pi.block_name(src)} with {pi.block_name(dst)}')
+            else:
+                self.app.toast('Nothing to replace there.', 'info')
+        except pi.EditError as ex:
+            self.fail(ex)
+        finally:
+            self.set_busy(False)
+
     # ---------- layers / view ----------
     def set_opt(self, key, on):
         if key == 'objects' and self.view3d:
@@ -5457,7 +5859,13 @@ class MapPage(Page):
         elif key == 'areas':
             for z in self.zone_labels:
                 z.setVisible(on)
-        for it in (self.terrain, self.objects_item, self.habitats_item, self.grid_item, self.overlay):
+        if key == 'water':
+            self.refresh_marks(now=True)
+        if key in ('water', 'walk'):
+            self.place_floating()
+        if key == 'tip' and not on:
+            self.hide_tip()
+        for it in (self.terrain, self.objects_item, self.habitats_item, self.grid_item, self.walk_item, self.overlay):
             if it:
                 it.update()
         self.minimap.update()
@@ -5501,6 +5909,7 @@ class MapPage(Page):
         self.app.pages['Residents'].select_resident(index)
 
     def zoom_changed(self, z):
+        self.hide_tip()
         for lab in self.zone_labels:
             lab.update()
         self.i_zoom.setText(f'Zoom {z:.1f}×')

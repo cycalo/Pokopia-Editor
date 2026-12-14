@@ -402,6 +402,7 @@ class Island:
         self._undo, self._redo, self._op = [], [], []
         self._dirty_cols, self._objs_dirty = set(), False
         self._hab_dirty = self._relearn = False
+        self._counts = {}         # chunk index -> Counter of its blocks (block_counts)
         self.last_dirty = set()   # columns changed since a view last took them (take_dirty)
         self.cut = 127           # look-inside height: blocks and objects above it are ignored by the surface
         self._read_chunks()
@@ -736,6 +737,29 @@ class Island:
             self.top_h[p], self.top_id[p] = liq
             self.floor_h[p], self.floor_id[p] = 0, liq[1]
 
+    def _rescan(self, cols):
+        """Read the surface of some columns again: a chunk at a time where most of it changed (a replace all)."""
+        if len(cols) < 2000:
+            for wx, wz in cols:
+                self._scan_column(wx, wz)
+            return
+        by = {}
+        for wx, wz in cols:
+            by.setdefault((wz >> 5) * 64 + (wx >> 5), []).append((wx, wz))
+        W = self.width
+        for ci, some in by.items():
+            slot = self.cmap[ci] if 0 <= ci < 4096 else 0xFFFF
+            if len(some) < 100 or slot == 0xFFFF:
+                for wx, wz in some:
+                    self._scan_column(wx, wz)
+                continue
+            px_, pz = (ci & 63) * 32 - self.x0, (ci >> 6) * 32 - self.z0
+            for row in range(pz, pz + 32):
+                p = row * W + px_
+                self.top_h[p:p + 32] = self.floor_h[p:p + 32] = b'\xff' * 32
+                self.top_id[p:p + 32] = self.floor_id[p:p + 32] = array.array('H', bytes(64))
+            self._scan_chunk(ci, slot)
+
     def column(self, wx, wz):
         """(top height, top block, ground height, ground block) or None outside the island."""
         px_, pz = wx - self.x0, wz - self.z0
@@ -820,26 +844,30 @@ class Island:
         self._op.append((ofs, old, bytes(data)))
         self.d[ofs:ofs + len(data)] = data
         if ofs >= GRID:
-            self._mark_cell_ofs(ofs)
+            self._mark_range(ofs, len(data))
         elif self.L.part_count <= ofs < self.L.points + PART_CAP * 4:
             self._objs_dirty = True
 
     def _mark_range(self, ofs, n):
-        """Something changed at [ofs, ofs + n): which columns, objects, habitats need reading again. A whole
-        layer or more (a loaded layout) marks every column of the chunks it touches."""
+        """Something changed at [ofs, ofs + n): which columns, objects, habitats need reading again. A row of cells
+        inside a layer (replace_blocks) marks their columns; a whole layer or more (a loaded layout) marks every
+        column of the chunks it touches."""
         if ofs < self.L.habitats + HABITAT_CAP * HABITAT_SIZE and ofs + n > self.L.habitats:
             self._hab_dirty = True
         if ofs < self.L.points + PART_CAP * 4 and ofs + n > self.L.part_count:
             self._objs_dirty = True
         if ofs + n <= GRID:
             return
-        if n <= 3:
-            return self._mark_cell_ofs(ofs)
+        if n < PLANE:
+            for o in range(ofs, ofs + n, 3):
+                self._mark_cell_ofs(o)
+            return
         self._relearn = True
         a, b = max(ofs, GRID) - GRID, ofs + n - GRID
         for s in range(a // CHUNK_BYTES, (b - 1) // CHUNK_BYTES + 1):
             ci = self.slot_chunk.get(s)
             if ci is not None:
+                self._counts.pop(ci, None)
                 cx, cz = (ci & 63) * 32, (ci >> 6) * 32
                 self._dirty_cols.update((cx + i, cz + j) for j in range(32) for i in range(32))
 
@@ -849,6 +877,7 @@ class Island:
         ci = self.slot_chunk.get(s)
         if ci is None:
             return
+        self._counts.pop(ci, None)
         k = (r // 3) % 1024
         self._dirty_cols.add(((ci & 63) * 32 + (k & 31), (ci >> 6) * 32 + (k >> 5)))
 
@@ -919,8 +948,7 @@ class Island:
         if relearn:
             self._learn_proxies()          # a loaded layout may hold objects with collision blocks new here
         cols, self._dirty_cols = self._dirty_cols, set()
-        for wx, wz in cols:
-            self._scan_column(wx, wz)
+        self._rescan(cols)
         if self._hab_dirty:
             self._hab_dirty = False
             self._read_habitats()
@@ -1216,6 +1244,159 @@ class Island:
         bid = c & ID_MASK
         k = self.cls_table[bid]
         return ({C_SOLID: 'block', C_LIQUID: 'liquid', C_OBJECT: 'object'}.get(k, 'empty'), bid)
+
+    # ------------------------------------------------------------------ finding and replacing blocks
+    def block_counts(self, chunks=None):
+        """Counter {block id: cells} of the island, or of some chunks ((cx, cz) pairs, like Zone.chunks). Kept per
+        chunk, so only edited chunks are counted again."""
+        out = Counter()
+        low3 = bytes(v & 7 for v in range(256))
+        for ci, slot in self.alloc:
+            if chunks is not None and (ci & 63, ci >> 6) not in chunks:
+                continue
+            c = self._counts.get(ci)
+            if c is None:
+                o = GRID + slot * CHUNK_BYTES
+                b = bytes(self.d[o:o + CHUNK_BYTES])
+                ids = bytearray(2 * 1024 * 128)
+                ids[0::2], ids[1::2] = b[0::3], b[1::3].translate(low3)
+                a = array.array('H', bytes(ids))
+                if sys.byteorder != 'little':
+                    a.byteswap()
+                c = self._counts[ci] = Counter(a)
+                del c[AIR]
+            out.update(c)
+        return out
+
+    def find_blocks(self, bids, y0=1, y1=None, chunks=None):
+        """Every cell holding one of the block or liquid ids at heights y0 to y1 (None: the look-inside height):
+        {chunk index: mask}, one byte per cell (0xFF = found) in layers of 1024 from height y0 up, each z then x."""
+        y1 = min(127, self.cut if y1 is None else y1)
+        y0 = max(0, y0)
+        hi_lo = {}
+        for b in bids:
+            hi_lo.setdefault(b >> 8 & 7, bytearray(256))[b & 255] = 0xFF
+        tabs = [(bytes(lo), bytes(0xFF if v & 7 == hi else 0 for v in range(256))) for hi, lo in hi_lo.items()]
+        out, n = {}, (y1 - y0 + 1) * 1024
+        if not tabs or n <= 0:
+            return out
+        for ci, slot in self.alloc:
+            if chunks is not None and (ci & 63, ci >> 6) not in chunks:
+                continue
+            o = GRID + slot * CHUNK_BYTES + y0 * PLANE
+            b = bytes(self.d[o:o + n * 3])
+            lo, hi = b[0::3], b[1::3]
+            m = 0
+            for tl, th in tabs:
+                m |= int.from_bytes(lo.translate(tl), 'little') & int.from_bytes(hi.translate(th), 'little')
+            if m:
+                out[ci] = m.to_bytes(n, 'little')
+        return out
+
+    def water_sources(self, chunks=None):
+        """Like find_blocks, all heights up to the look-inside one: the liquid cells that feed water (ponds, springs,
+        waterfalls, lava), without the open sea. Only full cells are in the save (own finding 2026-12-14, three
+        islands: every one has fill 31); the game works out what flows from them. Sea water the player put counts."""
+        sea = (349, 389)
+        rest = [b for b in range(2048) if self.cls_table[b] == C_LIQUID and b not in sea]
+        out = self.find_blocks(rest, 0, None, chunks)
+        player = bytes(0xFF if v & PLAYER >> 16 else 0 for v in range(256))
+        for ci, m in self.find_blocks(sea, 0, None, chunks).items():
+            o = GRID + self.cmap[ci] * CHUNK_BYTES
+            put = bytes(self.d[o:o + len(m) * 3])[2::3].translate(player)
+            k = int.from_bytes(m, 'little') & int.from_bytes(put, 'little')
+            if k:
+                k |= int.from_bytes(out.get(ci, b''), 'little')
+                out[ci] = k.to_bytes(len(m), 'little')
+        return out
+
+    @staticmethod
+    def mask_columns(ci, mask, y0=0):
+        """{(x, z): highest height found} for one chunk's mask from find_blocks (y0: the height its layers start at)."""
+        out, ox, oz = {}, (ci & 63) * 32, (ci >> 6) * 32
+        i = mask.find(b'\xff')
+        left = 1024
+        if mask.count(b'\xff') > 4096:
+            # many: from the top layer down, so each column is settled by its first hit
+            for y in range(len(mask) // 1024 - 1, -1, -1):
+                pl = mask[y * 1024:(y + 1) * 1024]
+                k = pl.find(b'\xff')
+                while k >= 0:
+                    c = (ox + (k & 31), oz + (k >> 5))
+                    if c not in out:
+                        out[c] = y + y0
+                        left -= 1
+                    k = pl.find(b'\xff', k + 1)
+                if not left:
+                    break
+            return out
+        while i >= 0:
+            k = i & 1023
+            out[(ox + (k & 31), oz + (k >> 5))] = (i >> 10) + y0
+            i = mask.find(b'\xff', i + 1)
+        return out
+
+    def _replace_masks(self, src, y0, y1, box, chunks, surface):
+        """find_blocks for replace_blocks: heights y0 to y1, inside box (x0, z0, x1, z1) if given, with surface only
+        the ground block of each column."""
+        if self.cls(src) != C_SOLID or src in (AIR, BEDROCK, OBJECT):
+            raise EditError('Pick a terrain or building block to replace.')
+        if box:
+            x0, z0, x1, z1 = box
+            near = {((ci & 63), (ci >> 6)) for ci, _ in self._chunk_rect(x0, z0, x1, z1)}
+            chunks = near if chunks is None else near & set(chunks)
+        found = self.find_blocks([src], y0, y1, chunks)
+        if not box and not surface:
+            return found
+        out = {}
+        for ci, m in found.items():
+            ox, oz = (ci & 63) * 32, (ci >> 6) * 32
+            keep = bytearray(len(m))
+            for k in range(1024):
+                wx, wz = ox + (k & 31), oz + (k >> 5)
+                if box and not (x0 <= wx <= x1 and z0 <= wz <= z1):
+                    continue
+                if surface:
+                    col = self.column(wx, wz)
+                    if col and y0 <= col[2] and (col[2] - y0) * 1024 + k < len(m):
+                        keep[(col[2] - y0) * 1024 + k] = 0xFF
+                else:
+                    keep[k::1024] = b'\xff' * (len(m) // 1024)
+            r = int.from_bytes(m, 'little') & int.from_bytes(keep, 'little')
+            if r:
+                out[ci] = r.to_bytes(len(m), 'little')
+        return out
+
+    def count_replace(self, src, y0=1, y1=127, box=None, chunks=None, surface=False):
+        """How many blocks replace_blocks would change."""
+        return sum(m.count(b'\xff') for m in self._replace_masks(src, y0, y1, box, chunks, surface).values())
+
+    def replace_blocks(self, src, dst, y0=1, y1=127, box=None, chunks=None, surface=False):
+        """Turn every block src into dst: at heights y0 to y1, inside box (x0, z0, x1, z1) and chunks if given, with
+        surface only the ground block of each column. A painted block keeps its colour if the new one takes paint,
+        and everything keeps whether the player placed it. Returns the count."""
+        if self.cls(dst) != C_SOLID or dst in (AIR, BEDROCK, OBJECT):
+            raise EditError('Pick a terrain or building block to put instead.')
+        if src == dst:
+            return 0
+        n, paint = 0, 0xF8 if takes_paint(dst) else 0
+        low = bytes((dst & 255,))
+        mid = bytes(v & paint | dst >> 8 & 7 for v in range(256))
+        for ci, m in self._replace_masks(src, y0, y1, box, chunks, surface).items():
+            base = GRID + self.cmap[ci] * CHUNK_BYTES + y0 * PLANE
+            i = m.find(b'\xff')
+            while i >= 0:
+                # one row of cells at a time (at most 1023, so it stays shorter than a whole layer)
+                j = m.find(b'\0', i, i + 1023)
+                end = (i | 1023) + 1
+                j = min(end, i + 1023, len(m)) if j < 0 else min(end, j)
+                o, k = base + i * 3, j - i
+                new = bytearray(self.d[o:o + k * 3])
+                new[0::3], new[1::3] = low * k, new[1::3].translate(mid)
+                self._put(o, bytes(new))
+                n += k
+                i = m.find(b'\xff', j)
+        return n
 
     def _chunk_rect(self, x0, z0, x1, z1):
         """(chunk index, slot) for allocated chunks overlapping a world rectangle (inclusive)."""

@@ -180,6 +180,8 @@ QPushButton[flat="true"] {{ background: transparent; border: 1px solid transpare
 QPushButton[flat="true"]:hover {{ background: {p['tilehi']}; }}
 QPushButton[small="true"] {{ padding: 3px 10px; font-size: 9pt; border-radius: 8px; min-height: 16px; }}
 QPushButton[icononly="true"] {{ padding: 6px; min-width: 22px; }}
+QPushButton[big="true"] {{ padding: 8px 16px; font-size: 10.5pt; font-weight: 600; min-height: 22px; }}
+QPushButton[big="true"][icononly="true"] {{ padding: 8px 6px; }}
 QPushButton[chip="true"] {{ background: {p['card2']}; border: 1px solid {p['line']}; border-radius: 13px;
     padding: 4px 11px; font-size: 9pt; min-height: 16px; }}
 QPushButton[chip="true"]:hover {{ border-color: {p['line2']}; background: {p['tilehi']}; }}

@@ -45,7 +45,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
-| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Export as PNG |
+| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Find any object, block, habitat or resident on the map, replace every block of one kind with another, and show water sources and where you can walk. Export as PNG |
 | 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades (including the drone camera) and set your Life Coins |
@@ -176,7 +176,19 @@ On the Island Map:
 | `Shift`-drag | Box-select a build (with its walls and floors) | | `Alt` + wheel | Layer up or down |
 | `Shift`-click | Paint a straight line | | `[` `]` | Brush size |
 | `R` | Turn | | `Esc` | Stop, or clear the selection |
-| `3` | 3D view on or off | | Right-click an object | Grab or copy it (left click puts it down) |
+| `3` | 3D view on or off | | Right-click an object | Grab, copy or find it, or go to its layer |
+| `Ctrl+F` | Find on the map (`Enter`: next, `Esc`: stop) | | Right-click a block | Go to its layer, build with it, find or replace it |
+| Arrows | Move the selection one block (in 3D: as you look at it) | | `Page Up` / `Page Down` | With a selection: higher or lower |
+
+The tools are on the left with the options of the one in use beside them (the arrow at the bottom hides the options for
+a wider map). Above the map, **View** holds what the map shows and the 3D settings, **Island** the layouts, Replace
+blocks and the PNG export.
+
+- **Walkable areas** (2D, under View): green is ground you can stand on, blue is water, red is blocked by an object,
+  and a red line is a step of two or more blocks, too high to jump. It looks at the surface the map shows, so use Look
+  inside for rooms and caves.
+- **Water sources** (under View): every water, mud or lava block in the save except the open sea. The save only holds the
+  blocks water comes from; the game works out where it flows.
 
 In the 3D view every tool works as on the map. Paint ground offers **Put blocks** (on the face you click: on top to
 build up, on a side to build out), **Remove blocks** (the block you click) and **Paint ground**; a stroke or box stays
@@ -193,7 +205,7 @@ game files are only read), and again by itself after a game update.
 - **Recompia:** nothing to do, the editor finds your game files through Recompia's settings.
 - **Eden or another emulator:** an NSP / XCI file has no folder to read, so dump it once (Eden: right-click Pokopia,
   **Dump RomFS**, with the latest update installed), then pick that folder when the editor asks, or later with
-  **Game files…** on the 3D view's card.
+  **Game files…** in the View panel.
 
 The **Game models** switch turns them off (icons and boxes, as before). The models are kept in
 `%APPDATA%\Pokopia Editor\models` (`models_cache` when running from source). Which model goes

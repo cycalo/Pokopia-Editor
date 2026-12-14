@@ -292,6 +292,7 @@ class View3D(QRhiWidget):
         self._mouse = None                     # last pointer position over the view
         self._was_moving = False
         self._previews, self._prev_dirty, self._prev_count = b'', False, 0
+        self._marks = b''                      # boxes that stay: search matches, water sources (set_marks)
         self.ocean = True
         self.turntable = False
         self._press = None
@@ -467,7 +468,7 @@ class View3D(QRhiWidget):
         self.isl = self.zone = None
         self.meshes, self.objects = {}, None
         self._geo_dirty = self._obj_dirty = True
-        self._previews, self._prev_dirty = b'', True
+        self._previews, self._marks, self._prev_dirty = b'', b'', True
         self._pending, self._pending_obj = set(), False
         self.tag.hide()
         self.loading = False
@@ -494,6 +495,17 @@ class View3D(QRhiWidget):
             self._place_tag()
         else:
             self.tag.hide()
+
+    def set_marks(self, boxes):
+        """Boxes that stay until the next call: [(x, y, z, w, h, d, (r, g, b))] in world cells. Like the previews they
+        show faintly through whatever hides them."""
+        ox, oz = self.origin
+        pack, e = GHOST.pack, 0.03             # a little bigger than the block, so its faces do not flicker
+        data = b''.join([pack(x - ox - e, y - e, z - oz - e, w + 2 * e, h + 2 * e, d + 2 * e, *c, 95, *c, 255)
+                         for x, y, z, w, h, d, c in boxes[:MAX_GHOSTS]])
+        if data != self._marks:
+            self._marks, self._prev_dirty = data, True
+            self.update()
 
     def _place_tag(self):
         if self.tag.isVisible() and self._mouse is not None:
@@ -1191,7 +1203,8 @@ class View3D(QRhiWidget):
             self._obj_counts = (nb, nc)
         if self._prev_dirty:
             self._prev_dirty = False
-            self._prev_count = self._upload_buf(rhi, rub, 'p', self._previews) // GHOST.size
+            data = (self._previews + self._marks)[:MAX_GHOSTS * GHOST.size]
+            self._prev_count = self._upload_buf(rhi, rub, 'p', data) // GHOST.size
         if self._cap_dirty and self.isl and self.cut < 127:
             self._cap_dirty = False
             data, w, d = m3.cut_layer(self.isl, self.zone, self.cut)

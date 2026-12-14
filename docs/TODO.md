@@ -44,10 +44,8 @@ Updated 2026-12-11 (after 1.11.0).
 - Dyed furniture shows its grey base texture.
 
 ## Feature requests
-- **Issue 15:** hover tooltip (height, coordinates, colour) · "go to this layer height" on right-click · search filter
-  for blocks and items on the map · replace all of one block · visible water sources · walkable-area overlay ·
-  Place Objects grouped by catalogue · arrow keys follow the 3D camera · clearer toolbar (File / Tools / Options /
-  View, bigger Save, shortcut letters in tooltips).
+- **Issue 15, map suggestions:** all nine built 2026-12-14 (not released yet). Replace blocks confirmed in game the same
+  day. Left to check in game: the Walkable areas rules (steps, bridges, doors, roofs).
 - **Issue 15:** let the regular Tangrowth move to the main islands.
 - **Issue 16:** add a Pokémon straight to the residents list (a new villager record). Part of the record is not
   decoded yet; residents already in the save can be moved into any finished habitat.
