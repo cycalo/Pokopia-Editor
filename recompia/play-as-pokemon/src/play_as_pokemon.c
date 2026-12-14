@@ -105,9 +105,15 @@ MT_DECLARE_MOD()
 #define SLOT_MAGIC    0x42414B50u    /* "PKAB" */
 
 /* ---------------------------------------------------------------- state */
+#ifdef PAP_SWITCH   /* all known when the patch is built (1.9.4: smaller code) */
+#define H (&PAP_HOST)
+#define M ((MtMod *)0)
+#define MAIN ((uint64_t)pap_main_base)
+#else
 static const MtHost *H;
 static MtMod *M;
 static uint64_t MAIN;
+#endif
 
 #ifdef PAP_SWITCH
 /* The Switch / emulator build (mods/play-as-pokemon/src/build_emulator.py) keeps these two where the Pokopia Editor's live controls
@@ -2019,7 +2025,6 @@ static int in_flight(void) {
     return E && motion_kind(r64(E + E_MOTION), &kind) && kind == INFO_FLYING;
 }
 
-#ifndef PAP_SWITCH   /* the emulator build's caves are full */
 /* 1.9.4: Pokemon move at 1.5 times their own speed and can sprint, at 2 times. Every form has its own walk and run speed in its
    definition; most Pokemon run below the human's 350 cm a second (Corsola 70), and a slow one stays slower than a fast one. The game
    copies the form's two speeds to the player at each form change (2.0.1 main+0x263B44, 3.0.0 main+0x289A2C) and reads them every frame.
@@ -2063,7 +2068,6 @@ static void speed_tick(uint64_t P) {
         wf(P + P_WALK + 4 * i, to[i]), set[i] = to[i];
     }
 }
-#endif
 
 /* 1.7.13: Water sprays all three heights. The Water Gun's hit (FUN_71003694C0) answers 1 for any cell once the waterer's id is
    known (it does not tell whether anything got wet), so stopping at the first cell watered only the ground below the cell in
@@ -3162,8 +3166,8 @@ static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of th
     holds_tick(&g_holds, cur, atomic_load(&g_form), g_load, now_ms());
 #ifndef PAP_SWITCH
     test_slot(P);
-    speed_tick(P);
 #endif
+    speed_tick(P);
     if (!g_menu && atomic_load(&g_form) && atomic_load(&g_fly)) fly(P);
     if (!g_menu && atomic_load(&g_form) && atomic_load(&g_abilities)) abilities(P);
     else g_ab_phase = 0, g_ab_action = 0;
@@ -3530,12 +3534,8 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
  * every register, calls pap_hook_<point>(registers) and then, for MT_CONTINUE, runs the game's own instruction and goes on, or for
  * MT_HANDLED returns from the game's function. switch_host.c sets everything up at the first stop and calls pap_mod_start. */
 int pap_ready(void);
-void pap_mod_start(const MtHost *host) {
-    H = host, M = 0;
-    MAIN = H->module_base("main");
-    read_settings();
-}
-#define PAP_POINT(name, fn)     int pap_hook_##name(MtHookCtx *c) { return pap_ready() && MAIN ? fn(c, NULL) : MT_CONTINUE; }
+void pap_mod_start(void) { read_settings(); }
+#define PAP_POINT(name, fn)     int pap_hook_##name(MtHookCtx *c) { return pap_ready() ? fn(c, NULL) : MT_CONTINUE; }
 PAP_POINT(form_get, h_form_get)
 PAP_POINT(form_set, h_form_set)
 PAP_POINT(request_state, h_request_state)
@@ -3559,5 +3559,5 @@ PAP_POINT(remote_motion, h_remote_motion)
 PAP_POINT(air_act, h_air_act)
 PAP_POINT(bag_motion, h_bag_motion)
 CAVE3_FN PAP_POINT(elevator_out, h_elevator_out)   /* cave 1 is full */
-/* undress (3.0.0) is a few instructions in build_emulator.py (SMALL): no room for the C one */
+/* undress (3.0.0) is a few instructions in build_emulator.py (SMALL): small enough as it is */
 #endif

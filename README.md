@@ -116,16 +116,17 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 | **A** | Open doors, craft, open boxes and the bag, pick things up, build and headbutt fruit trees, as a Pokémon too |
 | **ZL** / **ZR** while swimming | Dive / rise again |
 | **Y** facing a resident with accessories | Remove Accessories, as a Pokémon too (game 3.0.0) |
-| **Left stick click** while moving (Recompia only) | Sprint |
+| **Left stick click** while moving | Sprint; click again or let the stick go to stop |
 
 - For game 3.0.0 and 2.0.x (update 655360). The Pokémon new in 3.0.0 (Delibird, Swirlix, Doduo, Turtwig, Fennekin, Alcremie, ...) need 3.0.0.
 - **Transform** on the Mods page needs the emulator on the same PC. On a console, pick the Pokémon before installing.
+- Pokémon move at 1.5 times their own speed, and sprint at 2 times.
 - Tilt the left stick all the way to fly or swim fast. A Pokémon doesn't drown, and Dive works while you're transformed.
 - **Experimental forms**, below the Pokémon list, turn you into things like the Master Ball.
 
-**Without the editor:** `z-PlayAsPokemon-emulator-1.9.3.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.3.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
+**Without the editor:** `z-PlayAsPokemon-emulator-1.9.4.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.4.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Recompia:** copy `recompia_play_as_pokemon-1.9.4.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). Pokémon move at 1.5 times their own speed and sprint at 2 times, and the game no longer runs out of graphics memory at 4K. [Install steps](recompia/play-as-pokemon/README.md).
+**Recompia:** copy `recompia_play_as_pokemon-1.9.4.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). The game no longer runs out of graphics memory at 4K. [Install steps](recompia/play-as-pokemon/README.md).
 
 More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 

@@ -10,8 +10,8 @@ WHATS_NEW = [
     ('Mods for game 3.0.0', 'Play as Pokemon 1.9 and Unlimited Crafting 1.2 work on 3.0.0 and 2.0.x · '
                             'Recompia: get the .pkmod files from the release page (needs Recompia 0.25.4)'),
     ('25 new forms', 'Delibird, Swirlix, Caterpie, Doduo, Turtwig, Cresselia, Fennekin, Alcremie and more (game 3.0.0)'),
-    ('Play as Pokemon on Recompia', '1.9.4: Pokémon move 1.5x as fast and can sprint (left stick click) · '
-                                    'no more endless loading at 4K'),
+    ('Play as Pokemon 1.9.4', 'Pokémon move 1.5x as fast and can sprint (left stick click) · '
+                              'Recompia: no more endless loading at 4K'),
     ('Remove Accessories', 'Works while you are a Pokémon too (game 3.0.0)'),
     ('Emulator mods', 'Play as Pokemon: fixed a start-up fault of 1.7.14 to 1.7.19 · please press Update on the Mods page'),
     ('1.11.1', 'Residents: accessory slots fit in one row (the fifth no longer covers the text below)'),

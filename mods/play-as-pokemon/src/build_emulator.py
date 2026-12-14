@@ -70,7 +70,8 @@ def run(cmd):
 MID = {'char_setup', 'player_tick', 'face', 'air_menu', 'place_motion', 'emote', 'air_act', 'undress'}   # hook points inside a function: everything may be live there
 
 
-# Hook points answered by a few instructions instead of the mod's C (the two spare functions are full).
+# Hook points answered by a few instructions instead of the mod's C (1.9.3: the two spare functions were full;
+# since 1.9.4 about 2.8 KB are free again).
 # undress = h_undress: w0 = "is the player transformed" counts as no while the mod's Pokemon is on; x0 is free from there on.
 SMALL = {'undress': ['  cbz w0, 1f', '  adrp x0, pap_form', '  ldrh w0, [x0, :lo12:pap_form]', '  cbnz w0, 1f', '  b ret_undress', '1: b tgt_undress']}
 

@@ -22,11 +22,12 @@ Works on **game 3.0.0** and **2.0.x (update 655360)**. The files for both are in
 | A | Open doors, use the crafting bench and boxes, open the bag and build, as your character does (also while flying or swimming), and headbutt fruit trees (the Pokémon does its "Powerful physical attack" and the fruit falls). Chairs and beds stay for your character |
 | ZL (while swimming) | Dive under the surface. ZR rises again, all the way up from deep water |
 | R (while swimming) | Jump, as high as on land: enough to get out of the water onto the shore. Works while swimming forward too |
+| Left stick click (while moving) | Sprint; click again or let the stick go to stop |
 | Y (facing a resident with accessories) | Remove Accessories (game 3.0.0) |
 | D-pad Up (facing a resident) | Ask it to follow you. Hold D-pad Up to send your followers back |
 | D-pad Down | The game's emote wheel: while you're a Pokémon, an emote you pick plays one of the Pokémon's own emotes |
 
-Tilt the left stick all the way to fly or swim fast at once.
+Pokémon move at 1.5 times their own speed, and sprint at 2 times. Tilt the left stick all the way to fly or swim fast at once.
 
 Talking to a Pokémon turns you back into your character for the conversation; walk off afterwards and you turn back into your Pokémon. In Link Play everyone needs the mod, and then the others see your Pokémon (with its animations) and you see theirs.
 
