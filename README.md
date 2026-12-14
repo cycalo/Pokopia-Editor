@@ -45,7 +45,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
-| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Find any object, block, habitat or resident on the map, replace every block of one kind with another, and show water sources and where you can walk. Export as PNG |
+| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Find any object, block, habitat or resident on the map, replace every block of one kind with another, and show water sources and where you can walk. Houses and machines you move, copy or place work in the game, and **Repair** fixes ones that earlier versions broke. Export as PNG |
 | 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once. Turn on upgrades (including the drone camera) and set your Life Coins |
@@ -120,13 +120,13 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 
 - For game 3.0.0 and 2.0.x (update 655360). The Pokémon new in 3.0.0 (Delibird, Swirlix, Doduo, Turtwig, Fennekin, Alcremie, ...) need 3.0.0.
 - **Transform** on the Mods page needs the emulator on the same PC. On a console, pick the Pokémon before installing.
-- Pokémon move at 1.5 times their own speed, and sprint at 2 times.
+- Slow Pokémon are faster than in the game, and sprinting is 1.4 times as fast, never faster than the game's fastest Pokémon. Recompia: **Walking speed** in the mod's settings (Original, Balanced, Fast).
 - Tilt the left stick all the way to fly or swim fast. A Pokémon doesn't drown, and Dive works while you're transformed.
 - **Experimental forms**, below the Pokémon list, turn you into things like the Master Ball.
 
-**Without the editor:** `z-PlayAsPokemon-emulator-1.9.4.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.4.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
+**Without the editor:** `z-PlayAsPokemon-emulator-1.9.6.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.6.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Recompia:** copy `recompia_play_as_pokemon-1.9.4.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). The game no longer runs out of graphics memory at 4K. [Install steps](recompia/play-as-pokemon/README.md).
+**Recompia:** copy `recompia_play_as_pokemon-1.9.6.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). The game no longer runs out of graphics memory at 4K. [Install steps](recompia/play-as-pokemon/README.md).
 
 More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 
@@ -182,7 +182,7 @@ On the Island Map:
 
 The tools are on the left with the options of the one in use beside them (the arrow at the bottom hides the options for
 a wider map). Above the map, **View** holds what the map shows and the 3D settings, **Island** the layouts, Replace
-blocks and the PNG export.
+blocks, the PNG export and, when objects need it, Repair.
 
 - **Walkable areas** (2D, under View): green is ground you can stand on, blue is water, red is blocked by an object,
   and a red line is a step of two or more blocks, too high to jump. It looks at the surface the map shows, so use Look
