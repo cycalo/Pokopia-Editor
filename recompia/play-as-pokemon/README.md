@@ -19,6 +19,7 @@ The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](h
 | **Y** facing a resident that wears accessories | Remove Accessories, as the human does (1.9.3, game 3.0.0) |
 | **The bag** | Opens while flying too (1.7.1) |
 | **Pick up** while flying | Items lying around show their Pick Up prompt while you fly next to them (1.7.12) |
+| **Left stick click** while walking | Sprint, as the human does; click again or let the stick go to stop (1.9.4) |
 | **Left stick tilted all the way** | Fly and swim at full speed at once (1.7.1) |
 | **ZL** while swimming | Dive under the surface; **ZR** rises again, and at the surface does what it does on land (1.7.1) |
 | **D-pad Up** facing a resident | Ask it to follow you, as the human does; **hold D-pad Up** to send your followers back (1.7.7) |
@@ -28,11 +29,11 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.9.3.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.4.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools` and 1.9.3 adds `undress` (game 3.0.0), so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools`, 1.9.3 adds `undress` (game 3.0.0) and 1.9.4 adds none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.9.3 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.9.4 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -162,7 +163,7 @@ Some of the human's things don't suit a Pokémon, so the mod keeps them away:
 
 **Removing accessories** (1.9.3, game 3.0.0): next to Talk, the game offers **Remove Accessories** (Y) for a resident that wears some, but only to the human. The target finder (`main+0x447504`) asks the player's virtual `0x100` ("is the player transformed") and only then whether the resident wears anything (`main+0x2E2CE0`). Hook point `undress` (`main+0x447D40`) answers "no" there for your Pokémon. The rest is a talk like any other, so you stay a Pokémon.
 
-**Walking speed:** each Pokémon has its own from the game (Corsola runs at 70, most Pokémon at 250 to 400, the human at 350). The mod does not change it, and the numbers are the same in 2.0.1 and 3.0.0. To go faster use the Run Speed mod, in a version made for your game.
+**Walking speed** (1.9.4): each Pokémon has its own from the game (in cm a second: Corsola runs at 70, most Pokémon at 250 to 400, the human at 350). As a Pokémon you now walk and run at 1.5 times its own speed, and sprint at 2 times (before, a Pokémon could not sprint). So a slow Pokémon stays slower than a fast one. The human, Ditto's own forms (Surf, Rollout, Glide, Magnet Rise), the residents, swimming and flying are not changed, and there is nothing to set. `pkp.log` shows the numbers: `speed: Corsola walks at 20 and runs at 70, here at 30 and 105`. A speed that another mod has changed is left alone.
 
 **Building with an item in hand** (1.7.1): ZL + D-pad Up / Down raise and lower the block you're about to place and ZL + D-pad Left / Right rotate an object, but ZL + D-pad Down also used the ability and Left / Right picked another Pokémon. While you hold something to place (a block, furniture) the mod leaves those three to the game, transformed or not; ZR (Pokémon that can't fly) and the ability key still work. The mod tells from the player's item-in-hand state (`+0x53A8` = 2, the held item `+0x2AD8`, the placement preview `+0x36A0`).
 

@@ -2019,6 +2019,52 @@ static int in_flight(void) {
     return E && motion_kind(r64(E + E_MOTION), &kind) && kind == INFO_FLYING;
 }
 
+#ifndef PAP_SWITCH   /* the emulator build's caves are full */
+/* 1.9.4: Pokemon move at 1.5 times their own speed and can sprint, at 2 times. Every form has its own walk and run speed in its
+   definition; most Pokemon run below the human's 350 cm a second (Corsola 70), and a slow one stays slower than a fast one. The game
+   copies the form's two speeds to the player at each form change (2.0.1 main+0x263B44, 3.0.0 main+0x289A2C) and reads them every frame.
+   Sprinting: the human has a sprint motion, which moves faster. A Pokemon has none and never sprinted, so its run speed is raised while
+   the sprint is on. It starts and ends as the human's (seen live 2026-12-13): a click of the left stick while moving starts it, another
+   click or letting go of the stick ends it.
+   Ditto's own forms (Surf, Rollout, Glide, Magnet Rise, the blob) are left as the game has them.
+   On land only: swimming and flying keep the Pokemon's own. A speed that is neither the form's own nor the last one set here was changed by
+   something else (another mod) and is left alone. */
+#define SPEED_MOVE   1.5f   /* walking and running, times the form's own */
+#define SPEED_SPRINT 2.0f
+#define SPRINT_STICK 0.3f
+#define HUMAN_UNDERWATER 0xD0   /* the list's "Ditto (human form, underwater sounds)" */
+static int speed_is(float v, float w) { return v - w < 0.5f && w - v < 0.5f; }
+static void speed_tick(uint64_t P) {
+    static uint32_t was;
+    static int sprint;
+    static uint16_t of;         /* the form `own` was read for */
+    static float own[2], set[2];   /* walk, run: the form's own, and the last ones written */
+    uint32_t b = g_prev_buttons, click = b & ~was & MT_PAD_LSTICK;
+    uint16_t cur = 0, form = atomic_load(&g_form);
+    uint8_t kind = 0;
+    float now[2], to[2];
+    was = b;
+    if (!form || !r16(P + P_FORM_NOW, &cur) || cur != form || game_form(cur) || cur == HUMAN_UNDERWATER) { sprint = 0; return; }
+    if (cur != of) {
+        uint64_t rec = def_record(cur), d = rec ? def_data(rec) : 0;
+        if (!d || !rd(d + DEF_WALK, &own[0], 4) || !rd(d + DEF_RUN, &own[1], 4)) return;
+        own[0] *= 100.0f, own[1] *= 100.0f, of = cur, set[0] = set[1] = -1.0f;
+        mt_logf(H, M, MT_LOG_INFO, "speed: %s walks at %.0f and runs at %.0f, here at %.0f and %.0f", form_name(cur), own[0], own[1],
+                own[0] * SPEED_MOVE, own[1] * SPEED_MOVE);
+    }
+    uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0;
+    int land = !E || !motion_kind(r64(E + E_MOTION), &kind) || (kind != INFO_SWIMMING && kind != INFO_FLYING);
+    if (!land || g_menu || !stick_far(SPRINT_STICK)) sprint = 0;
+    else if (click && !(b & MT_PAD_ZL)) sprint = !sprint;
+    to[0] = own[0] * (land ? SPEED_MOVE : 1.0f), to[1] = own[1] * (!land ? 1.0f : sprint ? SPEED_SPRINT : SPEED_MOVE);
+    if (!rd(P + P_WALK, now, 8)) return;
+    for (int i = 0; i < 2; i++) {
+        if (speed_is(now[i], to[i]) || !(speed_is(now[i], own[i]) || speed_is(now[i], set[i]))) continue;
+        wf(P + P_WALK + 4 * i, to[i]), set[i] = to[i];
+    }
+}
+#endif
+
 /* 1.7.13: Water sprays all three heights. The Water Gun's hit (FUN_71003694C0) answers 1 for any cell once the waterer's id is
    known (it does not tell whether anything got wet), so stopping at the first cell watered only the ground below the cell in
    front: a burning item lying in front of the player (user report 2026-12-02, a Rainbow Feather on sand) was never reached. */
@@ -3116,6 +3162,7 @@ static int h_player_tick(MtHookCtx *c, void *u) {   /* blr x8 near the top of th
     holds_tick(&g_holds, cur, atomic_load(&g_form), g_load, now_ms());
 #ifndef PAP_SWITCH
     test_slot(P);
+    speed_tick(P);
 #endif
     if (!g_menu && atomic_load(&g_form) && atomic_load(&g_fly)) fly(P);
     if (!g_menu && atomic_load(&g_form) && atomic_load(&g_abilities)) abilities(P);

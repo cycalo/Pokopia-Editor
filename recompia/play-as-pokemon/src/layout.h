@@ -53,6 +53,8 @@
     X(ACTION_TABLE,    0x102,   0x11F)        /* the actions' table number */ \
     X(DEF_MODEL_PKG,   0xC6,    0xD4)         /* u16 the model's package: the model build builds nothing until it is loaded */ \
     X(DEF_RES,         0xD8,    0xE6)         /* u16 the animation resource (motion set) */ \
+    X(DEF_RUN,         0x80,    0x8C)         /* float: the run speed, metres per second */ \
+    X(DEF_WALK,        0xAC,    0xB8)         /* float: the walk speed */ \
     X(GM_PERMISSIONS,  0x8C,    0xAC)         /* game manager: the permission mask, 0 until the world is up */ \
     X(GM_ONLINE,       0x90,    0xB0)         /* u8: bit 0 a Link Play session is open, bit 1 this game hosts it, bit 2 it joined */ \
     X(GM_HANDLERS,     0xA8,    0xC8)         /* [game manager + this] + HANDLER_TABLE + 8 * id = an action handler */ \
@@ -85,6 +87,7 @@
     X(P_PUT_AWAY,      0x5A3D, 0x686D)        /* u8: request: put the held item away */ \
     X(P_TALK_SLOT,     0x5A39, 0x6869)        /* u8: the player's talk slot */ \
     X(P_KIND_OVERRIDE, 0x59EC, 0x67B4)        /* u8: motion kind vfunc 0x228 (3.0.0: 0x230) returns when not 0 */ \
+    X(P_WALK,          0x202C, 0x216C)        /* float: the walk speed, cm per second; + 4 the run speed (set from DEF_WALK / DEF_RUN at each form change) */ \
     X(P_MODE,          0x1EC2, 0x1FF2)        /* u8: the mode asked for (one byte before it the current one) */ \
     X(VF_REQUEST,      0x338,  0x350)         /* player vfunc: request an action */ \
     X(C_MODEL_RES,     0xE94,  0xF1C)         /* char_setup: x25 + this = where the game stores the model's animation resource */ \
