@@ -39,6 +39,7 @@ import zlib
 from collections import Counter
 
 import pokopia_extras as px
+import pokopia_records as pr
 import pokopia_save as ps
 
 HERE = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.abspath(__file__))
@@ -411,6 +412,7 @@ class Island:
         self._scan(progress)
         self._read_habitats()
         self._make_zones()
+        self.records = pr.Records(self, EditError)
 
     # ------------------------------------------------------------------ structure
     def _read_chunks(self):
@@ -903,11 +905,38 @@ class Island:
         if not self._op:
             return False
         self._fix_solid()
+        self.repair()
         self._undo.append((label, self._op))
         self._op = []
         self._redo.clear()
         self.refresh()
         return True
+
+    def repair(self):
+        """Make machines, boxes and houses work that were moved or placed by versions up to 1.12.0 (pokopia_records),
+        and mend an object list that crashes the game. Returns how many objects; commit it after."""
+        self._heal()
+        if self._objs_dirty:
+            self._read_objects()
+        n = self.records.repair()
+        if self._objs_dirty:
+            self._read_objects()
+        return n
+
+    def needs_repair(self):
+        """How many objects repair() would mend."""
+        return len(self._lost()) + sum(
+            1 for o, miss in self.records.broken()
+            if all(m in ('bit', 'building') or self.records.room_left(m, o.var) for m in miss))
+
+    def _take_back(self, n):
+        """Undo the newest changes of the edit being made, down to its first n."""
+        for ofs, old, _ in reversed(self._op[n:]):
+            self.d[ofs:ofs + len(old)] = old
+            self._mark_range(ofs, len(old))
+        del self._op[n:]
+        if self._objs_dirty:
+            self._read_objects()
 
     def rollback(self):
         for ofs, old, _ in reversed(self._op):
@@ -1642,7 +1671,26 @@ class Island:
         kind = kind & ~2 | (2 if solid(var) else 0)
         if tpl is not None:
             self._learn_template(var, tpl)
+        mark = len(self._op)
+        h = self._append(var, x, y, z, d, kind, flags, extra)
+        self._write_cells(var, x, y, z, d, tpl if tpl is not None else self.templates.get(var))
+        self._relink([(z >> 5) * 64 + (x >> 5)])
+        self._read_objects()
+        try:
+            self.records.add(self.by_handle[h])
+        except EditError:
+            self._take_back(mark)
+            raise
+        if self._objs_dirty:
+            self._read_objects()
+        return h
+
+    def _append(self, var, x, y, z, d, kind, flags, extra):
+        """A new object record, without its cells and the checks add_object makes. Returns the handle."""
         self._heal()
+        n = self.count()
+        if n + 1 >= PART_CAP:
+            raise EditError('This island has no room for more objects.')
         # the new object takes the first free handle, n, and the record that handle holds
         h, i = n, self._point(n) >> 12 or n
         st = self._rec(i)[2] if i < PART_CAP else 0
@@ -1654,9 +1702,6 @@ class Island:
         self._set_rec(i, (FREE_LINK, loc, kind | h << 4 | flags << 24, extra))
         self._set_point(h, (i << 12) | ch)
         self._put(self.L.part_count, struct.pack('<i', n + 1))
-        self._write_cells(var, x, y, z, d, tpl if tpl is not None else self.templates.get(var))
-        self._relink([ch])
-        self._read_objects()
         return h
 
     def remove_object(self, handle):
@@ -1664,14 +1709,19 @@ class Island:
         o = self.by_handle.get(handle)
         if not o:
             raise EditError('That object is already gone.')
+        self.records.check_removable(o)
         self._clear_cells(o)
-        self._heal()
-        # handle and chunk stay: the game still loads this entry, as nothing
-        self._set_rec(o.index, (FREE_LINK, 0, handle << 4, 0))
-        if handle == self.count() - 1:
-            self._put(self.L.part_count, struct.pack('<i', handle))
+        self.records.release(o)
+        self._hole(o)
         self._relink([o.chunk])
         self._read_objects()
+
+    def _hole(self, o):
+        """Empty an object's record. Its handle and chunk stay: the game still loads this entry, as nothing."""
+        self._heal()
+        self._set_rec(o.index, (FREE_LINK, 0, o.handle << 4, 0))
+        if o.handle == self.count() - 1:
+            self._put(self.L.part_count, struct.pack('<i', o.handle))
 
     def move_objects(self, moves):
         """moves: [(handle, x, y, z, dir)]. All or nothing."""
@@ -1704,6 +1754,7 @@ class Island:
             self._set_point(o.handle, (o.index << 12) | ch)
             chunks.update((o.chunk, ch))
             self._write_cells(o.var, x, y, z, d, tpl)
+        self.records.move({(o.x, o.y, o.z): (x, y, z) for o, x, y, z, _ in objs})
         self._relink(chunks)
         self._read_objects()
 

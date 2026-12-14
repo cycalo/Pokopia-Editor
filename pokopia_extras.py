@@ -308,7 +308,7 @@ def homes_on(common, area):
 # residents to new habitats): u8 type (0 none, 1 a habitat, 3 something else), u16 habitat uid (101 + habitat row on
 # that island, 0 = waiting for one), u8 island, u8 u8 state, i16 x y z (a spot inside the habitat), u8 island again,
 # u8, f32 timer (-1 when idle), u16, u8 1 = has a home. Moving residents is untested in game.
-HOME_NONE, HOME_HABITAT = 0, 1
+HOME_NONE, HOME_HABITAT, HOME_HOUSE = 0, 1, 3
 
 
 def home_of(common, i):
@@ -324,6 +324,12 @@ def occupant(common, area, uid, skip=None):
         if i != skip and home_of(common, i) == (HOME_HABITAT, uid, area):
             return i
     return None
+
+
+def housemates(common, area, rows):
+    """Names of the residents living in a house on island `area` (rows: its rows in the building list, a house's ID)."""
+    return [ps.name_of(ps.VILLAGER_NAMES, i, 'A resident') for i in common.villagers()
+            if (h := home_of(common, i))[0] == HOME_HOUSE and h[1] in rows and h[2] == area]
 
 
 def set_home(common, i, area, uid, xyz):

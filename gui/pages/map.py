@@ -58,11 +58,12 @@ SHAPES = [('square', 'Brush', 'Paint where you click or drag'), ('box', 'Box', '
           ('fill', 'Fill', 'Fill the whole connected patch')]
 VIEW_MODES = [('all', 'All heights', 'Show everything (L: one layer)'),
               ('below', 'Look inside', 'Hide everything above the height on the right'),
-              ('layer', 'One layer', 'One height at a time; painting puts blocks there (L)')]
+              ('layer', 'One layer', 'One height at a time; blocks and objects go there (L)')]
+PIECES = 5                  # catalogue category of roofs, walls, windows, doors...
 VIEW_SHORT = dict(all='All', below='Inside', layer='Layer')
 ROT_NAMES = ['0°', '90°', '180°', '270°']
 CATALOGUE_NAMES = dict(pit.CATALOGUE)
-PLACE_AS = {649: 1158, 1651: 2971, 2645: 1352}     # item -> the variation the game itself places, when it is not the first
+PLACE_AS = {649: 1158, 1379: 798, 1651: 2971, 2645: 1352}     # item -> the variation the game itself places, when it is not the first
 ZONE_GLYPH = {'island': 'map', 'center': 'home', 'dream': 'star', 'plot': 'pin'}
 
 
@@ -1979,11 +1980,15 @@ class MapPage(Page):
             W.button('Load layout…', T.G['open'], close(self.load_layout), small=True,
                      tip='Replace this island with a saved layout (undoable)')))
         po.body.addWidget(W.label('CHANGE AND EXPORT', 'caps'))
+        self.repair_btn = W.button('Repair', T.G['check'], close(self.repair_objects), small=True,
+                                   tip='Houses, machines and boxes an older version moved or placed')
+        self.repair_btn.hide()
         self.replace_btn = W.button('Replace blocks…', T.G['swap'], close(self.open_replace), small=True,
                                     tip='Turn every block of one kind into another')
         self.export_btn = W.button('Export PNG…', T.G['export'], close(self.export), small=True,
                                    tip='Save the map as a picture')
         po.body.addLayout(W.hbox(self.replace_btn, self.export_btn))
+        po.body.addWidget(self.repair_btn)
         self.top_box = QGridLayout()
         self.top_box.setHorizontalSpacing(8)
         self.top_box.setVerticalSpacing(4)
@@ -3527,7 +3532,8 @@ class MapPage(Page):
                 sh, 'Click or drag: paint  ·  Shift-click: line') + size
         text = self.carry_hint() or {
             'select': 'Click: select  ·  Shift-drag: box  ·  Right-click: more  ·  Drag a home pin: move in',
-            'place': 'Click: place  ·  R: turn  ·  Right-click: stop',
+            'place': ('Click: place' if self.view_mode != 'layer' else f'Click: place at Y {self.view_y}')
+                     + '  ·  R: turn  ·  Right-click: stop',
             'paint': paint,
             'height': self.height_line() + (size if sh != 'box' else '  ·  Drag: a box'),
             'habitat': 'Click: build here  ·  R: turn',
@@ -3828,6 +3834,7 @@ class MapPage(Page):
             self.view.fly_to(QPointF(x - v.isl.x0 + 0.5, z - v.isl.z0 + 0.5), 8.0, 650)
         elif fresh:
             self.fit(True, animate=False)
+        self.note_broken(fresh)
         if fresh:
             self.zone3d = None
             if self.mode3d and self.view3d:
@@ -4346,14 +4353,37 @@ class MapPage(Page):
         x, y, z = hit.target()
         return x, z, y
 
+    @staticmethod
+    def is_piece(var):
+        """A piece of a building: roof, wall, window, door, beam..."""
+        return pit.catalogue_category(pi.part_size(var)[0]) == PIECES
+
+    def place_y(self, var, hit, x, z, top):
+        """Height the place tool puts an object at. A piece of a building clicked against an object or a built block
+        in 3D stays at the height pointed at; everything else stands on what is below (stand_y)."""
+        if top is not None and self.is_piece(var) and (
+                hit.obj is not None or hit.bid is not None and pi.block_kind(hit.bid) == pi.K_BUILD):
+            return top
+        return self.stand_y(var, x, z, self.place_dir, top)
+
     def stand_y(self, var, x, z, d, top=None):
         """Height an object anchored at (x, z) would stand at: on the 2D map one above the highest ground under its
-        footprint; in 3D on the highest block under its footprint at or below `top`, so it can go into caves, under
-        roofs and onto platforms. None if there is no ground."""
+        footprint, or with one layer showing at that very height (on top of the blocks if the layer has some there);
+        in 3D on the highest block under its footprint at or below `top`, so it can go into caves, under roofs and onto
+        platforms. None if there is no ground."""
         isl = self.isl()
-        if top is None:
-            return isl.ground_y(var, x, z, d)
         _, w, h, dp = pi.part_size(var)
+        if top is None:
+            if self.view_mode == 'layer':
+                y = self.view_y
+                for u in range(w):
+                    for v in range(dp):
+                        cx, cz = pi.local_to_world(x, z, d, u, v)
+                        c = isl.get_cell(cx, y, cz)
+                        if c is None or isl.cls_table[c & pi.ID_MASK] == pi.C_SOLID:
+                            return isl.ground_y(var, x, z, d)
+                return y
+            return isl.ground_y(var, x, z, d)
         best = None
         get, cls = isl.get_cell, isl.cls_table
         for u in range(w):
@@ -4484,7 +4514,8 @@ class MapPage(Page):
             if btn != Qt.LeftButton or self.place_var is None:
                 return btn == Qt.LeftButton
             self.drag = dict(kind='place', done=set(), count=0)
-            self.place_here(*self.place_spot(hit))
+            x, z, top = self.place_spot(hit)
+            self.place_here(x, z, self.place_y(self.place_var, hit, x, z, top))
             return True
         if self.tool == 'stamp':
             if btn == Qt.RightButton:
@@ -4630,11 +4661,11 @@ class MapPage(Page):
         if self.tool == 'place':
             if self.place_var is not None:
                 x, z, top = self.place_spot(hit)
-                y = self.stand_y(self.place_var, x, z, self.place_dir, top)
+                y = self.place_y(self.place_var, hit, x, z, top)
                 ok = y is not None and isl.blocked(self.place_var, x, y, z, self.place_dir) is None
                 self.ghost = (self.place_var, x, y or 0, z, self.place_dir, ok)
                 if d and d['kind'] == 'place':
-                    self.place_here(x, z, top)
+                    self.place_here(x, z, y)
                 self.overlay.update()
             return
         if d and d['kind'] == 'box':
@@ -4797,7 +4828,7 @@ class MapPage(Page):
             elif self.ghost:
                 var, x, y, z, _, _ = self.ghost
                 isl = self.view_data.isl
-                y = isl.ground_y(var, x, z, self.place_dir) or 0
+                y = self.stand_y(var, x, z, self.place_dir) or 0
                 self.ghost = (var, x, y, z, self.place_dir, isl.blocked(var, x, y, z, self.place_dir) is None)
                 self.overlay.update()
             if self.place_var is not None:
@@ -4853,6 +4884,23 @@ class MapPage(Page):
             self.after_edit()
             self.app.update_chrome()
 
+    def note_broken(self, tell=False):
+        """Show the Repair button when objects on this island do not work in the game."""
+        isl = self.isl()
+        n = isl.needs_repair() if isl else 0
+        self.repair_btn.setText(f'Repair {n} object{"s" if n != 1 else ""}')
+        self.repair_btn.setVisible(bool(n))
+        if n and tell:
+            self.app.toast(f'{n} object{"s do" if n != 1 else " does"} not work in the game. '
+                           'Island > Repair fixes that (so does any other edit).', 'info')
+
+    def repair_objects(self):
+        isl = self.isl()
+        if not isl:
+            return
+        n = isl.repair()
+        self.commit(f'Repaired {n} object{"s" if n != 1 else ""}')
+
     def fail(self, ex):
         isl = self.isl()
         if isl:
@@ -4879,6 +4927,7 @@ class MapPage(Page):
             self.objects_item.update()
             self.update_side()
         self.selection = [h for h in self.selection if h in isl.by_handle]
+        self.note_broken()
         self.update_inspector()
         self.terrain.update()
         self.overlay.update()
@@ -5339,15 +5388,14 @@ class MapPage(Page):
         self.commit(f'Built {self.paste_bp.name} ({len(handles)} objects, {nb} blocks{cleared})')
         self.replan()
 
-    def place_here(self, wx, wz, top=None):
-        """Place the chosen object at (wx, wz): on the ground (2D), or set down from height top (3D, stand_y)."""
+    def place_here(self, wx, wz, y):
+        """Place the chosen object at (wx, wz) and height y (place_y)."""
         d = self.drag
         isl = self.isl()
         if (wx, wz) in d['done']:
             return
         d['done'].add((wx, wz))
         var, dr = self.place_var, self.place_dir
-        y = self.stand_y(var, wx, wz, dr, top)
         if y is None or isl.blocked(var, wx, y, wz, dr):
             if d['count'] == 0 and len(d['done']) == 1:
                 self.app.toast(f'Cannot place here: {isl.blocked(var, wx, y or 0, wz, dr) or "outside the island"}', 'err')
@@ -5374,13 +5422,15 @@ class MapPage(Page):
 
     def moves_for(self, dx, dz, follow=False, dy=0, rotate=False, grab=None):
         """[(handle, x, y, z, dir)] for the selection moved by (dx, dz). With follow, everything goes up or down
-        with the ground under the object held (grab, else the one the current drag holds)."""
+        with the ground under the object held (grab, else the one the current drag holds), unless one layer shows or
+        that is a piece of a building that does not stand on the island's own ground: a roof stays at its height."""
         isl = self.isl()
         objs = [isl.by_handle[h] for h in self.selection if h in isl.by_handle]
         lift = 0
         if grab is None and self.drag:
             grab = self.drag.get('grab')
-        if follow and (dx or dz) and grab in isl.by_handle:
+        if follow and (dx or dz) and grab in isl.by_handle and self.view_mode != 'layer' \
+                and not self.keeps_height(isl.by_handle[grab]):
             g = isl.by_handle[grab]
             a, b = isl.column(g.x, g.z), isl.column(g.x + dx, g.z + dz)
             if a and b:
@@ -5396,6 +5446,11 @@ class MapPage(Page):
                 z += round(((oz0 + oz1) - (nz0 + nz1)) / 2 - 0.01)
             out.append((o.handle, x, o.y + dy + lift, z, d))
         return out
+
+    def keeps_height(self, o):
+        """True for a piece of a building that does not stand on the island's own ground."""
+        c = self.isl().get_cell(o.x, o.y - 1, o.z)
+        return self.is_piece(o.var) and not (c and not c & pi.PLAYER and pi.block_kind(c & pi.ID_MASK) == pi.K_TERRAIN)
 
     def check_move(self, dx, dz, follow=False, dy=0, rotate=False, copy=False):
         isl = self.isl()
@@ -5574,6 +5629,12 @@ class MapPage(Page):
         objs = [isl.by_handle[h] for h in self.selection if h in isl.by_handle]
         what = objs[0].name if len(objs) == 1 else f'{len(objs)} objects'
         if key == 'delete':
+            for o in objs:
+                who = px.housemates(self.c, self.area, isl.records.rows_of(o)) if self.c else []
+                if who:
+                    return self.app.toast(f'{" and ".join(who)} live{"s" if len(who) == 1 else ""} in the {o.name}. '
+                                          'Move out first, in the game.', 'err')
+            held = sum(isl.records.held(o) for o in objs)
             try:
                 for o in sorted(objs, key=lambda o: -o.index):
                     isl.remove_object(o.handle)
@@ -5581,6 +5642,9 @@ class MapPage(Page):
                 return self.fail(ex)
             self.selection = []
             self.commit(label or f'Removed {what}')
+            if held:
+                self.app.toast(f'{held} item stack{"s" if held > 1 else ""} inside went with it. Undo brings them back.',
+                               'info')
         elif key == 'rotate':
             why = self.check_move(0, 0, rotate=True)
             if why:
@@ -5721,6 +5785,9 @@ class MapPage(Page):
 
     def tip_text(self, hit):
         isl = self.isl()
+        if self.tool == 'place' and self.ghost:
+            var, x, y, z, _, _ = self.ghost          # where it would go
+            return mb.tip_html(ps.item_name(pi.part_size(var)[0]), (x, y, z), None)
         o = self.obj_at(hit) if self.opts['objects'] else None
         if o:
             n, colour = o.paint[0], None
