@@ -28,6 +28,8 @@ hand, delete the old `Craft from Storage` folder first.
   installed side by side. On other versions it is not applied. The 3.0.0 version (1.2) passes its offline tests but is
   not tested in an emulator yet.
 - Counts storage boxes, chests, crates, big storage boxes and Portal Pods (1.1). Other furniture with slots is left alone.
+- Game 3.0.0 adds no storage for crafting materials: things on iron racks, industrial shelves, wall-mounted shelves and
+  partition shelves are placed objects, and accessory cases only hold accessories, which no recipe uses.
 - While you use a crafting station, a box far away may show as in use.
 - Not tested in multiplayer.
 

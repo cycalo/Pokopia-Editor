@@ -26,6 +26,8 @@ It works together with Play as Pokemon.
 ## Notes
 
 - Counts storage boxes, chests, crates, big storage boxes and Portal Pods (1.1). Other furniture with slots is left alone.
+- Game 3.0.0 adds no storage for crafting materials: things on iron racks, industrial shelves, wall-mounted shelves and
+  partition shelves are placed objects, and accessory cases only hold accessories, which no recipe uses.
 - While you use a crafting station, a box far away may show as in use.
 - Not tested in Link Play. The mod changes gameplay, so every player in a session should have it.
 
