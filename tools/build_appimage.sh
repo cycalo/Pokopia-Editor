@@ -42,4 +42,4 @@ cp packaging/licenses/* "$docdir/licenses/"
 output="dist/PokopiaEditor-${version}-x86_64.AppImage"
 ARCH=x86_64 "$APPIMAGETOOL" "$appdir" "$output.tmp"
 mv -f "$output.tmp" "$output"
-sha256sum "$output" | tee "$output.sha256"
+(cd dist && sha256sum "$(basename "$output")" | tee "$(basename "$output").sha256")  # bare name: sha256sum -c works next to the download
