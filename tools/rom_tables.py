@@ -20,6 +20,7 @@ ENTRIES = {
     'quests_skylands': (1210, 1357),
     'accessories': (None, 1), 'body_parts': (None, 2), 'accessory_kinds': (None, 4), 'models': (None, 1148),
     'body_part_names': (None, 2449), 'habitat_items': (965, 1078),
+    'habitat_spawns': (966, 1079), 'habitat_groups': (998, 1112), 'habitat_group_names': (4628, 4897),
 }
 # item record: size and the places of the collection group, category and Expansion Pass bytes
 ITEM = {'2.0.1': dict(size=68, group=57, category=58, dlc=60), '3.0.0': dict(size=56, group=45, category=46, dlc=48)}

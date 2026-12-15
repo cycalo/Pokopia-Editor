@@ -344,6 +344,17 @@ def _u16_table(name):
 # The places are in LAYOUTS.
 DEX_COUNT = 1024                                  # 1 byte per dex slot: bit 3 seen, bits 0+1 registered
 HABITAT_COUNT, HABITAT_SIZE = 512, 12             # byte 0: bit 0 discovered, bit 1 built
+# Pokémon shown on a habitat's page (own finding, 2026-12-15, game code 2.0.1 main+0xA96E28 / main+0xA97360): one
+# 0x81-byte record per creature (Pokédex table row) right before the habitat records, two 64-byte bitmaps of habitat
+# numbers (the game keeps both the same) and a flag byte. Without the habitat's bit the game shows "?" for the
+# Pokémon. The game sets it for every registered Pokémon of a habitat when the habitat is first discovered.
+HINT_SIZE, HINT_HALF = 0x81, 64
+HINTS_BEFORE_HABITATS = 1024 * HINT_SIZE
+try:
+    with open(os.path.join(HERE, 'data', 'habitat_pokemon.json'), encoding='utf-8') as _f:
+        HABITAT_POKEMON = {int(k): v for k, v in json.load(_f).items()}   # habitat -> Pokédex slots that come to it
+except (OSError, ValueError):
+    HABITAT_POKEMON = {}
 RECIPE_COUNT, RECIPE_SIZE = 1500, 6               # u16 +2 learned order, byte +4 bit 1 learned
 COOK_COUNT = 101                                  # 1 byte per cooking-table row, bit 0 known
 COINS_MAX = 999999                                # i32 Life Coins
@@ -1222,7 +1233,71 @@ class CommonSave:
                 d[self.L.photoop + i] |= 1
             else:
                 d[self._photo_style(kind) + i] |= 1
+        if kind == 'habitat':
+            self.reveal_habitat_pokemon(habitats=ids)
+        elif kind == 'dex' and not partial:
+            self.reveal_habitat_pokemon(slots=ids)
         return len(todo)
+
+    LOCKABLE = ('dex', 'habitat')
+
+    def lock_collection(self, kind, ids):
+        """Take Pokédex entries or habitats back to unknown, to see what the game does then. A habitat also loses its
+        Pokémon on its page. Returns how many entries changed."""
+        if kind not in self.LOCKABLE:
+            raise ValueError(f'Only {" and ".join(COLLECTION_INFO[k][0] for k in self.LOCKABLE)} can be locked')
+        d = self.data
+        done = 0
+        for i in ids:
+            if self.collection_state(kind, i) == 0:
+                continue
+            done += 1
+            if kind == 'dex':
+                d[self.L.dex + i] &= 0xF0
+                continue
+            o = self.L.habitat + i * HABITAT_SIZE
+            d[o] &= 0xF8
+            d[o + 4:o + 8] = bytes(4)
+            for c in range(1, 1024):
+                self._set_hint(c, i, False)
+        return done
+
+    def _set_hint(self, creature, habitat, on=True):
+        o = self.L.habitat - HINTS_BEFORE_HABITATS + creature * HINT_SIZE + (habitat >> 3)
+        bit = 1 << (habitat & 7)
+        for half in (o, o + HINT_HALF):
+            if on:
+                self.data[half] |= bit
+            else:
+                self.data[half] &= ~bit & 0xFF
+
+    def habitat_pokemon_shown(self):
+        """How many (Pokémon, habitat) pairs the habitat pages show."""
+        start = self.L.habitat - HINTS_BEFORE_HABITATS
+        return sum(bin(int.from_bytes(self.data[start + c * HINT_SIZE:start + c * HINT_SIZE + HINT_HALF], 'little')
+                       & ~1).count('1') for c in range(1, 1024))
+
+    def reveal_habitat_pokemon(self, habitats=None, slots=None, apply=True):
+        """What the game does when a habitat is discovered: show its registered Pokémon on its page instead of "?".
+        Only discovered habitats, only registered Pokémon. Returns how many were (or with apply=False would be)
+        revealed. Saves marked by editor versions before 1.13.1 lack these."""
+        d = self.data
+        wanted = None if slots is None else set(slots)
+        n = 0
+        for h in (HABITAT_POKEMON if habitats is None else habitats):
+            if not 0 < h < 500 or not d[self.L.habitat + h * HABITAT_SIZE] & 1:
+                continue
+            for slot in HABITAT_POKEMON.get(h, ()):
+                if wanted is not None and slot not in wanted:
+                    continue
+                c = _DEX_ROWS[slot] if slot < len(_DEX_ROWS) else 0xFFFF
+                if 0 < c < 1024 and d[self.L.dex + slot] & 3 and self.knows('dex', slot):
+                    o = self.L.habitat - HINTS_BEFORE_HABITATS + c * HINT_SIZE + (h >> 3)
+                    if not d[o] >> (h & 7) & 1:
+                        n += 1
+                    if apply:
+                        self._set_hint(c, h)
+        return n
 
     # ---------- quests ----------
     def quest_state(self, q):
@@ -1434,6 +1509,9 @@ def describe_changes(a, b, limit=400):
             out.append(f'{title}: {count(a)} -> {count(b)} of {len(entries)} {full}'
                        + (f' (new: {", ".join(done[:6])}{more})' if done else '')
                        + (f' ({other} other state change{"s" if other != 1 else ""})' if other else ''))
+    ha, hb = a.habitat_pokemon_shown(), b.habitat_pokemon_shown()
+    if ha != hb:
+        out.append(f'Pokémon shown on habitat pages: {ha} -> {hb}')
     for q in sorted(set(a.quest_ids()) & set(b.quest_ids())):
         sa, sb = a.quest_state(q), b.quest_state(q)
         if sa != sb:

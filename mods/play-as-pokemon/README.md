@@ -10,7 +10,7 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 | **ZL** while flying | Descend the same way; keep holding it on the ground to land |
 | **ZL + ZR** while flying | Drop out of the air |
 | **ZR** (Pokémon that can't fly) or **ZL + D-pad Down** | Use the Pokémon's ability: Grow, Burn, Water or Generate |
-| **Left stick click** while moving | Sprint; click again or let the stick go to stop (1.9.4) |
+| **Left stick click** while moving | Sprint, also while flying or swimming; click again or let the stick go to stop (1.9.4; flying and swimming 1.9.8) |
 | **ZL** while swimming | Dive under the surface; **ZR** rises again (1.7.1) |
 
 This mod replaces **Always Ditto** and **Play as Resident**. Remove those two before using it: they use some of the same buttons. The Pokopia Editor's **Mods** page does that for you when you press Install or Update.
@@ -115,7 +115,7 @@ load/0400A3A01EE4C000/Play as Pokemon/cheats/<first 16 digits>.txt
 Keep **Enable GDB Stub** off, and use the combos only once you're in the world, not on the title screen. After a change, the next one waits about 0.75 s: changing form too fast can crash the game.
 
 ### Recompia (PC)
-Recompia runs the game natively, so it can't use the IPS and cheat files. Use `recompia_play_as_pokemon-1.9.6.pkmod` instead: copy it into Recompia's `mods` folder and allow it in the launcher's Mods page. It has the same buttons, plus a list of every Pokémon on F3 or ZL + R3. The Pokémon can also be picked in the mod's settings (launcher or F1 in game). See [recompia/play-as-pokemon/README.md](../../recompia/play-as-pokemon/README.md).
+Recompia runs the game natively, so it can't use the IPS and cheat files. Use `recompia_play_as_pokemon-1.9.8.pkmod` instead: copy it into Recompia's `mods` folder and allow it in the launcher's Mods page. It has the same buttons, plus a list of every Pokémon on F3 or ZL + R3. The Pokémon can also be picked in the mod's settings (launcher or F1 in game). See [recompia/play-as-pokemon/README.md](../../recompia/play-as-pokemon/README.md).
 
 ### Console with custom firmware (untested)
 ```

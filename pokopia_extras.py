@@ -665,19 +665,108 @@ def recompia_saves():
     return out
 
 
-def find_saves(extra_roots=(), defaults=True):
-    """Every Pokopia save folder found in the default emulator locations (and inside extra_roots), newest first.
-    Returns dicts: folder, emulator, profile, saved (datetime), supported (bool), game ('2.0.x', '3.0.0' or '')."""
+# Save folders the user picked by hand (found like the others from then on) and ones they removed from the list.
+# The window fills both from its settings.
+REMEMBERED_SAVES = []
+HIDDEN_SAVES = []
+
+
+def _save_key(folder):
+    return os.path.normcase(os.path.realpath(folder))
+
+
+def emulator_from_path(folder):
+    """'Lichii', 'Eden', 'Recompia' ... when a part of the path names one, else 'Custom'."""
+    for part in reversed(os.path.normpath(folder).lower().split(os.sep)):
+        for e in EMULATORS + ('recompia',):
+            if part.startswith(e):
+                return e.capitalize()
+    return 'Custom'
+
+
+_PROCESS_CACHE = [0.0, []]
+
+
+def _process_paths(max_age=20.0):
+    """[(pid, executable path)] of running Switch emulators (Windows and Linux), for portable installs. Kept for
+    max_age seconds: the window looks for saves several times in a row."""
+    import time
+    if time.monotonic() - _PROCESS_CACHE[0] < max_age:
+        return _PROCESS_CACHE[1]
+    out = _scan_process_paths()
+    _PROCESS_CACHE[:] = [time.monotonic(), out]
+    return out
+
+
+def _scan_process_paths():
+    out = []
+    if sys.platform.startswith('linux'):
+        for pid, _ in linux_emulator_pids():
+            try:
+                out.append((pid, os.readlink(f'/proc/{pid}/exe')))
+            except OSError:
+                pass
+        return out
+    if sys.platform != 'win32':
+        return out
+    try:
+        import ctypes
+        r = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        k32 = ctypes.windll.kernel32
+        k32.OpenProcess.restype = ctypes.c_void_p
+        for line in r.stdout.splitlines():
+            cols = [c.strip('"') for c in line.split('","')]
+            if len(cols) < 2 or not any(cols[0].lower().startswith(e) for e in EMULATORS):
+                continue
+            h = k32.OpenProcess(0x1000, False, int(cols[1]))  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                continue
+            try:
+                buf, n = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024)
+                if k32.QueryFullProcessImageNameW(ctypes.c_void_p(h), 0, buf, ctypes.byref(n)):
+                    out.append((int(cols[1]), buf.value))
+            finally:
+                k32.CloseHandle(ctypes.c_void_p(h))
+    except Exception:
+        pass
+    return out
+
+
+def portable_roots():
+    """[(user folder, emulator name)] of running yuzu-family emulators that keep their data beside the program
+    (portable installs: a user folder beside the program)."""
+    out = []
+    for _, exe in _process_paths():
+        d = os.path.dirname(exe)
+        for root in (os.path.join(d, 'user'), os.path.join(os.path.dirname(d), 'user')):
+            if os.path.isdir(os.path.join(root, 'nand')) or _configured_nand(root):
+                out.append((root, emulator_from_path(exe)))
+                break
+    return out
+
+
+def find_saves(extra_roots=(), defaults=True, hidden=False):
+    """Every Pokopia save folder found in the default emulator locations, running portable emulators and the
+    folders picked by hand (REMEMBERED_SAVES), and inside extra_roots, newest first. Folders in HIDDEN_SAVES are left
+    out unless hidden=True. Returns dicts: folder, emulator, profile, saved (datetime), supported (bool), game ('2.0.x',
+    '3.0.0' or ''), remembered (bool)."""
     cands = []  # (folder, emulator, profile)
-    for name in YUZU_FAMILY if defaults else ():
-        for root in _data_roots(name):
-            nands = [os.path.join(root, 'nand')]
-            custom = _configured_nand(root)
-            if custom:
-                nands.insert(0, custom)
-            for nand in nands:
-                for f in glob.glob(os.path.join(nand, 'user', 'save', '*', '*', TITLE_ID)):
-                    cands.append((f, name.capitalize(), os.path.basename(os.path.dirname(f))))
+    roots = [(root, name.capitalize()) for name in YUZU_FAMILY for root in _data_roots(name)] if defaults else []
+    for root, emu in roots + (portable_roots() if defaults else []):
+        nands = [os.path.join(root, 'nand')]
+        custom = _configured_nand(root)
+        if custom:
+            nands.insert(0, custom)
+        for nand in nands:
+            save = os.path.join(nand, 'user', 'save')
+            for f in glob.glob(os.path.join(save, '*', '*', TITLE_ID)):
+                cands.append((f, emu, os.path.basename(os.path.dirname(f))))
+            # the newer layout (Eden, Lichii), used when it exists: account/<user uuid>/<title>/0, device/<title>/0
+            for f in glob.glob(os.path.join(save, 'account', '*', TITLE_ID, '0')):
+                cands.append((f, emu, os.path.basename(os.path.dirname(os.path.dirname(f)))))
+            for f in glob.glob(os.path.join(save, 'device', TITLE_ID, '0')):
+                cands.append((f, emu, 'device'))
     for root in _data_roots('Ryujinx') if defaults else ():
         for f in glob.glob(os.path.join(root, 'bis', 'user', 'save', '*', '[01]')):
             cands.append((f, 'Ryujinx', os.path.basename(os.path.dirname(f))))
@@ -685,12 +774,17 @@ def find_saves(extra_roots=(), defaults=True):
         cands.append((os.path.join(root, TITLE_ID, 'save'), 'NXNative', ''))   # macOS (AlexanderGatesDev, CREDITS.md)
     for f, account in recompia_saves() if defaults else ():
         cands.append((f, 'Recompia', account[-8:]))
+    for f in REMEMBERED_SAVES if defaults else ():
+        cands.append((f, emulator_from_path(f), ''))
     for root in extra_roots:
         for f in _walk_for_saves(root):
-            cands.append((f, 'Custom', ''))
+            cands.append((f, emulator_from_path(f), ''))
+    remembered = {_save_key(f) for f in REMEMBERED_SAVES}
     seen, out = set(), []
+    if not hidden:
+        seen.update(_save_key(f) for f in HIDDEN_SAVES)
     for folder, emu, profile in cands:
-        key = os.path.normcase(os.path.realpath(folder))
+        key = _save_key(folder)
         if key in seen:
             continue
         seen.add(key)
@@ -700,7 +794,7 @@ def find_saves(extra_roots=(), defaults=True):
         mtime = os.path.getmtime(os.path.join(folder, 'G00', 'CMNDAT.BIN'))
         out.append(dict(folder=os.path.normpath(folder), emulator=emu, profile=profile,
                         saved=datetime.datetime.fromtimestamp(mtime), supported=h[1] in ps.LAYOUTS,
-                        game=ps.LAYOUTS[h[1]].game if h[1] in ps.LAYOUTS else ''))
+                        game=ps.LAYOUTS[h[1]].game if h[1] in ps.LAYOUTS else '', remembered=key in remembered))
     out.sort(key=lambda e: e['saved'], reverse=True)
     return out
 

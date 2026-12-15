@@ -1,7 +1,7 @@
 {
   "id": "play-as-pokemon",
   "name": "Play as Pokemon",
-  "version": "1.9.6",
+  "version": "1.9.8",
   "status": "experimental",
   "summary": "Play as any Pokémon and use its ability (fly, Grow, Burn, Water, Generate). Link Play: every player needs it.",
   "controls": [
@@ -19,7 +19,7 @@
     ],
     [
       "Left stick click (while moving)",
-      "Sprint; click again or let the stick go to stop"
+      "Sprint (also flying and swimming); click again or let the stick go to stop"
     ],
     [
       "ZR (as a flying Pokémon)",
