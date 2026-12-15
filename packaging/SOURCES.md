@@ -9,6 +9,9 @@ The AppImage is a dynamically linked PyInstaller application. Extract it with
 Bundled notices and a dependency manifest are under
 `usr/share/doc/pokopia-editor`. The release also provides these as separate assets.
 
+The Mac app is a PyInstaller application bundle built from `packaging/PokopiaEditor-macos.spec`. Right-click it
+and choose **Show Package Contents** to inspect it; Qt's license texts are in `Contents/Resources/licenses`.
+
 Python package versions are recorded in the manifest. Their upstream sources are
 
 - Python — https://www.python.org/downloads/source/

@@ -33,6 +33,8 @@ def models_dir():
         return os.environ['POKOPIA_MODELS']
     if sys.platform.startswith('linux') and getattr(sys, 'frozen', False):  # the AppImage: ~/.local/share
         return os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'pokopia-editor', 'models')
+    if sys.platform == 'darwin' and getattr(sys, 'frozen', False):  # the Mac app
+        return os.path.expanduser('~/Library/Application Support/Pokopia Editor/models')
     if getattr(sys, 'frozen', False):
         return os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'Pokopia Editor', 'models')
     return os.path.join(HERE, 'models_cache')

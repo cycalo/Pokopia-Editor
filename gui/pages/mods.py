@@ -66,7 +66,10 @@ class ModsPage(Page):
                                            'Keep Enable GDB Stub off'], 'small'))
             if m.get('controls'):
                 card.body.addWidget(self.controls_box(m['controls']))
-            if mod.any_label:
+            if mod.any_label and sys.platform == 'darwin':  # macOS does not let the editor reach another app's memory
+                card.body.addWidget(W.label('Changing form from the editor works on Windows and Linux. '
+                                            'On a Mac, use the button combos in the game.', 'small', wrap=True))
+            elif mod.any_label:
                 self.build_live(card, mod)
             card.mod = mod
             self.cards.append(card)

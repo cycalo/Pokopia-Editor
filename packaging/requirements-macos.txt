@@ -1,0 +1,5 @@
+# Mac app build (macOS support by AlexanderGatesDev, see CREDITS.md).
+# PySide6 6.12's Python bindings need macOS 26; 6.11 runs on older macOS too.
+PySide6-Essentials==6.11.3
+Pillow==13.0.0
+PyInstaller==6.22.3
