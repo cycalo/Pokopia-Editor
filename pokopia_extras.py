@@ -678,9 +678,9 @@ def _save_key(folder):
 def emulator_from_path(folder):
     """'Lichii', 'Eden', 'Recompia' ... when a part of the path names one, else 'Custom'."""
     for part in reversed(os.path.normpath(folder).lower().split(os.sep)):
-        for e in EMULATORS + ('recompia',):
+        for e in EMULATORS + ('recompia', 'nxnative'):
             if part.startswith(e):
-                return e.capitalize()
+                return 'NXNative' if e == 'nxnative' else e.capitalize()
     return 'Custom'
 
 
