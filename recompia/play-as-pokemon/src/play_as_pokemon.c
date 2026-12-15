@@ -332,7 +332,8 @@ static uint16_t selected(void) {
 }
 
 /* The game's own player forms: human, Ditto, and the move forms. The game keeps their animations loaded and changes into them itself. */
-static int game_form(uint16_t f) { return f == HUMAN || f == 0x1F || f == 0x46 || f == 0x99 || f == 0xCE || f == 0x128; }
+#define FORM_MAGNET_RISE 0x128   /* Ditto's Magnet Rise form (building) */
+static int game_form(uint16_t f) { return f == HUMAN || f == 0x1F || f == 0x46 || f == 0x99 || f == 0xCE || f == FORM_MAGNET_RISE; }
 static int mod_form(uint16_t f) { return f > HUMAN && f <= FORM_MAX && !game_form(f); }
 
 /* ---------------------------------------------------------------- holds: the forms' animations (1.6)
@@ -1103,9 +1104,13 @@ static void buttons(uint64_t P) {
         apply_wanted(P);
         return;
     }
+    /* 1.9.7: in Ditto's Magnet Rise form (building) the game's "Adjust Attachment Method" is ZL + R3, so ZL + R3 is the game's
+       there and the list opens with F3 only (asked on Discord 2026-12-15). */
+    uint16_t now_form = 0;
+    int magnet = r16(P + P_FORM_NOW, &now_form) && now_form == FORM_MAGNET_RISE;
     /* The stick clicks belong to the combos while ZL is held: the game does not see them then. While transformed with
        interacting on, ZR is this mod's alone (flying, the ability): with isDitto 0 the game would start its human ZR action. */
-    uint32_t hide = (b & MT_PAD_ZL) ? MT_PAD_LSTICK | MT_PAD_RSTICK : 0;
+    uint32_t hide = (b & MT_PAD_ZL) ? MT_PAD_LSTICK | (magnet ? 0 : MT_PAD_RSTICK) : 0;
     if (atomic_load(&g_interact) && atomic_load(&g_form) && (atomic_load(&g_abilities) || atomic_load(&g_fly))) hide |= MT_PAD_ZR;
     int transformed = atomic_load(&g_form) || g_want > 0;
     /* While transformed, D-pad Down opens the mod's emote list instead of the game's emote wheel (whose human emotes a Pokemon
@@ -1116,7 +1121,7 @@ static void buttons(uint64_t P) {
     /* With something in hand to place, ZL + D-pad Left / Right rotate it and ZL + D-pad Down lowers it (the game's own), so
        they are not the picking or the ability then (1.7.1) */
     int holding = item_in_hand(P), pick = atomic_load(&g_cycle) && !holding;
-    if (key_menu || combo(b, was, MT_PAD_RSTICK)) menu_open();
+    if (key_menu || (!magnet && combo(b, was, MT_PAD_RSTICK))) menu_open();
     else if (emote_btn && (b & MT_PAD_DOWN) && !(was & MT_PAD_DOWN)) emote_menu_open();
     else if (combo(b, was, MT_PAD_LSTICK) || key_toggle) want(transformed ? 0 : selected(), 0);   /* ZL + L3 (or F4): there and back */
     else if (key_on) want(selected(), 0);
@@ -2067,6 +2072,23 @@ static float run_speed(float own, int mode, int sprint) {
     return mode == WALK_FAST || s <= RUN_TOP ? s : v > RUN_TOP ? v : RUN_TOP;
 }
 static int speed_is(float v, float w) { return v - w < 0.5f && w - v < 0.5f; }
+/* 1.9.8: a second after the sprint goes on or off, pkp.log tells how fast the player really moved across the ground in that second
+   (to check that the run speed moves a flying or swimming Pokemon too). */
+static void speed_measure(uint64_t E, const char *where, int sprint, int was_sprint, float run) {
+    static uint64_t at;
+    static float x0, z0;
+    float x = 0, z = 0;
+    if (!E || !rd(E + E_Y - 4, &x, 4) || !rd(E + E_Y + 4, &z, 4)) return;
+    uint64_t now = now_ms();
+    if (sprint != was_sprint) at = now, x0 = x, z0 = z;
+    else if (at && now - at >= 1000) {
+        float dx = x - x0, dz = z - z0, d2 = dx * dx + dz * dz, d = d2;
+        for (int i = 0; i < 20 && d2 > 0.0f; i++) d = 0.5f * (d + d2 / d);   /* square root (no libm here) */
+        mt_logf(H, M, MT_LOG_INFO, "speed: %s, sprint %s, run speed %.0f, moved %.0f cm a second", where, sprint ? "on" : "off",
+                run, d * 1000.0f / (float)(now - at));
+        at = 0;
+    }
+}
 static void speed_tick(uint64_t P) {
     static uint32_t was;
     static int sprint;
@@ -2088,10 +2110,15 @@ static void speed_tick(uint64_t P) {
     }
     uint64_t t = r64(MAIN + ENTITY_TABLE), E = t ? r64(t + 0x58) : 0;
     int land = !E || !motion_kind(r64(E + E_MOTION), &kind) || (kind != INFO_SWIMMING && kind != INFO_FLYING);
-    if (!land || g_menu || !stick_far(SPRINT_STICK)) sprint = 0;
+    int was_sprint = sprint;
+    if (g_menu || !stick_far(SPRINT_STICK)) sprint = 0;
     else if (click && !(b & MT_PAD_ZL)) sprint = !sprint;
-    if (!land) mode = WALK_ORIGINAL;
-    to[0] = own[0] * (run_speed(own[1], mode, 0) / own[1]), to[1] = run_speed(own[1], mode, sprint);
+    if (land) to[0] = own[0] * (run_speed(own[1], mode, 0) / own[1]), to[1] = run_speed(own[1], mode, sprint);
+    else {   /* 1.9.8: flying and swimming keep the Pokemon's own speed, and sprint at RUN_SPRINT times it (not with Original) */
+        float f = sprint && mode != WALK_ORIGINAL ? RUN_SPRINT : 1.0f;
+        to[0] = own[0] * f, to[1] = own[1] * f;
+    }
+    speed_measure(E, land ? "on foot" : kind == INFO_FLYING ? "flying" : "swimming", sprint, was_sprint, to[1]);
     if (!rd(P + P_WALK, now, 8)) return;
     for (int i = 0; i < 2; i++) {
         if (speed_is(now[i], to[i]) || !(speed_is(now[i], own[i]) || speed_is(now[i], set[i]))) continue;

@@ -9,7 +9,7 @@ The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](h
 | Press | Does |
 |---|---|
 | **ZL + L3** (left stick click) or **F4** | Turn into the chosen Pokémon; press again to turn back (F4 since 1.7.18) |
-| **F3** or **ZL + R3** | Open the list of all Pokémon and forms: Up / Down move, Left / Right move by 10, L / R jump to the next letter, A or Enter chooses, B or Esc closes |
+| **F3** or **ZL + R3** | Open the list of all Pokémon and forms: Up / Down move, Left / Right move by 10, L / R jump to the next letter, A or Enter chooses, B or Esc closes. In Ditto's Magnet Rise form ZL + R3 is the game's Adjust Attachment Method, so only F3 opens the list (1.9.7) |
 | **ZL + D-pad Left / Right** | Pick the previous / next Pokémon (A to Z). While transformed you change as soon as you stop flicking through. Not while you hold something to place: the game rotates it with them (1.7.1) |
 | **ZR** as a flying Pokémon | Take off; tap to rise a little, hold to keep rising faster |
 | **ZL** while flying | Descend the same way; keep holding it on the ground to land |
@@ -19,7 +19,7 @@ The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](h
 | **Y** facing a resident that wears accessories | Remove Accessories, as the human does (1.9.3, game 3.0.0) |
 | **The bag** | Opens while flying too (1.7.1) |
 | **Pick up** while flying | Items lying around show their Pick Up prompt while you fly next to them (1.7.12) |
-| **Left stick click** while walking | Sprint, as the human does; click again or let the stick go to stop (1.9.4) |
+| **Left stick click** while walking, flying or swimming | Sprint, as the human does; click again or let the stick go to stop (1.9.4; flying and swimming 1.9.8) |
 | **Left stick tilted all the way** | Fly and swim at full speed at once (1.7.1) |
 | **ZL** while swimming | Dive under the surface; **ZR** rises again, and at the surface does what it does on land (1.7.1) |
 | **D-pad Up** facing a resident | Ask it to follow you, as the human does; **hold D-pad Up** to send your followers back (1.7.7) |
@@ -29,11 +29,11 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.9.6.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.8.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools`, 1.9.3 adds `undress` (game 3.0.0) and 1.9.4 adds none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.9.6 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.9.8 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
 
 ## Choosing the Pokémon
 
@@ -171,7 +171,7 @@ Some of the human's things don't suit a Pokémon, so the mod keeps them away:
 | **Balanced** (default) | the slower the Pokémon, the more it gains (Pincurchin 2.9 times, Corsola 2.6, Cramorant 1.1); from the human's speed up, its own | 1.4 times, as the human's, up to 500 (the game's fastest Pokémon) |
 | **Fast** | 1.5 times its own (or 1.25 times Balanced, if that is more) | 1.4 times, no limit |
 
-A slow Pokémon stays slower than a fast one. The human, Ditto's own forms (Surf, Rollout, Glide, Magnet Rise), the residents, swimming and flying are not changed. `pkp.log` shows the numbers: `speed: Corsola runs at 70 of its own, here at 184, sprinting at 257`. A speed that another mod has changed is left alone.
+A slow Pokémon stays slower than a fast one. The human, Ditto's own forms (Surf, Rollout, Glide, Magnet Rise) and the residents are not changed. Flying and swimming keep the Pokémon's own speed and sprint at 1.4 times it (1.9.8, not with Original). `pkp.log` shows the numbers: `speed: Corsola runs at 70 of its own, here at 184, sprinting at 257`. A speed that another mod has changed is left alone.
 
 **Building with an item in hand** (1.7.1): ZL + D-pad Up / Down raise and lower the block you're about to place and ZL + D-pad Left / Right rotate an object, but ZL + D-pad Down also used the ability and Left / Right picked another Pokémon. While you hold something to place (a block, furniture) the mod leaves those three to the game, transformed or not; ZR (Pokémon that can't fly) and the ability key still work. The mod tells from the player's item-in-hand state (`+0x53A8` = 2, the held item `+0x2AD8`, the placement preview `+0x36A0`).
 
