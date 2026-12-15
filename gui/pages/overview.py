@@ -117,7 +117,7 @@ class OverviewPage(Page):
         self.start_btns = {}
         grp = QButtonGroup(self)
         grp.setExclusive(True)
-        for key, text, tip in (('emulator', 'Emulator', 'Newest save from Eden, Ryujinx or another emulator'),
+        for key, text, tip in (('emulator', 'Emulator', 'Newest save from Eden, Ryujinx, another emulator or a folder you picked'),
                                ('recompia', 'Recompia', 'Newest save in Recomp Library\\recompia\\save'),
                                ('last', 'Last opened', 'Whichever save you opened last')):
             b = W.chip(text)

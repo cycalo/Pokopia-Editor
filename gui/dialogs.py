@@ -55,8 +55,11 @@ class SavePicker(Dialog):
         self.tv.itemSelectionChanged.connect(self.update_buttons)
         self.lay.addWidget(self.tv, 1)
         self.b_open = W.button('Open', T.G['open'], self.ok, accent=True)
+        self.b_remove = W.button('Remove from list', T.G['delete'], self.remove,
+                                 tip='Not listed or opened automatically any more · the save itself stays · '
+                                     'Browse to it to bring it back')
         row = W.hbox(W.button('Browse for a folder…', T.G['folder'], self.browse),
-                     W.button('Search again', T.G['refresh'], self.scan), None,
+                     W.button('Search again', T.G['refresh'], self.scan), self.b_remove, None,
                      W.button('Cancel', slot=self.reject), self.b_open)
         self.lay.addLayout(row)
         self.scan()
@@ -73,6 +76,8 @@ class SavePicker(Dialog):
             state = 'Supported' if e['supported'] else 'Other game version'
             if current == os.path.normcase(e['folder']):
                 state += '  (open)'
+            if e.get('remembered'):
+                state += '  (picked by you)'
             it = QTreeWidgetItem([e['emulator'], f"{e['saved']:%d %b %Y  %H:%M}", state, short_path(e['folder'])])
             it.setToolTip(3, e['folder'])
             if not e['supported']:
@@ -89,7 +94,8 @@ class SavePicker(Dialog):
             QApplication.restoreOverrideCursor()
         self.fill(rows)
         if rows:
-            self.info.setText(f'Found {len(rows)} Pokopia save{"s" if len(rows) != 1 else ""}, newest first')
+            self.info.setText(f'Found {len(rows)} Pokopia save{"s" if len(rows) != 1 else ""}, newest first  ·  '
+                              'Not listed? Browse for it once and it stays')
         else:
             self.info.setText(W.bullet_text(['No Pokopia save found in the usual folders',
                                              f'Browse for the folder that holds G00 (named {px.TITLE_ID})']))
@@ -97,6 +103,15 @@ class SavePicker(Dialog):
 
     def update_buttons(self):
         self.b_open.setEnabled(self.tv.currentItem() is not None)
+        self.b_remove.setEnabled(self.tv.currentItem() is not None)
+
+    def remove(self):
+        it = self.tv.currentItem()
+        if it is None:
+            return
+        e = self.found[self.tv.indexOfTopLevelItem(it)]
+        self.app.forget_save(e['folder'], e.get('remembered', False))
+        self.scan()
 
     def ok(self):
         it = self.tv.currentItem()
@@ -126,6 +141,7 @@ class SavePicker(Dialog):
                 self.info.setText(f'Found {len(hits)} saves inside {d}. Pick one.')
                 return
             d = hits[0]['folder']
+        self.app.remember_save(d)
         self.result_folder = d
         self.accept()
 

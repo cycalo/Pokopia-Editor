@@ -86,6 +86,8 @@ class App(QMainWindow):
         QGuiApplication.instance().applicationStateChanged.connect(self.on_app_state)
         self.emu_timer = QTimer(self, interval=20000, timeout=self.check_emulators)
         self.emu_timer.start()
+        px.REMEMBERED_SAVES[:] = self.settings.get('save_folders', [])
+        px.HIDDEN_SAVES[:] = self.settings.get('hidden_saves', [])
         last = self.settings.get('last_folder')
         last = last if last and px.save_header(last) else None
         pref = self.settings.get('start_with', 'emulator')
@@ -659,6 +661,42 @@ class App(QMainWindow):
         d = SavePicker(self).pick()
         if d:
             self.load(d)
+        if d and self.save:
+            self.hint_next_start(d)
+
+    def remember_save(self, folder):
+        """A save picked with Browse: list it with the found ones from now on (and show it again if it was removed)."""
+        key = os.path.normcase(os.path.normpath(folder))
+        keep = lambda fs: [f for f in fs if os.path.normcase(os.path.normpath(f)) != key]
+        px.HIDDEN_SAVES[:] = keep(px.HIDDEN_SAVES)
+        px.REMEMBERED_SAVES[:] = keep(px.REMEMBERED_SAVES) + [os.path.normpath(folder)]
+        self.store_save_lists()
+
+    def forget_save(self, folder, remembered):
+        """Remove a save from the list: a remembered one is forgotten, a found one is hidden. No file is touched."""
+        key = os.path.normcase(os.path.normpath(folder))
+        px.REMEMBERED_SAVES[:] = [f for f in px.REMEMBERED_SAVES if os.path.normcase(os.path.normpath(f)) != key]
+        if not remembered:
+            px.HIDDEN_SAVES.append(os.path.normpath(folder))
+        self.store_save_lists()
+
+    def store_save_lists(self):
+        self.settings['save_folders'] = list(px.REMEMBERED_SAVES)
+        self.settings['hidden_saves'] = list(px.HIDDEN_SAVES)
+        self.write_settings()
+        ov = self.pages.get('Overview')
+        if ov is not None and hasattr(ov, 'show_start'):
+            ov.show_start()
+
+    def hint_next_start(self, folder):
+        """Say so when the next start would open another save than the one just picked."""
+        pref = self.settings.get('start_with', 'emulator')
+        if pref == 'last':
+            return
+        nxt = px.default_save(pref)
+        if nxt and os.path.normcase(nxt) != os.path.normcase(folder):
+            self.toast('The next start opens the newest save instead.\n'
+                       'To keep this one: Overview > Use the save from > Last opened', 'info')
 
     def reload(self):
         if self.save and self.discard_ok():
