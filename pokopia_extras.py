@@ -599,6 +599,8 @@ def _launcher_config_dirs():
     """Where the Recomp launchers keep their settings (%APPDATA% on Windows, ~/.config elsewhere)."""
     if sys.platform == 'win32':
         roots = [os.environ.get('APPDATA', '')]
+    elif sys.platform == 'darwin':
+        roots = [os.path.expanduser('~/Library/Application Support'), os.path.expanduser('~/.config')]
     else:
         roots = [os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config')]
     return [r for r in roots if r]
@@ -679,6 +681,8 @@ def find_saves(extra_roots=(), defaults=True):
     for root in _data_roots('Ryujinx') if defaults else ():
         for f in glob.glob(os.path.join(root, 'bis', 'user', 'save', '*', '[01]')):
             cands.append((f, 'Ryujinx', os.path.basename(os.path.dirname(f))))
+    for root in _data_roots('nxnative') if defaults and sys.platform == 'darwin' else ():
+        cands.append((os.path.join(root, TITLE_ID, 'save'), 'NXNative', ''))   # macOS (AlexanderGatesDev, CREDITS.md)
     for f, account in recompia_saves() if defaults else ():
         cands.append((f, 'Recompia', account[-8:]))
     for root in extra_roots:
@@ -734,10 +738,22 @@ def linux_emulator_pids():
     return out
 
 
+def mac_emulators():
+    """Names of running Switch emulators on macOS, from ps (macOS support by AlexanderGatesDev, see CREDITS.md)."""
+    try:
+        r = subprocess.run(['/bin/ps', '-x', '-o', 'comm='], capture_output=True, text=True, errors='replace', timeout=8)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    names = {os.path.basename(line.strip()).lower() for line in r.stdout.splitlines()}
+    return sorted(n for n in names if n.startswith(EMULATORS + ('nxnative',)))
+
+
 def running_emulators():
-    """Names of Switch emulator processes that are running right now (Windows and Linux)."""
+    """Names of Switch emulator processes that are running right now (Windows, Linux and macOS)."""
     if sys.platform.startswith('linux'):
         return sorted({exe for _, exe in linux_emulator_pids()})
+    if sys.platform == 'darwin':
+        return mac_emulators()
     if sys.platform != 'win32':
         return []
     try:

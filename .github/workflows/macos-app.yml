@@ -1,0 +1,78 @@
+# Builds the Mac app (Apple Silicon) on GitHub's macOS runner and runs the tests.
+# Run it by hand (Actions > macOS app > Run workflow), or push to macos-support: the zipped app is kept as a
+# download on the run. Publishing a GitHub release runs it too and attaches the zip to that release.
+# macOS support by AlexanderGatesDev, see CREDITS.md.
+name: macOS app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-support]   # builds while the Mac version is being tested
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: macos-latest   # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages
+        run: |
+          python -m venv .build-venv
+          .build-venv/bin/pip install -r packaging/requirements-macos.txt
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .build-venv/bin/python -m unittest discover -s tests -t . -v
+
+      - name: Build
+        run: .build-venv/bin/python -m PyInstaller packaging/PokopiaEditor-macos.spec --noconfirm
+
+      - name: Starts without errors
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          # the window opens and keeps running: a crash at start ends it early with an error
+          .build-venv/bin/python - <<'PY'
+          import subprocess, sys
+          p = subprocess.Popen(['dist/Pokopia Editor.app/Contents/MacOS/PokopiaEditor'])
+          try:
+              code = p.wait(timeout=20)
+          except subprocess.TimeoutExpired:
+              p.kill()
+              print('still running after 20 s, as it should')
+              sys.exit(0)
+          sys.exit(f'exited early with code {code}')
+          PY
+
+      - name: Zip
+        run: |
+          version=$(.build-venv/bin/python -c 'from version import VERSION_STR; print(VERSION_STR)')
+          zip="PokopiaEditor-${version}-macOS-arm64.zip"
+          # ditto keeps the app's symlinks and signature, which a plain zip would break
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent "Pokopia Editor.app" "$zip")
+          (cd dist && shasum -a 256 "$zip" | tee "$zip.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PokopiaEditor-macOS
+          path: |
+            dist/PokopiaEditor-*-macOS-arm64.zip
+            dist/PokopiaEditor-*-macOS-arm64.zip.sha256
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/PokopiaEditor-*-macOS-arm64.zip dist/PokopiaEditor-*-macOS-arm64.zip.sha256 --clobber

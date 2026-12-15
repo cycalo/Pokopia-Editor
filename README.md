@@ -41,6 +41,17 @@ If your save isn't found, click **Open → Browse for a folder**.
   Linux only lets a program read the memory of programs it started.
 - Supported emulators as above, plus Lichii. Linux support builds on work by frinimini ([credits](CREDITS.md)).
 
+### 🍎 macOS <sub>(experimental)</sub>
+
+1. Download `PokopiaEditor-<version>-macOS-arm64.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Apple Silicon (M1 or newer).
+2. Unzip it and drag **Pokopia Editor** into **Applications**.
+3. The app is unsigned, so macOS blocks it the first time: open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+   Or run `xattr -dr com.apple.quarantine "/Applications/Pokopia Editor.app"` in Terminal.
+
+- Saves, mods and the 3D view (Metal) work as on Windows. Settings are in `~/Library/Application Support/Pokopia Editor`.
+- **Transform** from the Mods page is not available: macOS does not let the editor reach the emulator. Use the button combos in the game.
+- Supported emulators as above, plus NXNative. macOS support builds on work by AlexanderGatesDev ([credits](CREDITS.md)).
+
 ---
 
 ## ✨ What you can do
@@ -251,6 +262,10 @@ The exe stores its settings in `%APPDATA%\Pokopia Editor`.
 Linux: `sudo apt install python3-venv libpython3-dev`, `python3 -m venv .build-venv && .build-venv/bin/pip install -r packaging/requirements-linux.txt`, then
 `bash tools/build_appimage.sh` (needs [appimagetool](https://github.com/AppImage/appimagetool)). The
 **Linux AppImage** GitHub workflow builds it on Ubuntu 22.04 and attaches it to each release.
+
+macOS: `python3 -m venv .build-venv && .build-venv/bin/pip install -r packaging/requirements-macos.txt`, then
+`.build-venv/bin/python -m PyInstaller packaging/PokopiaEditor-macos.spec --noconfirm`. The **macOS app** GitHub
+workflow builds it on GitHub's macOS runner (Apple Silicon) and attaches it to each release.
 
 </details>
 

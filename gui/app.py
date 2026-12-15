@@ -22,6 +22,10 @@ if sys.platform.startswith('linux'):  # Linux keeps them in ~/.config/pokopia-ed
     _USER_DIR = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'pokopia-editor')
     os.makedirs(_USER_DIR, exist_ok=True)
     SETTINGS = os.path.join(_USER_DIR, 'settings.json')
+elif sys.platform == 'darwin' and getattr(sys, 'frozen', False):  # the Mac app: ~/Library/Application Support
+    _USER_DIR = os.path.expanduser('~/Library/Application Support/Pokopia Editor')
+    os.makedirs(_USER_DIR, exist_ok=True)
+    SETTINGS = os.path.join(_USER_DIR, 'settings.json')
 elif getattr(sys, 'frozen', False):  # the exe keeps its settings in %APPDATA%\Pokopia Editor
     _APPDATA = os.environ.get('APPDATA') or os.path.expanduser('~')
     _USER_DIR = os.path.join(_APPDATA, 'Pokopia Editor')

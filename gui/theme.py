@@ -22,10 +22,13 @@ NAME = 'dark'
 P = dict(PALETTES[NAME])
 
 LINUX = sys.platform.startswith('linux')
-UI_FONT = 'DejaVu Sans' if LINUX else 'Segoe UI Variable Text'
-DISPLAY_FONT = UI_FONT if LINUX else 'Segoe UI Variable Display'
+MAC = sys.platform == 'darwin'
+BUNDLED_ICONS = LINUX or MAC    # no Segoe Fluent Icons there: the bundled Fluent System Icons font instead
+UI_FONT = 'DejaVu Sans' if LINUX else '.AppleSystemUIFont' if MAC else 'Segoe UI Variable Text'
+UI_FALLBACK = 'DejaVu Sans' if LINUX else 'Helvetica Neue' if MAC else 'Segoe UI'
+DISPLAY_FONT = 'Segoe UI Variable Display' if not (LINUX or MAC) else UI_FONT
 ICON_FONT = 'Segoe Fluent Icons'
-EMOJI_FONT = 'Segoe UI Emoji'
+EMOJI_FONT = 'Apple Color Emoji' if MAC else 'Segoe UI Emoji'
 
 # Fluent icon code points used in the app
 G = dict(
@@ -41,11 +44,11 @@ G = dict(
     chevron='', back='', next='', emoji='', world='',
 )
 
-# Linux has no Segoe Fluent Icons: the app ships Microsoft's Fluent System Icons font (MIT, data/fonts) and its
-# code points for the same names (Linux support by frinimini, see CREDITS.md)
+# Linux and macOS have no Segoe Fluent Icons: the app ships Microsoft's Fluent System Icons font (MIT, data/fonts) and
+# its code points for the same names (Linux support by frinimini, macOS by AlexanderGatesDev, see CREDITS.md)
 _FONT_DIR = os.path.join(getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                          'data', 'fonts')
-if LINUX:
+if BUNDLED_ICONS:
     with open(os.path.join(_FONT_DIR, 'icons.json'), encoding='utf-8') as _f:
         G.update(json.load(_f))
 _icon_family = []
@@ -81,7 +84,7 @@ def font(size=10, weight=QFont.Normal, display=False):
 
 
 def available_icon_font():
-    if LINUX:
+    if BUNDLED_ICONS:
         if not _icon_family:
             fid = QFontDatabase.addApplicationFont(os.path.join(_FONT_DIR, 'FluentSystemIcons-Regular.ttf'))
             fams = QFontDatabase.applicationFontFamilies(fid)
@@ -151,7 +154,7 @@ def stylesheet():
     p = P
     arrows = arrow_files()
     return f"""
-* {{ font-family: "{UI_FONT}", "Segoe UI"; font-size: 10pt; color: {p['text']}; outline: none; }}
+* {{ font-family: "{UI_FONT}", "{UI_FALLBACK}"; font-size: 10pt; color: {p['text']}; outline: none; }}
 QMainWindow, QDialog, #Root {{ background: {p['bg']}; }}
 QWidget#Page, QWidget#PageInner, QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QStackedWidget {{ background: transparent; }}
@@ -275,6 +278,8 @@ QSplitter::handle {{ background: transparent; }}
 
 
 def dark_titlebar(widget, dark):
+    if sys.platform != 'win32':
+        return
     try:
         hwnd = int(widget.winId())
         val = ctypes.c_int(1 if dark else 0)
