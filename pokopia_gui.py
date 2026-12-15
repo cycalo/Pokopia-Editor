@@ -1,6 +1,9 @@
 """Pokopia Editor - the window.
 
-  pythonw pokopia_gui.py [SAVE_FOLDER] [--theme dark|light] [--screenshot DIR]
+  pythonw pokopia_gui.py [SAVE_FOLDER] [--theme dark|light] [--screenshot DIR] [--launch-emulator PATH]
+
+--launch-emulator starts the emulator from the editor, as Mods > Launch emulator does: on Linux the editor can only
+reach (Transform) an emulator it started.
 
 The interface uses PySide6 (py -m pip install PySide6-Essentials pillow).
 """

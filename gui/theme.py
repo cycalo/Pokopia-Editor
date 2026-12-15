@@ -1,5 +1,5 @@
 """Colours, fonts, the Qt style sheet and Fluent glyph icons."""
-import ctypes
+import ctypes, json, os, sys
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap, QGuiApplication
 
@@ -21,8 +21,9 @@ PALETTES = {
 NAME = 'dark'
 P = dict(PALETTES[NAME])
 
-UI_FONT = 'Segoe UI Variable Text'
-DISPLAY_FONT = 'Segoe UI Variable Display'
+LINUX = sys.platform.startswith('linux')
+UI_FONT = 'DejaVu Sans' if LINUX else 'Segoe UI Variable Text'
+DISPLAY_FONT = UI_FONT if LINUX else 'Segoe UI Variable Display'
 ICON_FONT = 'Segoe Fluent Icons'
 EMOJI_FONT = 'Segoe UI Emoji'
 
@@ -39,6 +40,15 @@ G = dict(
     compare='', restore='', bell='', filter='', edit='', down='',
     chevron='', back='', next='', emoji='', world='',
 )
+
+# Linux has no Segoe Fluent Icons: the app ships Microsoft's Fluent System Icons font (MIT, data/fonts) and its
+# code points for the same names (Linux support by frinimini, see CREDITS.md)
+_FONT_DIR = os.path.join(getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         'data', 'fonts')
+if LINUX:
+    with open(os.path.join(_FONT_DIR, 'icons.json'), encoding='utf-8') as _f:
+        G.update(json.load(_f))
+_icon_family = []
 
 
 def set_theme(name):
@@ -71,6 +81,12 @@ def font(size=10, weight=QFont.Normal, display=False):
 
 
 def available_icon_font():
+    if LINUX:
+        if not _icon_family:
+            fid = QFontDatabase.addApplicationFont(os.path.join(_FONT_DIR, 'FluentSystemIcons-Regular.ttf'))
+            fams = QFontDatabase.applicationFontFamilies(fid)
+            _icon_family.append(fams[0] if fams else None)
+        return _icon_family[0]
     fams = set(QFontDatabase.families())
     for f in (ICON_FONT, 'Segoe MDL2 Assets'):
         if f in fams:
@@ -123,7 +139,7 @@ def arrow_files():
     d = os.path.join(tempfile.gettempdir(), 'pokopia_editor_ui')
     os.makedirs(d, exist_ok=True)
     out = {}
-    for name, glyph in (('down', '\ue70d'), ('up', '\ue70e')):
+    for name, glyph in (('down', G['down']), ('up', G.get('up', '\ue70e'))):
         f = os.path.join(d, f'{name}_{NAME}.png')
         pm = glyph_pixmap(glyph, 20, P['muted'], dpr=1.0)
         pm.save(f)

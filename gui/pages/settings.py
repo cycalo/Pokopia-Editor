@@ -85,7 +85,7 @@ class SettingsPage(Page):
     def open_backups(self):
         d = ps.default_backup_root()
         os.makedirs(d, exist_ok=True)
-        os.startfile(d)
+        W.open_path(d)
 
     def reset_tips(self):
         for k in ('hint_3d_seen', 'tour3d_offered'):

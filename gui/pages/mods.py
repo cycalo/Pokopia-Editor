@@ -1,4 +1,4 @@
-import os
+import os, sys
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QComboBox, QCompleter, QFileDialog, QInputDialog, QMessageBox, QVBoxLayout
@@ -29,6 +29,8 @@ class ModsPage(Page):
         self.where.currentIndexChanged.connect(lambda *_: self.refresh())
         row = W.hbox(self.where, W.button('Choose folder…', T.G['folder'], self.choose_load),
                      W.button('Open', T.G['open'], self.open_load))
+        if sys.platform.startswith('linux'):  # Linux only lets the editor reach an emulator it started
+            row.addWidget(W.button('Launch emulator', T.G['play'], lambda: self.app.launch_emulator()))
         row.setStretch(0, 1)
         emu.body.addLayout(row)
         lay.addWidget(emu)
