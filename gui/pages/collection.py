@@ -106,8 +106,10 @@ class CollectionPage(Page):
         br.body.addWidget(self.list, 1)
         self.b_full = W.button('Unlock', T.G['unlock'], lambda: self.unlock_selected(False), accent=True)
         self.b_part = W.button('Mark seen', T.G['check'], lambda: self.unlock_selected(True))
+        self.b_lock = W.button('Lock', T.G['lock'], self.lock_selected,
+                               tip='Back to unknown, to see what the game does')
         self.sel_lbl = W.label('', 'muted')
-        br.body.addLayout(W.hbox(self.sel_lbl, 1, self.b_part, self.b_full))
+        br.body.addLayout(W.hbox(self.sel_lbl, 1, self.b_lock, self.b_part, self.b_full))
         row.addWidget(br, 1)
         holder = QWidget()
         holder.setLayout(row)
@@ -150,9 +152,10 @@ class CollectionPage(Page):
             'Bubbly Basin and Dazzling have their own tabs in the game, so the game\'s totals look lower',
             'Items: fills the item list, not your bag',
             'Pokémon: fills the Pokédex; nobody moves in',
-            'Habitats: marked built, nothing placed on the island',
+            'Habitats: marked built, nothing placed on the island; their registered Pokémon show on the page',
+            'Lock: Pokémon and habitats back to unknown',
             'Highlight Reel entries get no photo',
-            'Lists only gain entries: Undo takes them back']))
+            'Undo takes any change back']))
         lay.addStretch(1)
         self.sum['dex'].set_selected(True)
 
@@ -240,8 +243,16 @@ class CollectionPage(Page):
         self.browse.set_subtitle(f'{full} of {total} {fname}{extra} · showing {self.list.count()}  ·  '
                                  'Ctrl / Shift: several  ·  Double-click: mark')
         self.kind_all.setText(dict((k, a) for k, _, _, a in KINDS)[kind])
-        self.kind_all.setEnabled(full < total)
+        self.kind_all.setEnabled(full < total or self.hidden_pokemon(kind) > 0)
         self.update_buttons()
+
+    def hidden_pokemon(self, kind, ids=None):
+        """Registered Pokémon still shown as "?" on discovered habitats' pages (older editor versions left them)."""
+        if kind == 'habitat':
+            return self.c.reveal_habitat_pokemon(habitats=ids, apply=False)
+        if kind == 'dex':
+            return self.c.reveal_habitat_pokemon(slots=ids, apply=False)
+        return 0
 
     def selected(self):
         return [it.data(Qt.UserRole) for it in self.list.selectedItems()]
@@ -252,8 +263,10 @@ class CollectionPage(Page):
         self.b_part.setVisible(kind in PARTIAL)
         self.b_part.setText(PARTIAL.get(kind, ''))
         states = [c.collection_state(kind, i) for i in ids] if c else []
-        self.b_full.setEnabled(any(s < 2 for s in states))
+        self.b_full.setEnabled(any(s < 2 for s in states) or (kind == 'habitat' and bool(ids) and self.hidden_pokemon(kind, ids) > 0))
         self.b_part.setEnabled(any(s < 1 for s in states))
+        self.b_lock.setVisible(kind in ps.CommonSave.LOCKABLE)
+        self.b_lock.setEnabled(any(s > 0 for s in states))
         self.sel_lbl.setText(f'{len(ids)} selected' if ids else '')
 
     # ---------- edits ----------
@@ -272,6 +285,14 @@ class CollectionPage(Page):
         what = names[ids[0]] if len(ids) == 1 else f'{len(ids)} entries'
         verb = (PARTIAL if partial else COMPLETE)[kind]
         self.app.do(f'{verb}: {what}', lambda: self.c.unlock_collection(kind, ids, partial))
+
+    def lock_selected(self):
+        ids, kind = self.selected(), self.kind
+        if not ids or not self.app.need():
+            return
+        names = dict(ps.COLLECTION[kind])
+        what = names[ids[0]] if len(ids) == 1 else f'{len(ids)} entries'
+        self.app.do(f'Lock: {what}', lambda: self.c.lock_collection(kind, ids))
 
     def toggle_upgrade(self, key, on):
         if not self.app.need():

@@ -3,10 +3,13 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 13, 0)
+VERSION = (1, 13, 1)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('1.13.1: Habitat Dex', 'Habitat pages show their Pokémon instead of "?" · Unlock all fixes saves marked by earlier versions · '
+                            'new Lock button takes Pokédex entries and habitats back to unknown'),
+    ('1.13.1: Habitat needs', 'Island Map habitats use the game\'s own lists of what each one needs (46 corrected)'),
     ('Moved and placed buildings work', 'Houses, machines, boxes and crops you move, copy or place on the Island Map work in the game · '
                                         'boxes keep what is inside'),
     ('Repair', 'Island Map > Island > Repair fixes objects that earlier versions broke, also some saves that crash the game'),

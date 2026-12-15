@@ -3000,7 +3000,7 @@ class MapPage(Page):
         self.stamp_panel = w
 
     def load_recipes(self):
-        """Minimum requirements per habitat, from data/habitat_recipes.json (tools/build_habitat_recipes.py)."""
+        """What each habitat needs, from data/habitat_recipes.json (tools/extract_habitat_tables.py)."""
         if self.recipes:
             return
         import json
