@@ -379,7 +379,10 @@ class ToastHost:
         self.layout()
 
     def layout(self):
-        y = self.host.height() - self.bottom
+        try:
+            y = self.host.height() - self.bottom
+        except RuntimeError:  # the window was rebuilt (theme switch) while a toast was still up
+            return
         for t in reversed(self.items):
             try:
                 t.adjustSize()
