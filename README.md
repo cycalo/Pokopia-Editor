@@ -43,7 +43,7 @@ If your save isn't found, click **Open → Browse for a folder**.
 
 ### 🍎 macOS <sub>(experimental)</sub>
 
-1. Download `PokopiaEditor-<version>-macOS-arm64.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Apple Silicon (M1 or newer).
+1. Download `PokopiaEditor-<version>-macOS-arm64.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Apple Silicon (M1 or newer), macOS 15 or newer.
 2. Unzip it and drag **Pokopia Editor** into **Applications**.
 3. The app is unsigned, so macOS blocks it the first time: open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
    Or run `xattr -dr com.apple.quarantine "/Applications/Pokopia Editor.app"` in Terminal.
