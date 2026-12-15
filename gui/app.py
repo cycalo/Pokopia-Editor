@@ -689,14 +689,20 @@ class App(QMainWindow):
             ov.show_start()
 
     def hint_next_start(self, folder):
-        """Say so when the next start would open another save than the one just picked."""
+        """A save picked by hand that the start choice would not open: switch the start choice to Last opened, so the
+        next start opens it, and say so."""
         pref = self.settings.get('start_with', 'emulator')
         if pref == 'last':
             return
         nxt = px.default_save(pref)
         if nxt and os.path.normcase(nxt) != os.path.normcase(folder):
-            self.toast('The next start opens the newest save instead.\n'
-                       'To keep this one: Overview > Use the save from > Last opened', 'info')
+            self.settings['start_with'] = 'last'
+            self.write_settings()
+            ov = self.pages.get('Overview')
+            if ov is not None and hasattr(ov, 'show_start'):
+                ov.show_start()
+            self.toast('This save opens at the next start too.\n'
+                       'Overview > Use the save from: Emulator or Recompia for the newest one', 'info')
 
     def reload(self):
         if self.save and self.discard_ok():
