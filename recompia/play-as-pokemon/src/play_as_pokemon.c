@@ -2075,6 +2075,9 @@ static int speed_is(float v, float w) { return v - w < 0.5f && w - v < 0.5f; }
 /* 1.9.8: a second after the sprint goes on or off, pkp.log tells how fast the player really moved across the ground in that second
    (to check that the run speed moves a flying or swimming Pokemon too). */
 static void speed_measure(uint64_t E, const char *where, int sprint, int was_sprint, float run) {
+#ifdef PAP_SWITCH   /* no log there: keep the spare functions' room */
+    (void)E, (void)where, (void)sprint, (void)was_sprint, (void)run;
+#else
     static uint64_t at;
     static float x0, z0;
     float x = 0, z = 0;
@@ -2088,6 +2091,7 @@ static void speed_measure(uint64_t E, const char *where, int sprint, int was_spr
                 run, d * 1000.0f / (float)(now - at));
         at = 0;
     }
+#endif
 }
 static void speed_tick(uint64_t P) {
     static uint32_t was;

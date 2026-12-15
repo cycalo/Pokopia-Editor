@@ -18,6 +18,8 @@ WHATS_NEW = [
     ('Find and replace', 'Find any object, block, habitat or resident (Ctrl+F) · swap every block of one kind for another'),
     ('More on the map', 'Name, height and position by the pointer · walkable areas · water sources · '
                         'objects listed by the game\'s own categories'),
+    ('1.13.1: Play as Pokemon 1.9.8', 'Sprint while flying and swimming too (left stick click) · '
+                                      'Recompia: ZL + R3 in Magnet Rise form adjusts the attachment again (F3 opens the list)'),
     ('Play as Pokemon 1.9.6', 'Better walking speeds: slow Pokémon are much easier to play, fast ones no longer race off · '
                               'Recompia: new Walking speed setting (Original, Balanced, Fast)'),
     ('Update the mod', 'Emulator: press Update on the Mods page · Recompia: get the new .pkmod from the release page'),
