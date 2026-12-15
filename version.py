@@ -10,7 +10,7 @@ WHATS_NEW = [
     ('1.13.1: Habitat Dex', 'Habitat pages show their Pokémon instead of "?" · Unlock all fixes saves marked by earlier versions · '
                             'new Lock button takes Pokédex entries and habitats back to unknown'),
     ('1.13.1: Save folders', 'A save you open by hand opens at the next start too · saves you browse for stay in the list · '
-                             'Remove from list hides saves you do not use · portable emulators (Lichii and others) found while running'),
+                             'Remove from list hides saves you do not use · more Lichii and Eden save folders found'),
     ('1.13.1: Habitat needs', 'Island Map habitats use the game\'s own lists of what each one needs (46 corrected)'),
     ('Moved and placed buildings work', 'Houses, machines, boxes and crops you move, copy or place on the Island Map work in the game · '
                                         'boxes keep what is inside'),

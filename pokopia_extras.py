@@ -757,8 +757,14 @@ def find_saves(extra_roots=(), defaults=True, hidden=False):
         if custom:
             nands.insert(0, custom)
         for nand in nands:
-            for f in glob.glob(os.path.join(nand, 'user', 'save', '*', '*', TITLE_ID)):
+            save = os.path.join(nand, 'user', 'save')
+            for f in glob.glob(os.path.join(save, '*', '*', TITLE_ID)):
                 cands.append((f, emu, os.path.basename(os.path.dirname(f))))
+            # the newer layout (Eden, Lichii), used when it exists: account/<user uuid>/<title>/0, device/<title>/0
+            for f in glob.glob(os.path.join(save, 'account', '*', TITLE_ID, '0')):
+                cands.append((f, emu, os.path.basename(os.path.dirname(os.path.dirname(f)))))
+            for f in glob.glob(os.path.join(save, 'device', TITLE_ID, '0')):
+                cands.append((f, emu, 'device'))
     for root in _data_roots('Ryujinx') if defaults else ():
         for f in glob.glob(os.path.join(root, 'bis', 'user', 'save', '*', '[01]')):
             cands.append((f, 'Ryujinx', os.path.basename(os.path.dirname(f))))
