@@ -140,6 +140,27 @@ def category(item_id):
     return meta().cat.get(item_id, 'other')
 
 
+# The game's own catalogue categories (data/item_category.bin,
+# tools/extract_item_category.py): (number, name), furniture first. 12 has no name in the game: buildings a kit makes.
+CATALOGUE = [(4, 'Furniture'), (11, 'Misc.'), (19, 'Outdoor'), (13, 'Utilities'), (5, 'Buildings'), (8, 'Blocks'),
+             (14, 'Kits'), (12, 'Finished buildings'), (10, 'Nature'), (15, 'Food'), (16, 'Materials'),
+             (17, 'Key Items'), (6, 'Other')]
+_CATALOGUE = None
+
+
+def catalogue_category(item_id):
+    """Number of the category the game's catalogue shows an item under (see CATALOGUE), 6 (Other) if not known."""
+    global _CATALOGUE
+    if _CATALOGUE is None:
+        try:
+            with open(os.path.join(ps.HERE, 'data', 'item_category.bin'), 'rb') as f:
+                _CATALOGUE = f.read()
+        except OSError:
+            _CATALOGUE = b''
+    n = _CATALOGUE[item_id] if 0 < item_id < len(_CATALOGUE) else 6
+    return n if any(n == k for k, _ in CATALOGUE) else 6
+
+
 def browsable_ids():
     """Every named item except the unnamed outfit/hairstyle entries."""
     return meta().ids

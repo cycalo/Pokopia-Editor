@@ -115,6 +115,37 @@ class Look:
         self._tex[bid] = tex
         return tex
 
+    def paint_stats(self, bid):
+        """(mean linear brightness, contrast) of a block's side texture in the 3D view (pokopia_island.paint_blend)."""
+        key = ('stats', bid & pi.ID_MASK)
+        v = self._shaded.get(key)
+        if v is None:
+            from gui import mesh3d as m3
+            v = m3.paint_stats(m3.block_faces(bid)[1].convert('RGBA').tobytes())
+            self._shaded[key] = v
+        return v
+
+    def paint_rgb(self, bid, paint):
+        """Colour of block bid painted with colour paint (1-18), as the game shows it, or None."""
+        return pi.block_paint_rgb(paint, *self.paint_stats(bid))
+
+    def painted(self, bid, paint, size=TEX):
+        """A block's top texture in paint colour `paint` (1-18): the game's shade for the block, lighter and darker
+        where the block's own texture is (like the 3D view)."""
+        key = (bid & pi.ID_MASK, paint, size)
+        t = self._shaded.get(key)
+        if t is None:
+            base = self.texture(bid, size)
+            sw = self.paint_rgb(bid, paint)
+            if base is None or sw is None:
+                return base
+            g = base.convert('L')
+            mean = max(1.0, sum(g.resize((1, 1), Image.BOX).tobytes()))
+            t = Image.merge('RGB', [g.point(lambda v, c=c: min(255, int(c * max(0.35, min(1.6, v / mean)))))
+                                    for c in sw])
+            self._shaded[key] = t
+        return t
+
     def color(self, bid, from_tex=True):
         """Average top colour of a block."""
         bid &= pi.ID_MASK
@@ -254,6 +285,25 @@ def _liquid_colour(depth, top_ids_img, near):
     return sea
 
 
+def painted_columns(isl, x0, z0, x1, z1, ids=None):
+    """{pixel index in the region (row by row): paint colour} of the columns whose top block is painted."""
+    W = isl.width
+    w = x1 - x0
+    if ids is None:
+        ids = _region_ids(isl.floor_id, W, x0, z0, x1, z1)
+    out = {}
+    takes, fh, get = pi.takes_paint, isl.floor_h, isl.get_cell
+    for i, b in enumerate(ids):
+        if b and takes(b):
+            px_, pz = x0 + i % w, z0 + i // w
+            h = fh[pz * W + px_]
+            if h != 255:
+                n = pi.cell_paint(get(px_ + isl.x0, h, pz + isl.z0))
+                if n:
+                    out[i] = n
+    return out
+
+
 def render_region(isl, x0, z0, x1, z1):
     """RGBA image of a region at one pixel per block (transparent where there is no island)."""
     L = look()
@@ -261,7 +311,15 @@ def render_region(isl, x0, z0, x1, z1):
     w, h = x1 - x0, z1 - z0
     lay = shade_layers(isl, x0, z0, x1, z1)
     table = L.table()
-    ground = Image.frombytes('RGB', (w, h), b''.join(map(table.__getitem__, _region_ids(isl.floor_id, W, x0, z0, x1, z1))))
+    ids = _region_ids(isl.floor_id, W, x0, z0, x1, z1)
+    ground = Image.frombytes('RGB', (w, h), b''.join(map(table.__getitem__, ids)))
+    # painted building blocks show their paint
+    gp = None
+    for i, n in painted_columns(isl, x0, z0, x1, z1, ids).items():
+        c = L.paint_rgb(ids[i], n)
+        if c:
+            gp = gp or ground.load()
+            gp[i % w, i // w] = c
     # terrace shading
     ground = Image.composite(Image.new('RGB', (w, h), (12, 16, 22)), ground, lay['dark'])
     ground = Image.composite(Image.new('RGB', (w, h), (255, 252, 236)), ground, lay['light'])
@@ -330,10 +388,12 @@ def paint_rgb(n):
 
 
 def object_rgb(o):
-    """Colour an object is drawn in: its paint when it has one (dyeable items only: kit roofs carry the same bits
-    for something else), else the average of its icon."""
-    if o.extra & 0xFF and pi.dyeable(o.item):
-        c = paint_rgb(o.extra & 0xFF)
+    """Colour an object is drawn in: its paint when it has one, else the average of its icon. Building parts the
+    item table does not call dyeable take paint too (in game 2026-12-10: a red iron beam is red); kit roofs carry a
+    part 2 above 18 (0x180c), which no paint has, so those keep their own colour."""
+    p, p2, p3 = pi.unpack_paint(o.extra)
+    if p and (pi.dyeable(o.item) or (p2 <= 18 and p3 <= 18)):
+        c = paint_rgb(p)
         if c:
             return c
     return look().item_color(o.item) if o.item else (150, 146, 140)
@@ -367,13 +427,16 @@ def render_tile(isl, tx, tz, tex=TEX):
     lay = shade_layers(isl, x0, z0, x1, z1)
     img = Image.new('RGB', (TILE, TILE))
     fid = isl.floor_id
+    paint = painted_columns(isl, x0, z0, x1, z1)
+    rw = x1 - x0
     for z in range(z0, z1):
         row = z * W
         for x in range(x0, x1):
             p = row + x
             if isl.top_h[p] == 255:
                 continue
-            t = L.texture(fid[p], TEX)
+            n = paint.get((z - z0) * rw + (x - x0))
+            t = L.painted(fid[p], n, TEX) if n else L.texture(fid[p], TEX)
             if t is not None:
                 img.paste(t, ((x - x0) * TEX, (z - z0) * TEX))
     big = lambda im: im.resize((im.width * TEX, im.height * TEX), Image.NEAREST).crop((0, 0, TILE, TILE))
@@ -510,3 +573,103 @@ def load_island(path, area):
     v = IslandView(isl)
     v.refresh_top()
     return v
+
+
+# ---------------------------------------------------------------------------------------------------- walkable areas
+W_NONE, W_WALK, W_SWIM, W_BLOCKED = 0, 1, 2, 3
+WALK_RGBA = {W_NONE: (0, 0, 0, 0), W_WALK: (70, 225, 120, 105), W_SWIM: (50, 130, 255, 120), W_BLOCKED: (255, 60, 60, 150)}
+# solid objects you walk on, over or through (each record says whether the object is solid at all: rugs, ladders,
+# stepping stones and open doors are not)
+WALK_ON = ('steps', 'bridge', 'plank', 'walkway', 'flooring', 'railway track', 'stage', 'platform', 'music mat',
+           'floor switch')
+WALK_THROUGH = ('door', 'gate')
+CLIMB = ('ladder',)
+_WALK_KIND = {}
+
+
+def walk_kind(o):
+    """What a placed object does to someone walking: '' nothing, 'on' (walk over it), 'climb' or 'wall'."""
+    solid = bool(o.kind & 2)
+    k = _WALK_KIND.get((o.var, solid))
+    if k is None:
+        n = ps.item_name(o.item).lower() if o.item else ''
+        if any(w in n for w in CLIMB):
+            k = 'climb'
+        elif not solid or (any(w in n for w in WALK_THROUGH) and 'floodgate' not in n):
+            k = ''
+        elif any(w in n for w in WALK_ON) and not n.endswith('kit'):
+            k = 'on'
+        else:
+            k = 'wall'
+        _WALK_KIND[(o.var, solid)] = k
+    return k
+
+
+def walk_region(isl, x0, z0, x1, z1):
+    """Where the player can walk on the surface the map shows, for image pixels [x0, x1) x [z0, z1):
+    (one W_ code per column, the height stood at, set of indexes where steps or a ladder join two heights).
+    Two free cells are needed to stand; solid objects block, and so do blocks above the look-inside height."""
+    W, w = isl.width, x1 - x0
+    X0, Z0 = isl.x0, isl.z0
+    code, stand, ramp = bytearray(w * (z1 - z0)), bytearray(w * (z1 - z0)), set()
+    top, floor, cut = isl.top_h, isl.floor_h, isl.cut
+    objs = {}
+    for o in isl.objects_in(x0 + X0, z0 + Z0, x1 + X0 - 1, z1 + Z0 - 1):
+        k = walk_kind(o)
+        if not k or (o.y > cut and cut < 127):
+            continue
+        bx0, bz0, bx1, bz1 = o.box
+        for z in range(max(bz0 - Z0, z0), min(bz1 - Z0, z1 - 1) + 1):
+            for x in range(max(bx0 - X0, x0), min(bx1 - X0, x1 - 1) + 1):
+                objs.setdefault((z - z0) * w + x - x0, []).append((o.y, o.y + o.h, k))
+    for z in range(z0, z1):
+        for x in range(x0, x1):
+            p, i = z * W + x, (z - z0) * w + x - x0
+            f = floor[p]
+            if f == 255:
+                continue
+            y = f + 1
+            c = W_SWIM if top[p] != f else W_WALK
+            if cut < 127 and y + 1 > cut:
+                # what look-inside hides still stands in the way
+                for yy in (y, y + 1):
+                    v = isl.get_cell(x + X0, yy, z + Z0) if yy > cut else None
+                    if v and isl.cls_table[v & pi.ID_MASK] == pi.C_SOLID:
+                        c = W_BLOCKED
+            for oy, ot, k in sorted(objs.get(i, ())):
+                if k == 'on' and oy <= max(y + 1, top[p] + 1):
+                    c, y = W_WALK, max(y, oy)
+                    ramp.add(i)
+                elif k == 'climb':
+                    ramp.add(i)
+                elif k == 'wall' and oy < y + 2 and ot > y:
+                    c = W_BLOCKED
+            code[i], stand[i] = c, min(y, 254)
+    return code, stand, ramp
+
+
+def walk_tile(isl, tx, tz):
+    """(RGBA image, [(x0, z0, x1, z1) of each edge too high to jump]) for the chunk at image-chunk coords (tx, tz).
+    A jump climbs one block (its peak is 109 cm, a block is 100: measured in game 2026-12-01)."""
+    x0, z0 = tx * 32, tz * 32
+    x1, z1 = min(isl.width, x0 + 33), min(isl.height, z0 + 33)
+    code, stand, ramp = walk_region(isl, x0, z0, x1, z1)
+    w = x1 - x0
+    img = Image.frombytes('RGBA', (w, z1 - z0), b''.join(map([bytes(WALK_RGBA[k]) for k in range(4)].__getitem__, code)))
+    lines = []
+    for z in range(min(32, z1 - z0)):
+        for x in range(min(32, w)):
+            i = z * w + x
+            if code[i] not in (W_WALK, W_SWIM):
+                continue
+            for q, ok, seg in ((i + 1, x + 1 < w, (x + 1, z, x + 1, z + 1)), (i + w, z0 + z + 1 < z1, (x, z + 1, x + 1, z + 1))):
+                if ok and code[q] in (W_WALK, W_SWIM) and W_WALK in (code[i], code[q]):
+                    d = abs(stand[i] - stand[q])
+                    if code[i] != code[q]:
+                        # out of the water: from its top, not its bed
+                        s, land = (i, q) if code[i] == W_SWIM else (q, i)
+                        px_, pz = x0 + s % w, z0 + s // w
+                        d = stand[land] - (isl.top_h[pz * isl.width + px_] + 1)
+                    if d >= 2 and not (i in ramp or q in ramp):
+                        lines.append(tuple(a + b for a, b in zip(seg, (x0, z0, x0, z0))))
+    return img.crop((0, 0, min(32, w), min(32, z1 - z0))), lines

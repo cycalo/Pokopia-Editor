@@ -605,6 +605,18 @@ def _noise_tex(c, seed):
     return img
 
 
+def paint_stats(side_rgba):
+    """(mean linear brightness, contrast = standard deviation / mean) of a block's side texture (RGBA bytes, TEX x
+    TEX), for pokopia_island.paint_blend."""
+    from PIL import Image
+    px = Image.frombytes('RGBA', (TEX, TEX), side_rgba).convert('RGB').resize((16, 16), Image.BOX).tobytes()
+    L = [0.2126 * (px[i] / 255) ** 2.2 + 0.7152 * (px[i + 1] / 255) ** 2.2 + 0.0722 * (px[i + 2] / 255) ** 2.2
+         for i in range(0, len(px), 3)]
+    m = sum(L) / len(L)
+    sd = (sum((v - m) ** 2 for v in L) / len(L)) ** 0.5
+    return m, (sd / m if m > 1e-6 else 0.0)
+
+
 def block_faces(bid):
     """(top, side, bottom) RGB textures of a block for the 3D view, from its item icon like the 2D map."""
     from PIL import Image, ImageEnhance

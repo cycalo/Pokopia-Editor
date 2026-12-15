@@ -38,7 +38,7 @@ Wayland) and GPU.
 | 5 | Island Map → 3D | The island draws in 3D; turn and zoom work |
 | 6 | 3D → Game files… → a dumped RomFS folder | Game models build (30-90 s) and show; kept in `~/.local/share/pokopia-editor/models` |
 | 7 | Mods page with Eden/Lichii installed | Its `load` folder is found (`~/.local/share/<emulator>/load`, or the one set in its qt-config.ini); Install puts the files there |
-| 8 | Mods → **Launch emulator** → pick the emulator, start Pokopia 2.0.0 with Play as Pokemon, load into the island, pick a Pokémon → **Transform** | You turn into it; Turn back works |
+| 8 | Mods → **Launch emulator** → pick the emulator, start Pokopia (2.0.x or 3.0.0) with Play as Pokemon, load into the island, pick a Pokémon → **Transform** | You turn into it; Turn back works |
 | 9 | Same, but emulator started outside the editor | Transform shows a clear message about starting it from the Mods page (Linux blocks access otherwise) |
 | 10 | Settings | Stored in `~/.config/pokopia-editor/settings.json`; theme switch works |
 | 11 | Close with unsaved edits | "Discard?" prompt, no crash |

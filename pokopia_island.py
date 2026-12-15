@@ -1,6 +1,8 @@
 """Editable islands (G00/STGDAT##.BIN): terrain blocks, placed objects, habitats and the separate areas in each file.
 
-Island file layout (decompressed, own findings from real saves, 2026-11-18):
+Island file layout (decompressed, own findings from real saves, 2026-11-18). The offsets are those of 2.0.x; 3.0.0 moves
+all but the voxel grid (LAYOUTS below, from the game's own field directories, see pokopia_save). A save can mix the
+two: the game rewrites only the island it saves.
 - 0x58571B  64 x 64 u16 chunk map (chunk index = cz * 64 + cx -> storage slot, 0xFFFF = no chunk). Chunk = 32 x 32 columns.
 - 0x58771F  i32 count of placed-object records in use (record 0 is an empty dummy).
 - 0x587723  placed-object pool, 0xC8000 x 16 bytes: u32 link, u32 location, u32 state, u32 extra.
@@ -8,14 +10,17 @@ Island file layout (decompressed, own findings from real saves, 2026-11-18):
                        direction: the side the object faces, 0 = south (+z), 1 = east (+x), 2 = north, 3 = west
                        (sofas and chairs face their tables that way in real saves, 2026-11-30)
             state    = kind (4 bits) | handle << 4 (20 bits) | flags << 24
+                       kind bit 1 (2) = solid: the game copies it from the object's shape when it places one
+                       (main+0x211DE0 in 2.0.1); without it the player walks through the object. Bits 2-3: 4 or 8.
             extra    = paint (8 bits) | part 2 colour (5 bits) << 8 | part 3 colour (5 bits) << 13 | other flags above.
                        The same fields as a bag item's paint (bits 13-30 of a bag slot), shifted down: values seen in
                        real saves fit them (pattern 127 on a chest, part 2 colour 24 on roofs). Untested in game.
             link     = index of the previous record in the same chunk, 0xFFFFFFFF for the first one.
-            The game loads handle h < count from record points[h] when that index is below the count too
-            (confirmed in game 2026-11-18: records whose handle was not below the count did not appear).
-            Removed objects leave a hole in place: variation 0 and a handle at or above the count; the record
-            past the count keeps the freed handle. Records are never moved.
+            The game loads handles 1 to count - 1, each from record points[h] >> 12 (any index) into the chunk in the
+            low 12 bits, and crashes when that chunk does not exist (its loader: main+0x2021xx in 2.0.x, main+0x219320
+            in 3.0.0; found 2026-12-11 from a crash). So every handle below the count needs a real chunk. Handles at
+            or above the count are the free records. A removed object leaves a hole: variation 0, its handle and chunk
+            kept. Links do not matter: the game makes them again when it loads.
 - 0x1207723 handle table, 0xC8000 x u32: (record index << 12) | chunk index (chunk 0 for free handles).
 - 0x4C0640  habitats, 924 x 26 bytes: i16 min xyz, max xyz, home xyz, u32 habitat type, 4 bytes. Habitat uid = 101 + row.
 - 0x23FFEDC voxel grid, one 32 x 128 x 32 block of 3-byte cells per slot, index (y * 1024 + z * 32 + x).
@@ -34,21 +39,32 @@ import zlib
 from collections import Counter
 
 import pokopia_extras as px
+import pokopia_records as pr
 import pokopia_save as ps
 
 HERE = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, 'data')
 
-VERSION = 0x0300018B
 HEADER = 0x124
 DATA_SIZE = 0x83FFDB8
-CHUNK_MAP = 0x58571B
-PART_COUNT = 0x58771F
-PART_POOL = 0x587723
 PART_CAP = 0xC8000
-POINTS = 0x1207723
-HABITATS = 0x4C0640
 HABITAT_SIZE = 26
+
+
+class Layout:
+    """Where things are in the island file of one game version."""
+
+    def __init__(self, game, version, chunk_map, habitats):
+        self.game, self.version = game, version
+        self.chunk_map, self.habitats = chunk_map, habitats
+        self.part_count = chunk_map + 0x2004
+        self.part_pool = self.part_count + 4
+        self.points = self.part_pool + PART_CAP * 16
+
+
+V201 = Layout('2.0.x', 0x0300018B, chunk_map=0x58571B, habitats=0x4C0640)
+V300 = Layout('3.0.0', 0x0300025D, chunk_map=0x5907F2, habitats=0x4C90C5)
+LAYOUTS = {lay.version: lay for lay in (V201, V300)}
 HABITAT_CAP = 924
 GRID = 0x23FFEDC
 CHUNK_BYTES = 0x20000 * 3
@@ -132,19 +148,30 @@ C_AIR, C_SOLID, C_LIQUID, C_OBJECT = 0, 1, 2, 3
 _BLOCKS = None
 
 
+_FLAGS = None
+F_NATURAL = 1                 # blocks.bin flag: natural ground (soil, grass, sand, rock), which the game never paints
+
+
 def _blocks():
-    global _BLOCKS
+    global _BLOCKS, _FLAGS
     if _BLOCKS is None:
-        tab = [(0, K_NONE)] * 2048
+        tab, flags = [(0, K_NONE)] * 2048, bytes(2048)
         try:
             with open(os.path.join(DATA, 'blocks.bin'), 'rb') as f:
                 b = f.read()
             if len(b) == 2048 * 4:
                 tab = [(it, k) for it, k, _ in struct.iter_unpack('<HBB', b)]
+                flags = b[3::4]
         except OSError:
             pass
-        _BLOCKS = tab
+        _BLOCKS, _FLAGS = tab, flags
     return _BLOCKS
+
+
+def natural_ground(bid):
+    """True for soil, grass, sand and rock (and their dry or barren forms)."""
+    _blocks()
+    return bool(_FLAGS[bid & ID_MASK] & F_NATURAL)
 
 
 def block_item(bid):
@@ -174,6 +201,80 @@ def paintable_blocks():
     return [(b, it, k) for b, (it, k) in enumerate(_blocks()) if it and k in (K_TERRAIN, K_BUILD)]
 
 
+_TAKES_PAINT = None
+
+
+def takes_paint(bid):
+    """True for blocks the game paints: building blocks (walls, floors, pillars, plating), not natural ground (in game
+    2026-12-10: paint on field grass shows nothing)."""
+    global _TAKES_PAINT
+    if _TAKES_PAINT is None:
+        _TAKES_PAINT = bytearray(2048)
+        for b, _, _ in paintable_blocks():
+            _TAKES_PAINT[b] = not natural_ground(b)
+    return bool(_TAKES_PAINT[bid & ID_MASK])
+
+
+def cell_paint(cell):
+    """Paint colour 1-18 of a block cell (bits 11-15, building blocks only), 0 for none."""
+    if not cell:
+        return 0
+    n = cell >> 11 & 0x1F
+    return n if 1 <= n <= 18 and takes_paint(cell) else 0
+
+
+PAINT_CELL = 0x1F << 11        # a block cell's paint colour bits
+
+# How painted blocks look. The game's colour table (LINKDATA 32) holds five shades per paint colour; matched against
+# in-game screenshots (2026-12-10, rough wall / stone brick wall / iron tiling in all colours): a dark block (iron
+# tiling) shows column 4 (PAINT_DEEP), a mid block (stone brick) column 3 (PAINT_MID), a light block (rough wall)
+# column 3 x 1.05 mixed with 35 % white (sRGB). Blocks in between blend by the mean linear brightness of their side
+# texture; textured blocks (bricks, high contrast) keep the mid shade even when light (stone brick wall in game).
+PAINT_MID = {1: 0x8c8782, 2: 0xc8523c, 3: 0x5087b4, 4: 0xe4aa32, 5: 0x3e963c, 6: 0x4b9168, 7: 0xa5781e, 8: 0x86658c,
+             9: 0x856b39, 10: 0x64a0c8, 11: 0xbe5787, 12: 0x718939, 13: 0x7b704f, 14: 0x654468, 15: 0x3c5b9a,
+             16: 0x505050, 17: 0x646f7e, 18: 0xc86e7d}
+PAINT_DEEP = {1: 0xa09182, 2: 0x78160a, 3: 0x143c87, 4: 0x804600, 5: 0x0c5a0f, 6: 0x236940, 7: 0x963200, 8: 0x5a1e50,
+              9: 0x55230f, 10: 0x536881, 11: 0x91304e, 12: 0x4b6e0d, 13: 0x785a46, 14: 0x281d3a, 15: 0x0f1e5f,
+              16: 0x28231e, 17: 0x495a65, 18: 0x9f5e7a}   # 10 cyan and 18 pink: measured on iron tiling (column 4
+                                                         # was 0x3c5a8c, 0xa5584e: too saturated in game)
+PAINT_L_DARK, PAINT_L_MID, PAINT_L_LIGHT = 0.02, 0.31, 0.45    # mean linear brightness of iron tiling, brick, rough wall
+
+
+def _rgb(v):
+    return (v >> 16 & 255, v >> 8 & 255, v & 255)
+
+
+def paint_blend(lum, contrast=0.0):
+    """0 (dark block: PAINT_DEEP) .. 1 (mid: PAINT_MID) .. 2 (light: pastel) for a block's side texture: its mean
+    linear brightness and its contrast (standard deviation / mean of the brightness; rough wall 0.09, bricks 0.3+)."""
+    if lum <= PAINT_L_DARK:
+        return 0.0
+    if lum <= PAINT_L_MID:
+        return (lum - PAINT_L_DARK) / (PAINT_L_MID - PAINT_L_DARK)
+    u = 1.0 + min(1.0, (lum - PAINT_L_MID) / (PAINT_L_LIGHT - PAINT_L_MID))
+    return min(u, 2.0 - max(0.0, min(1.0, (contrast - 0.12) / 0.13)))
+
+
+def block_paint_rgb(n, lum, contrast=0.0):
+    """sRGB colour of a block painted with colour n (1-18), for its side texture's brightness and contrast."""
+    if n not in PAINT_MID:
+        return None
+    u = paint_blend(lum, contrast)
+    mid, deep = _rgb(PAINT_MID[n]), _rgb(PAINT_DEEP[n])
+    if u <= 1:
+        return tuple(round(d + (m - d) * u) for d, m in zip(deep, mid))
+    light = tuple(min(255, m * 1.05) * 0.65 + 255 * 0.35 for m in mid)
+    t = u - 1
+    return tuple(round(m + (l - m) * t) for m, l in zip(mid, light))
+
+
+def painted_cell(bid, color):
+    """Cell value for a block the player puts, with paint colour `color` (0 = its own colour; blocks that take no
+    paint ignore it)."""
+    color = color if 1 <= (color or 0) <= 18 and takes_paint(bid) else 0
+    return (bid & ID_MASK) | PLAYER | color << 11
+
+
 def local_to_world(x, z, d, u, v):
     """Cell (u along the width, v along the depth) of an object anchored at (x, z) facing d."""
     if d == 0:
@@ -183,6 +284,12 @@ def local_to_world(x, z, d, u, v):
     if d == 2:
         return x - u, z + v
     return x + v, z + u
+
+
+def solid(var):
+    """True if objects of this variation have collision (data/map_parts.bin, from the shape table)."""
+    info = px.map_part(var)
+    return bool(info and len(info) > 6 and info[6])
 
 
 def box_of(x, z, d, w, dp):
@@ -254,16 +361,25 @@ SKY = ('skyland', 'iron pipe', 'pink tall grass', 'blue-green', 'robust flowers'
 PC_ITEMS = ('Pokémon Center counter', 'healing machine', 'Pokémon Center counter')
 
 
+def layout_of(blob):
+    """The Layout of an island file, or an error for a game version the editor does not know."""
+    if len(blob) < HEADER:
+        raise ps.FormatError('Island file too small')
+    ver = struct.unpack_from('<I', blob, 4)[0]
+    if ver not in LAYOUTS:
+        raise ps.FormatError(f'This island is from another game version (island version {ver:#010x})')
+    return LAYOUTS[ver]
+
+
 def decode(blob):
     """The raw island data of an island file (STGDAT): checks the header, unpacks the zlib stream."""
     o = blob
     if len(o) < HEADER:
         raise ps.FormatError('Island file too small')
-    magic, ver = struct.unpack_from('<II', o, 0)
+    magic = struct.unpack_from('<I', o, 0)[0]
     if magic != ps.MAGIC:
         raise ps.FormatError(f'Bad magic {magic:#x}')
-    if ver != VERSION:
-        raise ps.FormatError(f'Unsupported island version {ver:#010x}')
+    layout_of(o)
     length = struct.unpack_from('<I', o, 0x10)[0]
     if not (HEADER < length <= len(o)):
         raise ps.FormatError('Compressed length field is invalid')
@@ -283,20 +399,24 @@ class Island:
         with open(path, 'rb') as f:
             self.original = f.read()
         self.d = bytearray(decode(self.original))
+        self.L = layout_of(self.original)
         self._undo, self._redo, self._op = [], [], []
         self._dirty_cols, self._objs_dirty = set(), False
         self._hab_dirty = self._relearn = False
-        self.cut = 127            # look-inside height: blocks and objects above it are ignored by the surface
+        self._counts = {}         # chunk index -> Counter of its blocks (block_counts)
+        self.last_dirty = set()   # columns changed since a view last took them (take_dirty)
+        self.cut = 127           # look-inside height: blocks and objects above it are ignored by the surface
         self._read_chunks()
         self._read_objects()
         self._learn_proxies()
         self._scan(progress)
         self._read_habitats()
         self._make_zones()
+        self.records = pr.Records(self, EditError)
 
     # ------------------------------------------------------------------ structure
     def _read_chunks(self):
-        self.cmap = list(struct.unpack_from('<4096H', self.d, CHUNK_MAP))
+        self.cmap = list(struct.unpack_from('<4096H', self.d, self.L.chunk_map))
         alloc = [(i, s) for i, s in enumerate(self.cmap) if s != 0xFFFF]
         if not alloc:
             raise ps.FormatError('Island has no terrain')
@@ -334,7 +454,7 @@ class Island:
 
     # ------------------------------------------------------------------ objects
     def count(self):
-        return struct.unpack_from('<i', self.d, PART_COUNT)[0]
+        return struct.unpack_from('<i', self.d, self.L.part_count)[0]
 
     def _read_objects(self):
         d = self.d
@@ -343,17 +463,17 @@ class Island:
             n = 0
         objs = []
         unpack = struct.unpack_from
-        for i in range(1, n):
-            link, loc, st, ex = unpack('<IIII', d, PART_POOL + i * 16)
-            h = (st >> 4) & 0xFFFFF
-            if h >= n:
-                continue        # the game skips these (holes, leftovers)
-            pt = unpack('<I', d, POINTS + h * 4)[0]
-            if pt >> 12 != i:
+        for h in range(1, n):
+            pt = unpack('<I', d, self.L.points + h * 4)[0]
+            i = pt >> 12
+            if not 0 < i < PART_CAP:
                 continue
+            link, loc, st, ex = unpack('<IIII', d, self.L.part_pool + i * 16)
+            if (st >> 4) & 0xFFFFF != h:
+                continue        # a leftover
             var = loc & 0xFFF
             if not var:
-                continue
+                continue        # a hole
             o = PlacedObject()
             ch = pt & 0xFFF
             o.index, o.handle, o.link, o.var, o.flag12 = i, h, link, var, (loc >> 12) & 1
@@ -619,6 +739,29 @@ class Island:
             self.top_h[p], self.top_id[p] = liq
             self.floor_h[p], self.floor_id[p] = 0, liq[1]
 
+    def _rescan(self, cols):
+        """Read the surface of some columns again: a chunk at a time where most of it changed (a replace all)."""
+        if len(cols) < 2000:
+            for wx, wz in cols:
+                self._scan_column(wx, wz)
+            return
+        by = {}
+        for wx, wz in cols:
+            by.setdefault((wz >> 5) * 64 + (wx >> 5), []).append((wx, wz))
+        W = self.width
+        for ci, some in by.items():
+            slot = self.cmap[ci] if 0 <= ci < 4096 else 0xFFFF
+            if len(some) < 100 or slot == 0xFFFF:
+                for wx, wz in some:
+                    self._scan_column(wx, wz)
+                continue
+            px_, pz = (ci & 63) * 32 - self.x0, (ci >> 6) * 32 - self.z0
+            for row in range(pz, pz + 32):
+                p = row * W + px_
+                self.top_h[p:p + 32] = self.floor_h[p:p + 32] = b'\xff' * 32
+                self.top_id[p:p + 32] = self.floor_id[p:p + 32] = array.array('H', bytes(64))
+            self._scan_chunk(ci, slot)
+
     def column(self, wx, wz):
         """(top height, top block, ground height, ground block) or None outside the island."""
         px_, pz = wx - self.x0, wz - self.z0
@@ -633,7 +776,7 @@ class Island:
     def _read_habitats(self):
         d, out = self.d, []
         for row in range(HABITAT_CAP):
-            o = HABITATS + row * HABITAT_SIZE
+            o = self.L.habitats + row * HABITAT_SIZE
             v = struct.unpack_from('<9h', d, o)
             t = struct.unpack_from('<I', d, o + 18)[0]
             if not t:
@@ -703,26 +846,30 @@ class Island:
         self._op.append((ofs, old, bytes(data)))
         self.d[ofs:ofs + len(data)] = data
         if ofs >= GRID:
-            self._mark_cell_ofs(ofs)
-        elif PART_COUNT <= ofs < POINTS + PART_CAP * 4:
+            self._mark_range(ofs, len(data))
+        elif self.L.part_count <= ofs < self.L.points + PART_CAP * 4:
             self._objs_dirty = True
 
     def _mark_range(self, ofs, n):
-        """Something changed at [ofs, ofs + n): which columns, objects, habitats need reading again. A whole
-        layer or more (a loaded layout) marks every column of the chunks it touches."""
-        if ofs < HABITATS + HABITAT_CAP * HABITAT_SIZE and ofs + n > HABITATS:
+        """Something changed at [ofs, ofs + n): which columns, objects, habitats need reading again. A row of cells
+        inside a layer (replace_blocks) marks their columns; a whole layer or more (a loaded layout) marks every
+        column of the chunks it touches."""
+        if ofs < self.L.habitats + HABITAT_CAP * HABITAT_SIZE and ofs + n > self.L.habitats:
             self._hab_dirty = True
-        if ofs < POINTS + PART_CAP * 4 and ofs + n > PART_COUNT:
+        if ofs < self.L.points + PART_CAP * 4 and ofs + n > self.L.part_count:
             self._objs_dirty = True
         if ofs + n <= GRID:
             return
-        if n <= 3:
-            return self._mark_cell_ofs(ofs)
+        if n < PLANE:
+            for o in range(ofs, ofs + n, 3):
+                self._mark_cell_ofs(o)
+            return
         self._relearn = True
         a, b = max(ofs, GRID) - GRID, ofs + n - GRID
         for s in range(a // CHUNK_BYTES, (b - 1) // CHUNK_BYTES + 1):
             ci = self.slot_chunk.get(s)
             if ci is not None:
+                self._counts.pop(ci, None)
                 cx, cz = (ci & 63) * 32, (ci >> 6) * 32
                 self._dirty_cols.update((cx + i, cz + j) for j in range(32) for i in range(32))
 
@@ -732,6 +879,7 @@ class Island:
         ci = self.slot_chunk.get(s)
         if ci is None:
             return
+        self._counts.pop(ci, None)
         k = (r // 3) % 1024
         self._dirty_cols.add(((ci & 63) * 32 + (k & 31), (ci >> 6) * 32 + (k >> 5)))
 
@@ -756,11 +904,39 @@ class Island:
     def commit(self, label):
         if not self._op:
             return False
+        self._fix_solid()
+        self.repair()
         self._undo.append((label, self._op))
         self._op = []
         self._redo.clear()
         self.refresh()
         return True
+
+    def repair(self):
+        """Make machines, boxes and houses work that were moved or placed by versions up to 1.12.0 (pokopia_records),
+        and mend an object list that crashes the game. Returns how many objects; commit it after."""
+        self._heal()
+        if self._objs_dirty:
+            self._read_objects()
+        n = self.records.repair()
+        if self._objs_dirty:
+            self._read_objects()
+        return n
+
+    def needs_repair(self):
+        """How many objects repair() would mend."""
+        return len(self._lost()) + sum(
+            1 for o, miss in self.records.broken()
+            if all(m in ('bit', 'building') or self.records.room_left(m, o.var) for m in miss))
+
+    def _take_back(self, n):
+        """Undo the newest changes of the edit being made, down to its first n."""
+        for ofs, old, _ in reversed(self._op[n:]):
+            self.d[ofs:ofs + len(old)] = old
+            self._mark_range(ofs, len(old))
+        del self._op[n:]
+        if self._objs_dirty:
+            self._read_objects()
 
     def rollback(self):
         for ofs, old, _ in reversed(self._op):
@@ -792,21 +968,28 @@ class Island:
         return label
 
     def refresh(self):
-        """Bring the object list and surface back in step with the raw data. Returns the columns that changed."""
+        """Bring the object list and surface back in step with the raw data. Returns the columns that changed now;
+        they also collect in last_dirty until a view takes them, so a refresh made inside an edit, a commit, an
+        undo or a redo never hides them from the map."""
         if self._objs_dirty:
             self._read_objects()
         relearn, self._relearn = self._relearn, False
         if relearn:
             self._learn_proxies()          # a loaded layout may hold objects with collision blocks new here
         cols, self._dirty_cols = self._dirty_cols, set()
-        for wx, wz in cols:
-            self._scan_column(wx, wz)
+        self._rescan(cols)
         if self._hab_dirty:
             self._hab_dirty = False
             self._read_habitats()
         if relearn:
             self._make_zones()
-        self.last_dirty = cols
+        self.last_dirty |= cols
+        return cols
+
+    def take_dirty(self):
+        """Every column changed since the last call (for a view to redraw), after a refresh."""
+        self.refresh()
+        cols, self.last_dirty = self.last_dirty, set()
         return cols
 
     # ------------------------------------------------------------------ whole layouts
@@ -814,8 +997,11 @@ class Island:
         """Replace everything on this island (ground, blocks, objects, habitats) with another copy of the same
         island: an island file from another save, a backup, or a saved layout. One undoable edit; commit it after.
         Returns how many bytes changed."""
-        raw = decode(blob)
-        a, b = CHUNK_MAP, CHUNK_MAP + 4096 * 2
+        raw, lay = decode(blob), layout_of(blob)
+        if lay is not self.L:
+            raise EditError(f'That layout is from Pokopia {lay.game} and this island from {self.L.game}. Load and save '
+                            'the older one once in the newer game first.')
+        a, b = self.L.chunk_map, self.L.chunk_map + 4096 * 2
         if raw[a:b] != self.d[a:b]:
             raise EditError('That layout is from a different island: its shape does not match this one.')
         d, mv, n = self.d, memoryview(raw), 0
@@ -847,8 +1033,11 @@ class Island:
         return bytes(out)
 
     def validate(self, blob):
+        if self._lost():
+            raise ps.FormatError(f'{self.name} has objects in a part of the island that does not exist, which crashes '
+                                 'the game. Nothing written')
         length = struct.unpack_from('<I', blob, 0x10)[0]
-        if struct.unpack_from('<II', blob, 0) != (ps.MAGIC, VERSION) or zlib.decompress(blob[HEADER:length]) != self.d:
+        if struct.unpack_from('<II', blob, 0) != (ps.MAGIC, self.L.version) or zlib.decompress(blob[HEADER:length]) != self.d:
             raise ps.FormatError(f'Re-encoded {self.name} failed validation, nothing written')
 
     def changed_on_disk(self):
@@ -868,19 +1057,42 @@ class Island:
         c = self.get_cell(wx, y, wz)
         return (y, c) if c is not None else None
 
-    def paint(self, cols, bid):
-        """Replace the ground block of each column. Columns under water keep their water. Returns the count."""
+    def paint(self, cols, bid, color=0):
+        """Replace the ground block of each column (in paint colour `color`, 0 = the block's own). Columns under
+        water keep their water. Returns the count."""
         if self.cls(bid) != C_SOLID or bid in (AIR, BEDROCK, OBJECT):
             raise EditError('Pick a terrain or building block to paint with.')
+        new = painted_cell(bid, color)
         n = 0
         for wx, wz in cols:
             t = self._top_solid(wx, wz)
             if not t or t[0] == 0:
                 continue
             y, c = t
-            if c & ID_MASK == bid:
+            if c & (ID_MASK | PAINT_CELL) == new & (ID_MASK | PAINT_CELL):
                 continue
-            self.set_cell(wx, y, wz, bid | PLAYER)
+            self.set_cell(wx, y, wz, new)
+            n += 1
+        return n
+
+    def recolor(self, cols, color, y=None):
+        """Repaint blocks without changing them: the ground block of each column, or the block at height y.
+        color 0 = back to the block's own colour. Blocks that take no paint are left alone. Returns the count."""
+        color = color if 1 <= (color or 0) <= 18 else 0
+        n = 0
+        for wx, wz in cols:
+            if y is None:
+                t = self._top_solid(wx, wz)
+                if not t or t[0] == 0:
+                    continue
+                cy, c = t
+            else:
+                cy, c = y, self.get_cell(wx, y, wz)
+                if c is None or self.cls_table[c & ID_MASK] != C_SOLID:
+                    continue
+            if not takes_paint(c) or (c & PAINT_CELL) >> 11 == color:
+                continue
+            self.set_cell(wx, cy, wz, (c & ~PAINT_CELL) | color << 11)
             n += 1
         return n
 
@@ -919,7 +1131,7 @@ class Island:
             above = self.get_cell(wx, y + 1, wz)
             if above is None or self.cls_table[above & ID_MASK] in (C_SOLID, C_OBJECT):
                 continue
-            self.set_cell(wx, y + 1, wz, (bid if bid else c & ID_MASK) | PLAYER)
+            self.set_cell(wx, y + 1, wz, (bid if bid else c & (ID_MASK | PAINT_CELL)) | PLAYER)
             n += 1
         return n
 
@@ -953,19 +1165,21 @@ class Island:
         return n
 
     # ------------------------------------------------------------------ single layers (caves, floating islands)
-    def put_blocks(self, cols, y, bid):
-        """Put a block at height y in each column, whatever is there now (air, liquid or another block).
-        Cells taken by placed objects are left alone. Returns the count."""
+    def put_blocks(self, cols, y, bid, color=0):
+        """Put a block (in paint colour `color`, 0 = its own) at height y in each column, whatever is there now
+        (air, liquid or another block). Cells taken by placed objects are left alone. Returns the count."""
         if self.cls(bid) != C_SOLID or bid in (AIR, BEDROCK, OBJECT):
             raise EditError('Pick a terrain or building block.')
         if not 1 <= y <= 127:
             raise EditError('Blocks go between Y 1 and Y 127.')
+        new = painted_cell(bid, color)
         n = 0
         for wx, wz in cols:
             c = self.get_cell(wx, y, wz)
-            if c is None or self.cls_table[c & ID_MASK] == C_OBJECT or c & ID_MASK == bid:
+            if c is None or self.cls_table[c & ID_MASK] == C_OBJECT or \
+                    c & (ID_MASK | PAINT_CELL) == new & (ID_MASK | PAINT_CELL):
                 continue
-            self.set_cell(wx, y, wz, bid | PLAYER)
+            self.set_cell(wx, y, wz, new)
             n += 1
         return n
 
@@ -994,7 +1208,8 @@ class Island:
 
     def fill_surface(self, wx, wz, same_height=False, limit=FILL_LIMIT):
         """Bucket fill area: columns joined to (wx, wz) whose ground is the same block, on the same side of the water
-        line (and at the same height when asked). Returns (columns, complete); complete is False past the limit."""
+        line (and at the same height when asked) and, for a painted block, in the same paint colour.
+        Returns (columns, complete); complete is False past the limit."""
         W, H = self.width, self.height
         px_, pz = wx - self.x0, wz - self.z0
         if not (0 <= px_ < W and 0 <= pz < H):
@@ -1004,6 +1219,9 @@ class Island:
         if th[p0] == NO_DATA:
             return [], True
         bid, wet, h0 = fid[p0], th[p0] != fh[p0], fh[p0]
+        get, x0, z0 = self.get_cell, self.x0, self.z0
+        paint = (lambda q: (get(x0 + q % W, fh[q], z0 + q // W) or 0) & PAINT_CELL) if takes_paint(bid) else None
+        p0_paint = paint(p0) if paint else 0
         seen = bytearray(W * H)
         seen[p0] = 1
         stack, out, N = [p0], [], W * H
@@ -1017,19 +1235,20 @@ class Island:
                 if 0 <= q < N and not seen[q]:
                     seen[q] = 1
                     if (fid[q] == bid and th[q] != NO_DATA and (th[q] != fh[q]) == wet
-                            and (not same_height or fh[q] == h0)):
+                            and (not same_height or fh[q] == h0) and (paint is None or paint(q) == p0_paint)):
                         stack.append(q)
         return [(self.x0 + p % W, self.z0 + p // W) for p in out], True
 
     def fill_layer(self, wx, y, wz, limit=LAYER_FILL_LIMIT):
-        """Bucket fill area on one layer: cells at height y joined to (wx, wz) holding the same block (or air).
-        Returns (columns, complete)."""
+        """Bucket fill area on one layer: cells at height y joined to (wx, wz) holding the same block (or air), in
+        the same paint colour. Returns (columns, complete)."""
         c = self.get_cell(wx, y, wz)
         if c is None:
             return [], True
         bid = c & ID_MASK
         if self.cls_table[bid] == C_OBJECT:
             return [], True
+        key = c & (ID_MASK | PAINT_CELL) if takes_paint(bid) else None
         seen = {(wx, wz)}
         stack, out = [(wx, wz)], []
         get = self.get_cell
@@ -1042,7 +1261,7 @@ class Island:
                 if nb not in seen:
                     seen.add(nb)
                     cc = get(nb[0], y, nb[1])
-                    if cc is not None and cc & ID_MASK == bid:
+                    if cc is not None and (cc & ID_MASK == bid if key is None else cc & (ID_MASK | PAINT_CELL) == key):
                         stack.append(nb)
         return out, True
 
@@ -1054,6 +1273,159 @@ class Island:
         bid = c & ID_MASK
         k = self.cls_table[bid]
         return ({C_SOLID: 'block', C_LIQUID: 'liquid', C_OBJECT: 'object'}.get(k, 'empty'), bid)
+
+    # ------------------------------------------------------------------ finding and replacing blocks
+    def block_counts(self, chunks=None):
+        """Counter {block id: cells} of the island, or of some chunks ((cx, cz) pairs, like Zone.chunks). Kept per
+        chunk, so only edited chunks are counted again."""
+        out = Counter()
+        low3 = bytes(v & 7 for v in range(256))
+        for ci, slot in self.alloc:
+            if chunks is not None and (ci & 63, ci >> 6) not in chunks:
+                continue
+            c = self._counts.get(ci)
+            if c is None:
+                o = GRID + slot * CHUNK_BYTES
+                b = bytes(self.d[o:o + CHUNK_BYTES])
+                ids = bytearray(2 * 1024 * 128)
+                ids[0::2], ids[1::2] = b[0::3], b[1::3].translate(low3)
+                a = array.array('H', bytes(ids))
+                if sys.byteorder != 'little':
+                    a.byteswap()
+                c = self._counts[ci] = Counter(a)
+                del c[AIR]
+            out.update(c)
+        return out
+
+    def find_blocks(self, bids, y0=1, y1=None, chunks=None):
+        """Every cell holding one of the block or liquid ids at heights y0 to y1 (None: the look-inside height):
+        {chunk index: mask}, one byte per cell (0xFF = found) in layers of 1024 from height y0 up, each z then x."""
+        y1 = min(127, self.cut if y1 is None else y1)
+        y0 = max(0, y0)
+        hi_lo = {}
+        for b in bids:
+            hi_lo.setdefault(b >> 8 & 7, bytearray(256))[b & 255] = 0xFF
+        tabs = [(bytes(lo), bytes(0xFF if v & 7 == hi else 0 for v in range(256))) for hi, lo in hi_lo.items()]
+        out, n = {}, (y1 - y0 + 1) * 1024
+        if not tabs or n <= 0:
+            return out
+        for ci, slot in self.alloc:
+            if chunks is not None and (ci & 63, ci >> 6) not in chunks:
+                continue
+            o = GRID + slot * CHUNK_BYTES + y0 * PLANE
+            b = bytes(self.d[o:o + n * 3])
+            lo, hi = b[0::3], b[1::3]
+            m = 0
+            for tl, th in tabs:
+                m |= int.from_bytes(lo.translate(tl), 'little') & int.from_bytes(hi.translate(th), 'little')
+            if m:
+                out[ci] = m.to_bytes(n, 'little')
+        return out
+
+    def water_sources(self, chunks=None):
+        """Like find_blocks, all heights up to the look-inside one: the liquid cells that feed water (ponds, springs,
+        waterfalls, lava), without the open sea. Only full cells are in the save (own finding 2026-12-14, three
+        islands: every one has fill 31); the game works out what flows from them. Sea water the player put counts."""
+        sea = (349, 389)
+        rest = [b for b in range(2048) if self.cls_table[b] == C_LIQUID and b not in sea]
+        out = self.find_blocks(rest, 0, None, chunks)
+        player = bytes(0xFF if v & PLAYER >> 16 else 0 for v in range(256))
+        for ci, m in self.find_blocks(sea, 0, None, chunks).items():
+            o = GRID + self.cmap[ci] * CHUNK_BYTES
+            put = bytes(self.d[o:o + len(m) * 3])[2::3].translate(player)
+            k = int.from_bytes(m, 'little') & int.from_bytes(put, 'little')
+            if k:
+                k |= int.from_bytes(out.get(ci, b''), 'little')
+                out[ci] = k.to_bytes(len(m), 'little')
+        return out
+
+    @staticmethod
+    def mask_columns(ci, mask, y0=0):
+        """{(x, z): highest height found} for one chunk's mask from find_blocks (y0: the height its layers start at)."""
+        out, ox, oz = {}, (ci & 63) * 32, (ci >> 6) * 32
+        i = mask.find(b'\xff')
+        left = 1024
+        if mask.count(b'\xff') > 4096:
+            # many: from the top layer down, so each column is settled by its first hit
+            for y in range(len(mask) // 1024 - 1, -1, -1):
+                pl = mask[y * 1024:(y + 1) * 1024]
+                k = pl.find(b'\xff')
+                while k >= 0:
+                    c = (ox + (k & 31), oz + (k >> 5))
+                    if c not in out:
+                        out[c] = y + y0
+                        left -= 1
+                    k = pl.find(b'\xff', k + 1)
+                if not left:
+                    break
+            return out
+        while i >= 0:
+            k = i & 1023
+            out[(ox + (k & 31), oz + (k >> 5))] = (i >> 10) + y0
+            i = mask.find(b'\xff', i + 1)
+        return out
+
+    def _replace_masks(self, src, y0, y1, box, chunks, surface):
+        """find_blocks for replace_blocks: heights y0 to y1, inside box (x0, z0, x1, z1) if given, with surface only
+        the ground block of each column."""
+        if self.cls(src) != C_SOLID or src in (AIR, BEDROCK, OBJECT):
+            raise EditError('Pick a terrain or building block to replace.')
+        if box:
+            x0, z0, x1, z1 = box
+            near = {((ci & 63), (ci >> 6)) for ci, _ in self._chunk_rect(x0, z0, x1, z1)}
+            chunks = near if chunks is None else near & set(chunks)
+        found = self.find_blocks([src], y0, y1, chunks)
+        if not box and not surface:
+            return found
+        out = {}
+        for ci, m in found.items():
+            ox, oz = (ci & 63) * 32, (ci >> 6) * 32
+            keep = bytearray(len(m))
+            for k in range(1024):
+                wx, wz = ox + (k & 31), oz + (k >> 5)
+                if box and not (x0 <= wx <= x1 and z0 <= wz <= z1):
+                    continue
+                if surface:
+                    col = self.column(wx, wz)
+                    if col and y0 <= col[2] and (col[2] - y0) * 1024 + k < len(m):
+                        keep[(col[2] - y0) * 1024 + k] = 0xFF
+                else:
+                    keep[k::1024] = b'\xff' * (len(m) // 1024)
+            r = int.from_bytes(m, 'little') & int.from_bytes(keep, 'little')
+            if r:
+                out[ci] = r.to_bytes(len(m), 'little')
+        return out
+
+    def count_replace(self, src, y0=1, y1=127, box=None, chunks=None, surface=False):
+        """How many blocks replace_blocks would change."""
+        return sum(m.count(b'\xff') for m in self._replace_masks(src, y0, y1, box, chunks, surface).values())
+
+    def replace_blocks(self, src, dst, y0=1, y1=127, box=None, chunks=None, surface=False):
+        """Turn every block src into dst: at heights y0 to y1, inside box (x0, z0, x1, z1) and chunks if given, with
+        surface only the ground block of each column. A painted block keeps its colour if the new one takes paint,
+        and everything keeps whether the player placed it. Returns the count."""
+        if self.cls(dst) != C_SOLID or dst in (AIR, BEDROCK, OBJECT):
+            raise EditError('Pick a terrain or building block to put instead.')
+        if src == dst:
+            return 0
+        n, paint = 0, 0xF8 if takes_paint(dst) else 0
+        low = bytes((dst & 255,))
+        mid = bytes(v & paint | dst >> 8 & 7 for v in range(256))
+        for ci, m in self._replace_masks(src, y0, y1, box, chunks, surface).items():
+            base = GRID + self.cmap[ci] * CHUNK_BYTES + y0 * PLANE
+            i = m.find(b'\xff')
+            while i >= 0:
+                # one row of cells at a time (at most 1023, so it stays shorter than a whole layer)
+                j = m.find(b'\0', i, i + 1023)
+                end = (i | 1023) + 1
+                j = min(end, i + 1023, len(m)) if j < 0 else min(end, j)
+                o, k = base + i * 3, j - i
+                new = bytearray(self.d[o:o + k * 3])
+                new[0::3], new[1::3] = low * k, new[1::3].translate(mid)
+                self._put(o, bytes(new))
+                n += k
+                i = m.find(b'\xff', j)
+        return n
 
     def _chunk_rect(self, x0, z0, x1, z1):
         """(chunk index, slot) for allocated chunks overlapping a world rectangle (inclusive)."""
@@ -1122,34 +1494,33 @@ class Island:
 
     # ------------------------------------------------------------------ object edits
     def _rec(self, i):
-        return struct.unpack_from('<IIII', self.d, PART_POOL + i * 16)
+        return struct.unpack_from('<IIII', self.d, self.L.part_pool + i * 16)
 
     def _set_rec(self, i, rec):
-        self._put(PART_POOL + i * 16, struct.pack('<IIII', *rec))
+        self._put(self.L.part_pool + i * 16, struct.pack('<IIII', *rec))
 
     def _point(self, h):
-        return struct.unpack_from('<I', self.d, POINTS + h * 4)[0]
+        return struct.unpack_from('<I', self.d, self.L.points + h * 4)[0]
 
     def _set_point(self, h, v):
-        self._put(POINTS + h * 4, struct.pack('<I', v))
+        self._put(self.L.points + h * 4, struct.pack('<I', v))
 
     def _relink(self, chunks):
-        """Rewrite the per-chunk links (previous record in the same chunk) for the given chunks."""
+        """Rewrite the per-chunk links (previous record in the same chunk, in handle order) for the given chunks."""
         chunks = set(chunks)
         if not chunks:
             return
-        n, last = self.count(), {}
-        for i in range(1, n):
-            link, loc, st, ex = self._rec(i)
-            h = (st >> 4) & 0xFFFFF
-            if not loc & 0xFFF or h >= n or self._point(h) >> 12 != i:
+        last = {}
+        for h in range(1, self.count()):
+            pt = self._point(h)
+            i, ch = pt >> 12, pt & 0xFFF
+            if ch not in chunks:
                 continue
-            ch = self._point(h) & 0xFFF
-            if ch in chunks:
-                want = last.get(ch, FREE_LINK)
-                if link != want:
-                    self._set_rec(i, (want, loc, st, ex))
-                last[ch] = i
+            link, loc, st, ex = self._rec(i)
+            want = last.get(ch, FREE_LINK)
+            if link != want:
+                self._set_rec(i, (want, loc, st, ex))
+            last[ch] = i
 
     def template_for(self, var):
         return self.templates.get(var)
@@ -1246,51 +1617,37 @@ class Island:
             self.set_cell(wx, wy, wz, self._fill_for(wx, wy, wz))
         return tpl
 
-    def _parked(self, j):
-        """Handle parked in free record j (index at or past the count), initialising never-used records."""
-        link, loc, st, ex = self._rec(j)
-        h = (st >> 4) & 0xFFFFF
-        if h and self._point(h) >> 12 == j:
-            return h
-        if not st and not loc and j and self._point(j) in (0, j << 12) and j not in self.by_handle:
-            # the game never initialised this record: its handle is its index
-            self._set_rec(j, (FREE_LINK, 0, j << 4, 0))
-            self._set_point(j, j << 12)
-            return j
-        return None
+    def _heal(self):
+        """Holes whose chunk does not exist crash the game; versions up to 1.10.3 could write them when adding to an
+        island with holes. Give them a real chunk."""
+        for h in self._lost():
+            if self._rec(self._point(h) >> 12)[1] & 0xFFF:
+                raise EditError('The object list of this island is not in a shape the editor understands.')
+            self._set_point(h, (self._point(h) & ~0xFFF) | self.alloc[0][0])
 
-    def _swap_handles(self, i, j):
-        """Exchange the handles of records i and j (keeping each handle's chunk bits)."""
-        ri, rj = self._rec(i), self._rec(j)
-        hi, hj = (ri[2] >> 4) & 0xFFFFF, (rj[2] >> 4) & 0xFFFFF
-        ci, cj = self._point(hi) & 0xFFF, self._point(hj) & 0xFFF
-        self._set_rec(i, (ri[0], ri[1], (ri[2] & ~0xFFFFF0) | hj << 4, ri[3]))
-        self._set_rec(j, (rj[0], rj[1], (rj[2] & ~0xFFFFF0) | hi << 4, rj[3]))
-        self._set_point(hj, (i << 12) | cj)
-        self._set_point(hi, (j << 12) | ci)
-
-    def _find_parked(self, n, want_low, start=None):
-        """Index of a free record (at or past the count n) whose handle is below n (want_low) or not."""
-        for j in range(start if start is not None else n, min(PART_CAP, n + 200000)):
-            h = self._parked(j)
-            if h is not None and (h < n) == want_low:
-                return j
-        return None
-
-    def _normalize(self):
-        """Holes below the count must hold handles at or above it, live records handles below it."""
-        n = self.count()
-        for i in range(1, n):
-            link, loc, st, ex = self._rec(i)
-            h = (st >> 4) & 0xFFFFF
-            if self._point(h) >> 12 != i:
+    def _fix_solid(self):
+        """Versions up to 1.10.3 placed objects of a type the island did not have yet as not solid (kind 4), so
+        the player walked through them. Make the editor's own objects solid where the game would: cells marked as
+        placed by the player, no player-placed flag, kind without the solid bit. Never takes solidity away."""
+        if self._objs_dirty:
+            self._read_objects()
+        fixed = False
+        for o in self.objects:
+            if o.kind & 2 or o.flags & 2 or not solid(o.var):
                 continue
-            hole = not loc & 0xFFF
-            if hole and h < n:
-                j = self._find_parked(n, want_low=False)
-                if j is None:
-                    raise EditError('No spare object handles left on this island.')
-                self._swap_handles(i, j)
+            c = self.get_cell(o.x, o.y, o.z)
+            if c is None or not c & PLAYER:
+                continue
+            link, loc, st, ex = self._rec(o.index)
+            self._set_rec(o.index, (link, loc, st | 2, ex))
+            fixed = True
+        if fixed:
+            self._read_objects()
+
+    def _lost(self):
+        """Handles the game loads that point at a chunk the island does not have."""
+        pts = struct.unpack_from(f'<{max(0, self.count())}I', self.d, self.L.points)
+        return [h for h in range(1, len(pts)) if self.cmap[pts[h] & 0xFFF] == 0xFFFF]
 
     def add_object(self, var, x, y, z, d, like=None, exact=False, state=None, tpl=None):
         """Place a new object at the end of the pool. Kind and extra state come from `state` (kind, flags, extra),
@@ -1311,61 +1668,60 @@ class Island:
             if like is None:
                 like = next((o for o in self.objects if o.var == var), None)
             kind, flags, extra = (like.kind, like.flags if exact else like.flags & 0x0F, like.extra) if like else (4, 0, 0)
+        kind = kind & ~2 | (2 if solid(var) else 0)
         if tpl is not None:
             self._learn_template(var, tpl)
-        # the new record sits at index n and needs a handle the game will load: at most n (count becomes n + 1)
-        h = self._parked(n)
-        if h is None or h > n:
-            j = self._find_parked(n + 1, want_low=True, start=n + 1)
-            if j is not None and self._parked(j) <= n:
-                if h is None:
-                    raise EditError('The object list of this island is not in a shape the editor understands.')
-                self._swap_handles(n, j)
-            else:
-                # handle n may sit on a hole; take it from there
-                k = next((i for i in range(1, n) if (self._rec(i)[2] >> 4) & 0xFFFFF == n
-                          and not self._rec(i)[1] & 0xFFF), None)
-                if k is None or h is None:
-                    raise EditError('No free object handle on this island.')
-                self._swap_handles(n, k)
-            h = (self._rec(n)[2] >> 4) & 0xFFFFF
+        mark = len(self._op)
+        h = self._append(var, x, y, z, d, kind, flags, extra)
+        self._write_cells(var, x, y, z, d, tpl if tpl is not None else self.templates.get(var))
+        self._relink([(z >> 5) * 64 + (x >> 5)])
+        self._read_objects()
+        try:
+            self.records.add(self.by_handle[h])
+        except EditError:
+            self._take_back(mark)
+            raise
+        if self._objs_dirty:
+            self._read_objects()
+        return h
+
+    def _append(self, var, x, y, z, d, kind, flags, extra):
+        """A new object record, without its cells and the checks add_object makes. Returns the handle."""
+        self._heal()
+        n = self.count()
+        if n + 1 >= PART_CAP:
+            raise EditError('This island has no room for more objects.')
+        # the new object takes the first free handle, n, and the record that handle holds
+        h, i = n, self._point(n) >> 12 or n
+        st = self._rec(i)[2] if i < PART_CAP else 0
+        if i >= PART_CAP or st and (st >> 4) & 0xFFFFF != h or \
+                i in {p >> 12 for p in struct.unpack_from(f'<{n}I', self.d, self.L.points)}:
+            raise EditError('The object list of this island is not in a shape the editor understands.')
         ch = (z >> 5) * 64 + (x >> 5)
         loc = var | (x & 31) << 13 | y << 18 | (z & 31) << 25 | (d & 3) << 30
-        self._set_rec(n, (FREE_LINK, loc, kind | h << 4 | flags << 24, extra))
-        self._set_point(h, (n << 12) | ch)
-        self._put(PART_COUNT, struct.pack('<i', n + 1))
-        self._normalize()
-        self._write_cells(var, x, y, z, d, tpl if tpl is not None else self.templates.get(var))
-        self._relink([ch])
-        self._read_objects()
+        self._set_rec(i, (FREE_LINK, loc, kind | h << 4 | flags << 24, extra))
+        self._set_point(h, (i << 12) | ch)
+        self._put(self.L.part_count, struct.pack('<i', n + 1))
         return h
 
     def remove_object(self, handle):
-        """Remove an object the way the game does: its record becomes a hole in place, nothing else moves."""
+        """Remove an object: its record becomes a hole in place, nothing else moves."""
         o = self.by_handle.get(handle)
         if not o:
             raise EditError('That object is already gone.')
+        self.records.check_removable(o)
         self._clear_cells(o)
-        n = self.count()
-        i = o.index
-        if i == n - 1:
-            # the last record: just shrink the count; the record keeps the freed handle past the end
-            self._set_rec(i, (FREE_LINK, 0, handle << 4, 0))
-            self._set_point(handle, (i << 12) | o.chunk)
-            self._put(PART_COUNT, struct.pack('<i', n - 1))
-            self._normalize()
-        else:
-            j = self._find_parked(n, want_low=False)
-            if j is None:
-                raise EditError('No spare object handles left on this island.')
-            self._set_rec(i, (FREE_LINK, 0, handle << 4, 0))
-            self._swap_handles(i, j)          # the hole gets the spare handle, record j keeps the freed one
-            hs = (self._rec(i)[2] >> 4) & 0xFFFFF
-            self._set_point(hs, (i << 12) | o.chunk)
-            self._set_rec(j, (FREE_LINK, 0, handle << 4, 0))
-            self._set_point(handle, (j << 12) | o.chunk)
+        self.records.release(o)
+        self._hole(o)
         self._relink([o.chunk])
         self._read_objects()
+
+    def _hole(self, o):
+        """Empty an object's record. Its handle and chunk stay: the game still loads this entry, as nothing."""
+        self._heal()
+        self._set_rec(o.index, (FREE_LINK, 0, o.handle << 4, 0))
+        if o.handle == self.count() - 1:
+            self._put(self.L.part_count, struct.pack('<i', o.handle))
 
     def move_objects(self, moves):
         """moves: [(handle, x, y, z, dir)]. All or nothing."""
@@ -1398,6 +1754,7 @@ class Island:
             self._set_point(o.handle, (o.index << 12) | ch)
             chunks.update((o.chunk, ch))
             self._write_cells(o.var, x, y, z, d, tpl)
+        self.records.move({(o.x, o.y, o.z): (x, y, z) for o, x, y, z, _ in objs})
         self._relink(chunks)
         self._read_objects()
 

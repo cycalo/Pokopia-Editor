@@ -332,11 +332,10 @@ class App(QMainWindow):
         tcol.addWidget(self.h_sub)
         lay.addLayout(tcol, 1)
         self.b_open = W.button('Open', T.G['open'], self.open_dialog, tip='Open another save (Ctrl+O)')
-        self.b_undo = W.button('', T.G['undo'], self.undo, tip='Undo (Ctrl+Z)')
-        self.b_redo = W.button('', T.G['redo'], self.redo, tip='Redo (Ctrl+Y)')
-        self.b_save = W.button('Save', T.G['save'], self.save_inplace, accent=True,
-                               tip='Overwrite the open save (Ctrl+S). A full backup of the folder is made first.')
-        self.b_save.setMinimumWidth(96)
+        self.b_undo = W.button('Undo', T.G['undo'], self.undo)
+        self.b_redo = W.button('Redo', T.G['redo'], self.redo)
+        self.b_save = W.button('Save', T.G['save'], self.save_inplace, accent=True)
+        self.b_save.setMinimumWidth(112)
         # the rarer ways to save live in a menu next to Save
         self.b_savemenu = W.button('', T.G['down'], None, tip='More ways to save')
         m = QMenu(self.b_savemenu)
@@ -346,6 +345,9 @@ class App(QMainWindow):
         m.addAction(T.glyph_icon(T.G['refresh']), 'Reload from disk   F5', self.reload)
         self.b_savemenu.setMenu(m)
         self.b_savemenu.setStyleSheet('QPushButton::menu-indicator { width: 0; image: none; }')
+        for b in (self.b_open, self.b_undo, self.b_redo, self.b_save, self.b_savemenu):
+            b.setProperty('big', 'true')
+            b.setIconSize(QSize(18, 18))
         lay.addWidget(self.b_open, 0, Qt.AlignVCenter)
         lay.addSpacing(6)
         for b in (self.b_undo, self.b_redo):
@@ -466,8 +468,20 @@ class App(QMainWindow):
         n = len(self.save.order) if self.save else 0
         self.b_save.setEnabled(edited)
         self.b_save.setText(f'Save  ·  {n}' if edited and n else 'Save')
+        # Save stands out only while there is something to save
+        if self.b_save.property('accent') != ('true' if edited else 'false'):
+            self.b_save.setProperty('accent', 'true' if edited else 'false')
+            self.b_save.setIcon(T.glyph_icon(T.G['save'], 'onaccent' if edited else 'text', 18))
+            self.b_save.style().unpolish(self.b_save)
+            self.b_save.style().polish(self.b_save)
+        self.b_save.setToolTip((f'{n} unsaved edit{"s" if n != 1 else ""}: write them to the save (Ctrl+S).\n'
+                                if edited else 'Nothing to save yet (Ctrl+S).\n')
+                               + 'A full backup of the folder is made first.')
         self.b_undo.setEnabled(bool(self.save and self.save.order))
         self.b_redo.setEnabled(bool(self.save and self.save.redo_order))
+        for b, what, key, label in ((self.b_undo, 'Undo', 'Ctrl+Z', self.save and self.save.next_undo()),
+                                    (self.b_redo, 'Redo', 'Ctrl+Y', self.save and self.save.next_redo())):
+            b.setToolTip(f'{what}: {label} ({key})' if label else f'{what} ({key})')
         for b in (self.b_undo, self.b_redo, self.b_save, self.b_savemenu):
             b.setVisible(bool(c))       # nothing to undo or save before a save is open
         self.st_dot.setVisible(bool(c))

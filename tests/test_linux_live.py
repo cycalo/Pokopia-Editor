@@ -1,5 +1,6 @@
 """Linux live memory (Transform from the Mods page): reads and writes a child process that looks like the game.
 Written by frinimini (see CREDITS.md). Run on Linux: .build-venv/bin/python -m unittest discover -s tests -t . -v"""
+import copy
 import hashlib
 import os
 import struct
@@ -26,28 +27,30 @@ sys.stdin.readline()
                               stdout=subprocess.PIPE, text=True) as child:
             try:
                 self.assertEqual(child.stdout.readline().strip(), 'ready')
-                with patch.object(live, 'HEAD_SHA256', hashlib.sha256(b'T' * 0x100).hexdigest()):
+                build = copy.copy(next(b for b in live.BUILDS if b.game == '2.0.x'))  # the stand-in's offsets
+                build.head = hashlib.sha256(b'T' * 0x100).hexdigest()
+                with patch.object(live, 'BY_HEAD', {build.head: build}):
                     game = live._attach_linux(child.pid, 'lichii')
                     self.assertIsNotNone(game)
                     try:
                         self.assertTrue(game.alive())
-                        game.select(25, 7)
-                        self.assertEqual(game.u16(game.main + live.SELECTED), 25)
-                        self.assertEqual(game.u16(game.main + live.POSITION), 7)
+                        self.assertIs(game.build, build)
+                        game.select(25)
+                        self.assertEqual(game.u16(game.main + build.selected), 25)
                         with self.assertRaisesRegex(live.LiveError, 'Load into the world'):
                             game.transform(25)
                         holder = game.main + 0x3800000
                         player = game.main + 0x3900000
-                        game.write(game.main + live.PLAYER_PTR, struct.pack('<Q', holder))
-                        game.write(holder + 0x30, struct.pack('<Q', player))
+                        game.write(game.main + build.player_ptr, struct.pack('<Q', holder))
+                        game.write(holder + build.player, struct.pack('<Q', player))
                         game.transform(25)
-                        self.assertEqual(game.u16(game.main + live.FORM), 25)
-                        self.assertEqual(game.u16(player + live.P_DESIRED), 25)
-                        self.assertEqual(game.u16(player + live.P_ANIM), live.ANIM_TRANSFORM)
-                        self.assertEqual(game.read(player + live.P_GO, 1), b'\x01')
+                        self.assertEqual(game.u16(game.main + build.form), 25)
+                        self.assertEqual(game.u16(player + build.desired), 25)
+                        self.assertEqual(game.u16(player + build.anim), live.ANIM_TRANSFORM)
+                        self.assertEqual(game.read(player + build.go, 1), b'\x01')
                         game.transform(0)
-                        self.assertEqual(game.u16(game.main + live.FORM), 0)
-                        self.assertEqual(game.u16(player + live.P_DESIRED), live.HUMAN)
+                        self.assertEqual(game.u16(game.main + build.form), 0)
+                        self.assertEqual(game.u16(player + build.desired), live.HUMAN)
                     finally:
                         game.close()
                 self.assertIsNone(live._attach_linux(child.pid, 'lichii'))

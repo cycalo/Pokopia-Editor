@@ -1,14 +1,15 @@
 """The Island Map's 3D help: a 'Try the 3D view' callout the first time the map opens, and a step-by-step tour of
 the 3D editor (offered the first time the 3D view opens, and any time from the Tutorial button above the map).
 
-The tour floats a card over the map page and rings the part of the screen each step is about. Steps that can be
+The tour floats a card over the map page, rings the part of the screen each step is about and dims the rest until the
+step is done. Steps that can be
 tried say so, and tick themselves off when the user does it (turning the camera, selecting an object...). Nothing in
 the tour edits the island. Settings keys: 'hint_3d_seen', 'tour3d_offered'.
 """
 import math
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -116,46 +117,82 @@ class Callout(QFrame):
 
 # ---------------------------------------------------------------- tour
 class Spotlight(QWidget):
-    """Rings drawn round the widgets a step is about. Lets every click through."""
+    """Points out the widgets a step is about: a ring that flashes, and the rest of the window dimmed until the step is
+    done. Lies over the whole window and lets every click through."""
+    DIM = 165
 
     def __init__(self, page):
         super().__init__(page)
         self.page = page
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_NoSystemBackground)
-        self.targets, self.phase, self._last = [], 0.0, QRect()
+        self.targets, self.phase, self._last = [], 0.0, None
+        self.keep = None                    # the tour's card: never dimmed
+        self.calling = False                # the step waits for the user: dim the rest and flash
+        self.dim = 0.0
         self.hide()
 
+    def cover(self):
+        """Over the whole window (the side bar and the Save buttons too), above everything in it."""
+        root = self.page.app.centralWidget()
+        if root is not None and self.parentWidget() is not root:
+            self.setParent(root)
+        self.setGeometry(self.parentWidget().rect())
+
+    def rect_in(self, w, m=0):
+        host = self.parentWidget()
+        return QRect(w.mapTo(host, QPoint(0, 0)), w.size()).adjusted(-m, -m, m, m)
+
     def rects(self):
-        out = []
-        for w in self.targets:
-            if w is not None and w.isVisible():
-                out.append(QRect(w.mapTo(self.page, QPoint(0, 0)), w.size()).adjusted(-6, -6, 6, 6))
-        return out
+        return [self.rect_in(w, 5) for w in self.targets if w is not None and w.isVisible()]
 
     def tick(self):
-        self.phase += 0.15
-        self.setGeometry(self.page.rect())
+        self.phase += 0.19
+        if self.parentWidget().rect() != self.geometry():
+            self.setGeometry(self.parentWidget().rect())
         rs = self.rects()
-        area = QRect()
+        goal = 1.0 if self.calling and rs else 0.0
+        dim = self.dim + max(-0.2, min(0.2, goal - self.dim))
+        state = (rs, self.rect_in(self.keep) if self.keep else None, dim)
+        if state != self._last:
+            self.dim, self._last = dim, state
+            return self.update()
+        area = QRegion()                    # nothing moved: only the rings need drawing again
         for r in rs:
-            area = area.united(r.adjusted(-8, -8, 8, 8))
-        self.update(area.united(self._last))
-        self._last = area
+            area += QRegion(r.adjusted(-20, -20, 20, 20)) - QRegion(r.adjusted(8, 8, -8, -8))
+        self.update(area)
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        rs = self.rects()
+        if self.dim > 0:
+            shade = QPainterPath()
+            shade.addRect(QRectF(self.rect()))
+            for r in rs:
+                hole = QPainterPath()
+                hole.addRoundedRect(QRectF(r), 12, 12)
+                shade -= hole
+            if self.keep is not None and self.keep.isVisible():
+                hole = QPainterPath()
+                hole.addRoundedRect(QRectF(self.rect_in(self.keep)), 16, 16)
+                shade -= hole
+            p.fillPath(shade, QColor(0, 0, 0, int(self.DIM * self.dim)))
         acc = QColor(T.P['accent'])
-        pulse = 0.5 + 0.5 * math.sin(self.phase)
-        for r in self.rects():
-            for i, a in ((6, 25), (4, 45), (2, 70)):
+        beat = 0.5 + 0.5 * math.sin(self.phase)
+        p.setBrush(Qt.NoBrush)
+        for r in rs:
+            if self.calling:
+                # a ring running outwards, then the edge itself flashing
+                t = (self.phase / (2 * math.pi)) % 1.0
                 c = QColor(acc)
-                c.setAlpha(int(a * (0.6 + 0.4 * pulse)))
-                p.setPen(QPen(c, i))
-                p.setBrush(Qt.NoBrush)
-                p.drawRoundedRect(QRectF(r), 12, 12)
-            p.setPen(QPen(acc, 2))
+                c.setAlpha(int(230 * (1 - t)))
+                p.setPen(QPen(c, 4))
+                g = 15 * t
+                p.drawRoundedRect(QRectF(r).adjusted(-g, -g, g, g), 12 + g, 12 + g)
+                p.setPen(QPen(T.mix('accent', QColor('#ffffff'), 0.75 * beat), 3 + 1.5 * beat))
+            else:
+                p.setPen(QPen(acc, 2))
             p.drawRoundedRect(QRectF(r), 12, 12)
 
 
@@ -346,6 +383,7 @@ class Tour3D(QObject):
         self.page = page
         self.spot = Spotlight(page)
         self.card = TourCard(page, self.stop)
+        self.spot.keep = self.card
         self.card.back.clicked.connect(lambda: self.go(self.i - 1))
         self.card.next.clicked.connect(self._next)
         self.timer = QTimer(self, interval=60, timeout=self._tick)
@@ -380,10 +418,14 @@ class Tour3D(QObject):
         return [
             dict(title='Welcome to the 3D editor', intro='Every map tool works here too. Try each step, or press Next.',
                  rows=[dict(keys=['Ctrl', 'Z'], combo=True, text='Undo any edit'),
-                       dict(ui=['Save'], text='Nothing changes until you save'),
+                       dict(ui=['Save'], text='Nothing changes until you save')],
+                 targets=lambda: [pg.views]),
+            dict(title='3D settings', intro='Click View in the bar above the map.',
+                 rows=[dict(ui=['Time of day'], text='Morning to evening light'),
                        dict(ui=['Game models'], text='Show real 3D models'),
-                       dict(ui=['Game files…'], text='Find them if none show')],
-                 targets=lambda: [pg.views, pg.rows3d['models_on'], pg.models_btn]),
+                       dict(ui=['Game files…'], text='Find them if none show'),
+                       dict(ui=['Screenshot…'], text='Save a picture of the view')],
+                 check=lambda: pg.view_panel.isVisible(), targets=lambda: [pg.view_btn]),
             dict(title='Turn the camera',
                  rows=[dict(mouse='LR', act='Both + drag', text='Turn the camera'),
                        dict(mouse='L', act='Left drag', text='Also turns, on empty ground')],
@@ -405,25 +447,22 @@ class Tour3D(QObject):
                  rows=[dict(mouse='L', act='Left click', text='Select an object'),
                        dict(mouse='L', act='Left drag', text='Move it'),
                        dict(mouse='R', act='Right click', text='Grab or copy it'),
+                       dict(keys=['←', '↑', '→', '↓'], text='Move it one block'),
                        dict(keys=['Shift'], mouse='L', act='drag', text='Select many in a box')],
-                 check=lambda: bool(pg.selection), targets=lambda: [pg.tool_btns['select']],
+                 check=lambda: bool(pg.selection), targets=lambda: [pg.tool_btns['select'], pg.views],
                  setup=lambda: pg.tool != 'select' and pg.set_tool('select')),
-            dict(title='Build with blocks', intro='Pick a block on the right first.',
-                 rows=[dict(keys=['B'], text='Open Paint ground'),
+            dict(title='Build with blocks',
+                 rows=[dict(keys=['B'], text='Open Paint, or click it on the left'),
+                       dict(act='Then', text='Pick a block from the list'),
                        dict(mouse='L', act='Left click', text='Put a block on the face you click'),
                        dict(mouse='R', act='Right click', text='Remove a block'),
                        dict(keys=['Ctrl', 'Z'], combo=True, text='Undo')],
-                 check=lambda: pg.tool == 'paint', targets=lambda: [pg.tool_btns['paint'], pg.op3d_seg]),
+                 check=lambda: pg.tool == 'paint', targets=lambda: [pg.tool_btns['paint']] if pg.tool != 'paint' else [pg.block_grid, pg.op3d_seg]),
             dict(title='Look inside',
                  rows=[dict(ui=['Look inside'], text='Hide everything above a height'),
                        dict(ui=['One layer'], text='Build at one exact height'),
                        dict(keys=['PgUp', 'PgDn'], text='Change that height')],
                  check=lambda: pg.view_mode != 'all' or pg.pick_cut, targets=lambda: [pg.height_bar]),
-            dict(title='3D settings',
-                 rows=[dict(ui=['Time of day'], text='Morning to evening light'),
-                       dict(ui=['Game models'], text='Real models from your game files'),
-                       dict(ui=['Screenshot'], text='Save a picture of the view')],
-                 targets=lambda: [pg.card3d]),
             dict(title="You're ready",
                  rows=[dict(ui=['Tutorial'], text='Replay this tour any time'),
                        dict(keys=['F1'], text='See every shortcut')],
@@ -447,7 +486,7 @@ class Tour3D(QObject):
         c.back.setText('Not now')
         c.back.show()
         c.next.setText('Start tour')
-        self.spot.targets = []
+        self.spot.targets, self.spot.calling = [], False
         self._show()
 
     def start(self):
@@ -477,6 +516,7 @@ class Tour3D(QObject):
         last = self.i == len(self.steps) - 1
         c.next.setText('Finish' if last else 'Next')
         self.spot.targets = st['targets']() if st.get('targets') else []
+        self.spot.calling = bool(st.get('check'))
         self._show()
 
     def _next(self):
@@ -489,6 +529,7 @@ class Tour3D(QObject):
     def _show(self):
         self.card.adjustSize()
         self.card.show()
+        self.spot.cover()
         self.spot.show()
         self.page.hint.hide()          # the card says what to do; the hint line would sit under it
         self.place()
@@ -500,6 +541,7 @@ class Tour3D(QObject):
     def stop(self):
         self.mode = None
         self.timer.stop()
+        self.spot.dim, self.spot.calling = 0.0, False
         self.card.hide()
         self.spot.hide()
         self.page.hint.show()
@@ -507,6 +549,9 @@ class Tour3D(QObject):
     def _tick(self):
         if not self.page.mode3d:
             return self.stop()
+        if not self.page.isVisible():
+            return self.spot.hide()         # another page of the editor: the tour waits
+        self.spot.show()
         st = self.steps[self.i] if self.mode == 'tour' else {}
         chk = st.get('check')
         if chk and not self.done and self.base is not None:
@@ -517,6 +562,8 @@ class Tour3D(QObject):
             if ok:
                 self.done = True
                 self.card.set_status('✓  Done', True)
+                self.spot.calling = False
+                self.spot.targets = st['targets']()      # what to use next (the block list once Paint is open)
         self.place()
         self.spot.tick()
 
@@ -527,6 +574,6 @@ class Tour3D(QObject):
         tl = host.mapTo(pg, QPoint(0, 0))
         c.adjustSize()
         c.move(tl.x() + 14, tl.y() + host.height() - c.height() - 14)
-        self.spot.setGeometry(pg.rect())
-        self.spot.raise_()
+        self.spot.cover()
         c.raise_()
+        self.spot.raise_()

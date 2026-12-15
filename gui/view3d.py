@@ -57,6 +57,16 @@ def _lin(c):
     return tuple((v / 255.0) ** 2.2 for v in c)
 
 
+def _paint_base(bid, faces):
+    """(1 for a block that takes paint else 0, paint blend 0-200): the blend picks the game's shade for the block from
+    its side texture (pokopia_island.paint_blend: dark, mid or light block). Building blocks (walls, floors,
+    pillars) keep a paint colour 1-18 in cell bits 11-15."""
+    if not faces or not pi.takes_paint(bid):
+        return 0, 0
+    lum, contrast = m3.paint_stats(faces[1])
+    return 255, round(pi.paint_blend(lum, contrast) * 100)
+
+
 _SHADER_CACHE = {}
 
 
@@ -283,6 +293,7 @@ class View3D(QRhiWidget):
         self._mouse = None                     # last pointer position over the view
         self._was_moving = False
         self._previews, self._prev_dirty, self._prev_count = b'', False, 0
+        self._marks = b''                      # boxes that stay: search matches, water sources (set_marks)
         self.ocean = True
         self.turntable = False
         self._press = None
@@ -457,7 +468,7 @@ class View3D(QRhiWidget):
         self.isl = self.zone = None
         self.meshes, self.objects = {}, None
         self._geo_dirty = self._obj_dirty = True
-        self._previews, self._prev_dirty = b'', True
+        self._previews, self._marks, self._prev_dirty = b'', b'', True
         self._pending, self._pending_obj = set(), False
         self.tag.hide()
         self.loading = False
@@ -484,6 +495,17 @@ class View3D(QRhiWidget):
             self._place_tag()
         else:
             self.tag.hide()
+
+    def set_marks(self, boxes):
+        """Boxes that stay until the next call: [(x, y, z, w, h, d, (r, g, b))] in world cells. Like the previews they
+        show faintly through whatever hides them."""
+        ox, oz = self.origin
+        pack, e = GHOST.pack, 0.03             # a little bigger than the block, so its faces do not flicker
+        data = b''.join([pack(x - ox - e, y - e, z - oz - e, w + 2 * e, h + 2 * e, d + 2 * e, *c, 95, *c, 255)
+                         for x, y, z, w, h, d, c in boxes[:MAX_GHOSTS]])
+        if data != self._marks:
+            self._marks, self._prev_dirty = data, True
+            self.update()
 
     def _place_tag(self):
         if self.tag.isVisible() and self._mouse is not None:
@@ -541,7 +563,7 @@ class View3D(QRhiWidget):
             self._slots[b] = slot
             if slot:
                 self._new_tex.append((slot, faces))
-            self._lut_set(b, slot)
+            self._lut_set(b, slot, *_paint_base(b, faces))
         for m in batch:
             if m.version >= self._cver.get(m.ci, 0):
                 self.meshes[m.ci] = m
@@ -562,12 +584,19 @@ class View3D(QRhiWidget):
                 o1, o2 = (2048 + bid) * 4, (4096 + bid) * 4
                 lut[o1:o1 + 4] = bytes(sh) + b'\xff'
                 lut[o2:o2 + 4] = bytes(dp) + b'\xff'
+        # row 3: the game's shades of each paint colour (sRGB) for painted blocks: column 3 at n, column 4 at 32 + n
+        for n in pi.PAINT_MID:
+            for x, v in ((n, pi.PAINT_MID[n]), (32 + n, pi.PAINT_DEEP[n])):
+                o = (3 * 2048 + x) * 4
+                lut[o:o + 4] = bytes(pi._rgb(v)) + b'\xff'
         self._lut_dirty = True
 
-    def _lut_set(self, bid, slot):
+    def _lut_set(self, bid, slot, paint_base=0, blend=0):
+        """Row 0: the block's texture layer; in blue its paint blend (0 dark .. 100 mid .. 200 light block), in alpha
+        255 when it takes paint (0: it does not)."""
         o = bid * 4
         layer = slot * 3
-        self._lut[o:o + 4] = bytes((layer & 255, layer >> 8, 1, 0))
+        self._lut[o:o + 4] = bytes((layer & 255, layer >> 8, blend, paint_base))
         self._lut_dirty = True
 
     # ------------------------------------------------------------------ camera helpers
@@ -1174,7 +1203,8 @@ class View3D(QRhiWidget):
             self._obj_counts = (nb, nc)
         if self._prev_dirty:
             self._prev_dirty = False
-            self._prev_count = self._upload_buf(rhi, rub, 'p', self._previews) // GHOST.size
+            data = (self._previews + self._marks)[:MAX_GHOSTS * GHOST.size]
+            self._prev_count = self._upload_buf(rhi, rub, 'p', data) // GHOST.size
         if self._cap_dirty and self.isl and self.cut < 127:
             self._cap_dirty = False
             data, w, d = m3.cut_layer(self.isl, self.zone, self.cut)

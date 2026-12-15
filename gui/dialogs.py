@@ -211,13 +211,15 @@ class ShortcutSheet(Dialog):
                      ('Del', 'Empty the selected slots'), ('+ / −', 'Change the amount'),
                      ('Ctrl+C / Ctrl+V', 'Copy / paste slots')]),
             ('Island Map', [(sc, name) for _, name, sc in TOOLS] + [
-                ('3', '2D map / 3D view'), ('L', 'Look inside / all heights'), ('PgUp / PgDn', 'Layer up / down'),
+                ('3', '2D map / 3D view'), ('L', 'One layer / all heights'), ('PgUp / PgDn', 'Layer up / down'),
+                ('Ctrl+F', 'Find on the map (Enter: next, Esc: stop)'),
                 ('[ / ]', 'Smaller / bigger brush'), ('R', 'Turn (placing, habitats, selection)'),
                 ('Del', 'Remove the selection'), ('G', 'Selection onto the ground'),
-                ('Ctrl+D', 'Duplicate the selection'), ('Arrows', 'Move the selection one block'),
+                ('Ctrl+D', 'Duplicate the selection'), ('Arrows', 'Move the selection one block (3D: as you look at it)'),
                 ('Ctrl+C / X / V', 'Copy, cut, paste a build'), ('Esc', 'Back to Select / clear the selection'),
                 ('+ / − / 0', 'Zoom in / out / fit'), ('Space + drag', 'Pan the map'),
-                ('Right-click an object', 'Grab or copy it, click to put it down'),
+                ('Right-click an object', 'Grab, copy or find it, or go to its layer'),
+                ('Right-click a block', 'Go to its layer, build with it, find or replace it'),
                 ('3D: right + left drag', 'Turn the camera'),
                 ('3D: W A S D, Q / E', 'Fly the camera (Shift: faster)')]),
         ]

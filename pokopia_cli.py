@@ -35,6 +35,7 @@ import pokopia_extras as px
 def cmd_info(a):
     s = ps.SaveFolder(a.save); c = s.common
     print('Folder :', s.folder)
+    print('Game   :', c.L.game)
     print('Player :', c.player_name)
     if c.play_seconds is not None:
         print('Played :', ps.fmt_playtime(c.play_seconds))
@@ -42,12 +43,12 @@ def cmd_info(a):
     print('Residents:', len(c.villagers()))
     print('Moves  :', ', '.join(ps.name_of(ps.SKILL_NAMES, i, 'Move') for i in ps.PUBLIC_SKILLS if c.skill(i)[1]))
     print('Extras :', ', '.join(v[0] for k, v in ps.EXTRAS.items() if c.extra(k)) or '-')
-    print('Emotes :', len([i for i in c.reactions_learned() if i in ps.PUBLIC_REACTIONS]), 'of', len(ps.PUBLIC_REACTIONS))
-    print('Wardrobe:', len(c.wardrobe_unlocked()), 'of', len(ps.WARDROBE_IDS), 'outfit/hairstyle entries')
-    for k, entries in ps.COLLECTION.items():
-        print(f'{ps.COLLECTION_INFO[k][0]}: {c.collection_count(k)} of {len(entries)} {ps.COLLECTION_INFO[k][2]}')
+    print('Emotes :', len([i for i in c.reactions_learned() if i in c.emote_ids()]), 'of', len(c.emote_ids()))
+    print('Wardrobe:', len(c.wardrobe_unlocked()), 'of', len(c.wardrobe_ids()), 'outfits/hairstyles')
+    for k in ps.COLLECTION:
+        print(f'{ps.COLLECTION_INFO[k][0]}: {c.collection_count(k)} of {len(c.entries(k))} {ps.COLLECTION_INFO[k][2]}')
     print('Life Coins:', f'{c.coins:,}')
-    print('Upgrades on:', ', '.join(k for k in ps.UPGRADES if c.upgrade(k)) or '-')
+    print('Upgrades on:', ', '.join(k for k in c.upgrade_keys() if c.upgrade(k)) or '-')
     print('Islands:', ', '.join(f'{n:02} {ps.name_of(ps.AREA_NAMES, n, "Area")}' for n in s.stage_files()))
 
 
@@ -72,7 +73,7 @@ def cmd_villagers(a):
 def cmd_emotes(a):
     c = ps.SaveFolder(a.save).common
     wheel = c.reaction_wheel()
-    for i in ps.PUBLIC_REACTIONS:
+    for i in c.emote_ids():
         on = 'learned' if c.reaction_learned(i) else '-'
         slot = f'wheel slot {wheel.index(i) + 1}' if i in wheel else ''
         print(f'{i:3} {ps.REACTION_NAMES[i]:<20} {on:<8} {slot}')
@@ -83,21 +84,23 @@ def cmd_wardrobe(a):
     for title, entries in (('Outfits', ps.OUTFITS), ('Hairstyles', ps.HAIRSTYLES)):
         print(title)
         for i, name in entries:
-            state = 'default' if i in ps.WARDROBE_DEFAULTS and not (i and c.wardrobe_owned(i)) else \
+            if not c.knows('wardrobe', i):
+                continue
+            state = 'default' if i in ps.WARDROBE_DEFAULTS else \
                 'unlocked' if c.wardrobe_owned(i) else '-'
             note = '' if i is None or i in ps.WARDROBE_CONFIRMED or i in ps.WARDROBE_DEFAULTS else '(id from mirror order)'
             tag = ps.TAG_LABEL.get(ps.item_tag(i), '')
             print(f'  {i or "":>4} {name:<18} {state:<9} {tag:<4} {note}'.rstrip())
-    print('Entries set in the save:', len(c.wardrobe_unlocked()), 'of', len(ps.WARDROBE_IDS))
+    print('Unlocked in the save:', len(c.wardrobe_unlocked()), 'of', len(c.wardrobe_ids()))
 
 
 def cmd_collection(a):
     c = _common(a.save)
     for k in ([a.kind] if a.kind else ps.COLLECTION):
         title, part, full = ps.COLLECTION_INFO[k]
-        print(f'{title}: {c.collection_count(k)} of {len(ps.COLLECTION[k])} {full}')
+        print(f'{title}: {c.collection_count(k)} of {len(c.entries(k))} {full}')
         if a.kind:
-            for i, name in ps.COLLECTION[k]:
+            for i, name in c.entries(k):
                 st = c.collection_state(k, i)
                 print(f'{i:5} {("-", part or "-", full)[st]:<12} {name}')
 
@@ -194,7 +197,7 @@ def apply_edits(c, a):
     for m in a.learn or []:
         c.learn_skill(int(m))
     for e in a.learn_emote or []:
-        for i in (ps.PUBLIC_REACTIONS if e == 'all' else [int(e)]):
+        for i in (c.emote_ids() if e == 'all' else [int(e)]):
             c.learn_reaction(i)
     for key in a.unlock or []:
         c.set_extra(key.replace(':', ''), True)
@@ -206,11 +209,11 @@ def apply_edits(c, a):
     for k in dict.fromkeys(kinds):
         c.unlock_collection(k)
     for key in a.upgrade or []:
-        for k in (ps.UPGRADES if key == 'all' else [key]):
+        for k in (c.upgrade_keys() if key == 'all' else [key]):
             c.set_upgrade(k, True)
     if a.unlock_everything:
         c.unlock_wardrobe()
-        for i in ps.PUBLIC_REACTIONS:
+        for i in c.emote_ids():
             c.learn_reaction(i)
     if a.coins is not None:
         c.coins = a.coins
@@ -264,7 +267,7 @@ def cmd_selftest(a):
         orig = bytes(c.data)
         empty = c.first_empty()
         vil = c.villagers()[0]
-        emote = next(i for i in ps.PUBLIC_REACTIONS if not c.reaction_learned(i))
+        emote = next(i for i in c.emote_ids() if not c.reaction_learned(i))
         flag = next(i for i in range(200, ps.FLAG_COUNT) if not c.get_flag(i))
         had = sum(e['id'] == 3994 for e in c.export_bag())
         steps = [
@@ -283,20 +286,27 @@ def cmd_selftest(a):
             ('move wheel', lambda: c.set_skill_slot(7, c.wheel()[0])),
             ('raw flag', lambda: c.set_flag(flag, True)),
         ]
-        if len(c.wardrobe_unlocked()) < len(ps.WARDROBE_IDS):
+        if len(c.wardrobe_unlocked()) < len(c.wardrobe_ids()):
             steps.append(('unlock outfits', lambda: c.unlock_wardrobe()))
         steps.append(('remove one outfit', lambda: c.lock_wardrobe([ps.wardrobe_lookup('Rascal')])))
-        old_emote = next(i for i in ps.PUBLIC_REACTIONS if c.reaction_learned(i))
+        old_emote = next(i for i in c.emote_ids() if c.reaction_learned(i))
         steps.append(('unlearn emote', lambda: c.forget_reaction(old_emote)))
         old_move = next((m for m in (5, 4, 2, 1) if c.skill(m)[1]), None)
         if old_move:
             steps.append(('unlearn move', lambda: c.forget_skill(old_move)))
         for k in ps.COLLECTION:
-            if c.collection_count(k) < len(ps.COLLECTION[k]):
+            if c.collection_count(k) < len(c.entries(k)):
                 steps.append((f'complete {k}', lambda k=k: c.unlock_collection(k)))
-        if not all(c.upgrade(k) for k in ps.UPGRADES):
-            steps.append(('upgrades', lambda: [c.set_upgrade(k) for k in ps.UPGRADES]))
+        if not all(c.upgrade(k) for k in c.upgrade_keys()):
+            steps.append(('upgrades', lambda: [c.set_upgrade(k) for k in c.upgrade_keys()]))
         steps.append(('coins', lambda: setattr(c, 'coins', 4321 if c.coins != 4321 else 4322)))
+        dressed = next(((i, k) for i in c.villagers() for k, _ in c.accessory_slots(i)), None)
+        if dressed:                  # a 3.0.0 save: put something on a resident
+            i, k = dressed
+            wear = next(n for n in c.accessory_choices(i, k) if n != c.accessory(i, k)[0])
+            steps.append(('accessory', lambda: c.set_accessory(i, k, wear)))
+        if c.skill(10)[1]:           # this save already knows Surf
+            steps = [st for st in steps if st[0] != 'learn Surf']
         for label, fn in steps:
             fn()
             if not c.commit(label):
@@ -305,11 +315,12 @@ def cmd_selftest(a):
                       rwheel=c.reaction_wheel(), emote=c.reaction_learned(emote), flag=c.get_flag(flag),
                       extras={k: c.extra(k) for k in ps.EXTRAS}, surf=c.skill(10)[1], wardrobe=c.wardrobe_unlocked(),
                       coll={k: c.collection_count(k) for k in ps.COLLECTION}, coins=c.coins,
-                      upg=[c.upgrade(k) for k in ps.UPGRADES])
+                      upg=[c.upgrade(k) for k in c.upgrade_keys()],
+                      wears=c.accessory(*dressed) if dressed else None)
         check('Edits applied', expect['name'] == 'TestName' and expect['fr'] == 99 and expect['emote'] and expect['flag']
-              and expect['wardrobe'] == [i for i in ps.WARDROBE_IDS if i != 2414]
-              and expect['coll'] == {k: len(v) for k, v in ps.COLLECTION.items()} and all(expect['upg'])
-              and expect['coins'] in (4321, 4322)
+              and expect['wardrobe'] == [i for i in c.wardrobe_ids() if i != 2414]
+              and expect['coll'] == {k: len(c.entries(k)) for k in ps.COLLECTION} and all(expect['upg'])
+              and expect['coins'] in (4321, 4322) and (not dressed or expect['wears'] == (wear, 0))
               and not c.reaction_learned(old_emote) and old_emote not in c.reaction_wheel()
               and (old_move is None or (not c.skill(old_move)[1] and old_move not in c.wheel()
                                         and not any(c.extra(k) for k, v in ps.EXTRAS.items() if v[2] == old_move)))
@@ -330,7 +341,7 @@ def cmd_selftest(a):
                    rwheel=r.reaction_wheel(), emote=r.reaction_learned(emote), flag=r.get_flag(flag),
                    extras={k: r.extra(k) for k in ps.EXTRAS}, surf=r.skill(10)[1], wardrobe=r.wardrobe_unlocked(),
                    coll={k: r.collection_count(k) for k in ps.COLLECTION}, coins=r.coins,
-                   upg=[r.upgrade(k) for k in ps.UPGRADES])
+                   upg=[r.upgrade(k) for k in r.upgrade_keys()], wears=r.accessory(*dressed) if dressed else None)
         diff = sum(1 for x, y in zip(r.data, orig) if x != y)
         check('Edited save parses back identically after writing', got == expect, f'{diff} bytes differ from the original')
         other = [f for dp, _, fs in os.walk(s.folder) for f in fs
@@ -364,7 +375,7 @@ def cmd_selftest(a):
 
 
 def main():
-    p = argparse.ArgumentParser(description='Pokopia save editor (CMNDAT 2.0.x)', epilog=__doc__,
+    p = argparse.ArgumentParser(description='Pokopia save editor (game 2.0.x and 3.0.0)', epilog=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest='cmd', required=True)
     for n, f in [('info', cmd_info), ('inventory', cmd_inventory), ('villagers', cmd_villagers), ('emotes', cmd_emotes),

@@ -3,19 +3,20 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 10, 0)
+VERSION = (1, 13, 0)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
-    ('3D island view', 'Press 3 on the Island Map · build walls, bridges and tunnels in 3D · place and drag objects · '
-                       "see the game's own 3D models"),
-    ('New layout', 'Pages grouped as Save · Player · Island · Extras · Item Catalog is part of the Bag · '
-                   'new Settings page and Save menu'),
-    ('Island Map', 'Right-click an object: Grab or Copy · save and load whole-island layouts · dye furniture'),
-    ('Play as Pokemon 1.7', 'Doors, crafting, boxes, the bag and building work while transformed, also while flying · '
-                            'headbutt fruit trees · swim, dive and jump out of the water'),
-    ('Unlimited Crafting Storage Range 1.1', 'Portal Pods count too, at any distance'),
-    ('Quests (experimental)', 'New page under Island · finish a quest that is stuck, for example after Link Play'),
-    ('Reinstall the mods', 'The Mods page shows them as outdated · everyone in Link Play needs Play as Pokemon 1.7.17'),
+    ('Moved and placed buildings work', 'Houses, machines, boxes and crops you move, copy or place on the Island Map work in the game · '
+                                        'boxes keep what is inside'),
+    ('Repair', 'Island Map > Island > Repair fixes objects that earlier versions broke, also some saves that crash the game'),
+    ('Heights', 'Roof pieces land at the height you choose and keep it when you move them'),
+    ('New Island Map layout', 'Tools and their options on the left · View and Island panels above the map · bigger Undo, Redo and Save'),
+    ('Find and replace', 'Find any object, block, habitat or resident (Ctrl+F) · swap every block of one kind for another'),
+    ('More on the map', 'Name, height and position by the pointer · walkable areas · water sources · '
+                        'objects listed by the game\'s own categories'),
+    ('Play as Pokemon 1.9.6', 'Better walking speeds: slow Pokémon are much easier to play, fast ones no longer race off · '
+                              'Recompia: new Walking speed setting (Original, Balanced, Fast)'),
+    ('Update the mod', 'Emulator: press Update on the Mods page · Recompia: get the new .pkmod from the release page'),
 ]
-WHATS_NEW_PAGE = 'Mods'
+WHATS_NEW_PAGE = 'Island Map'

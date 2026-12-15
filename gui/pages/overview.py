@@ -169,6 +169,17 @@ class OverviewPage(Page):
             return None
         return next((e['folder'] for e in rows if (e['emulator'] == 'Recompia') == (kind == 'recompia')), None)
 
+    @staticmethod
+    def not_found(kind):
+        """Why there is no save of one kind: none at all, or only saves from another game version."""
+        name = 'Recompia' if kind == 'recompia' else 'emulator'
+        try:
+            other = any(not e['supported'] and (e['emulator'] == 'Recompia') == (kind == 'recompia')
+                        for e in px.find_saves())
+        except Exception:
+            other = False
+        return f'Only {name} saves from another game version found.' if other else f'No {name} save found.'
+
     def use_save(self, key):
         """Switch to the emulator's or Recompia's save now, and open that one at the next start too."""
         a = self.app
@@ -176,9 +187,8 @@ class OverviewPage(Page):
         a.write_settings()
         if key != 'last':
             f = self.newest(key)
-            kind = 'Recompia' if key == 'recompia' else 'emulator'
             if not f:
-                a.toast(f'No {kind} save found.', 'err')
+                a.toast(self.not_found(key), 'err')
             elif not a.save or os.path.normcase(f) != os.path.normcase(a.save.folder):
                 if a.discard_ok():
                     a.load(f)
@@ -191,9 +201,8 @@ class OverviewPage(Page):
             self.start_note.setText('Opens the save you used last time.')
             return
         f = self.newest(key)
-        kind = 'Recompia' if key == 'recompia' else 'emulator'
         fm = self.start_note.fontMetrics()
-        self.start_note.setText(fm.elidedText(f'Next start: {f}', Qt.ElideMiddle, 520) if f else f'No {kind} save found.')
+        self.start_note.setText(fm.elidedText(f'Next start: {f}', Qt.ElideMiddle, 520) if f else self.not_found(key))
         self.start_note.setToolTip(f or '')
 
     def open_folder(self):
@@ -208,9 +217,9 @@ class OverviewPage(Page):
             low = [i for i in c.villagers() if c.get_villager(i)['friendship'] < ps.FRIENDSHIP_MAX]
             a.do(f'Max friendship for {len(low)} residents', lambda: [c.set_friendship(i, ps.FRIENDSHIP_MAX) for i in low])
         elif key == 'emotes':
-            a.do('Learn all emotes', lambda: [c.learn_reaction(i) for i in ps.PUBLIC_REACTIONS])
+            a.do('Learn all emotes', lambda: [c.learn_reaction(i) for i in c.emote_ids()])
         elif key == 'wardrobe':
-            a.do('Unlock all outfits & hairstyles', lambda: c.unlock_wardrobe(ps.WARDROBE_IDS))
+            a.do('Unlock all outfits & hairstyles', lambda: c.unlock_wardrobe())
         elif key == 'stacks':
             low = [s for s in c.filled_slots() if c.get_slot(s)[1] < 99]
             a.do(f'{len(low)} bag stacks to 99', lambda: [c.set_count(s, 99) for s in low])
@@ -232,9 +241,10 @@ class OverviewPage(Page):
         mv = sum(c.skill(i)[1] for i in ps.PUBLIC_SKILLS)
         ex = sum(c.extra(k) for k in ps.EXTRAS)
         self.tiles['Moves'].set(mv, f'of {len(ps.PUBLIC_SKILLS)} learned · {ex} of {len(ps.EXTRAS)} extras', mv / len(ps.PUBLIC_SKILLS))
-        em = sum(c.reaction_learned(i) for i in ps.PUBLIC_REACTIONS)
-        self.tiles['Emotes'].set(em, f'of {len(ps.PUBLIC_REACTIONS)} learned', em / len(ps.PUBLIC_REACTIONS))
-        entries = ps.OUTFITS + ps.HAIRSTYLES
+        emotes = c.emote_ids()
+        em = sum(c.reaction_learned(i) for i in emotes)
+        self.tiles['Emotes'].set(em, f'of {len(emotes)} learned', em / len(emotes))
+        entries = [e for e in ps.OUTFITS + ps.HAIRSTYLES if c.knows('wardrobe', e[0])]
         have = sum(c.wardrobe_available(i) for i, _ in entries)
         self.tiles['Wardrobe'].set(have, f'of {len(entries)} outfits & hairstyles', have / len(entries))
         st = app.save.stage_files()
@@ -245,7 +255,7 @@ class OverviewPage(Page):
         self.tiles['Photos'].set(len(a) if a is not None else ('…' if app.album_state == 'loading' else '-'),
                                  'in the album' if a is not None else app.album_state)
         self.tiles['Play time'].set(ps.fmt_playtime(pt) if pt is not None else '-', 'read from the save')
-        self.ver.setText(W.bullet_text([f'Save version {ps.VERSION:#010x} (Pokopia 2.0.x)',
+        self.ver.setText(W.bullet_text([f'Save version {c.L.version:#010x} (Pokopia {c.L.game})',
                                         'Writes only G00\\CMNDAT.BIN and islands you edit',
                                         'Photos and the game\'s backup slot stay untouched']))
         fm = self.folder.fontMetrics()
@@ -274,6 +284,6 @@ class OverviewPage(Page):
                                  'new one first.' if bk else 'No backups yet. Saving makes one first.')
         self.pc.set_subtitle(f'{len(h)} edit{"s" if len(h) != 1 else ""} not saved yet' if h else 'Nothing changed yet')
         self.quick['friend'].setEnabled(maxed < len(vs))
-        self.quick['emotes'].setEnabled(em < len(ps.PUBLIC_REACTIONS))
-        self.quick['wardrobe'].setEnabled(len(c.wardrobe_unlocked()) < len(ps.WARDROBE_IDS))
+        self.quick['emotes'].setEnabled(em < len(emotes))
+        self.quick['wardrobe'].setEnabled(len(c.wardrobe_unlocked()) < len(c.wardrobe_ids()))
         self.quick['stacks'].setEnabled(any(c.get_slot(s)[1] < 99 for s in c.filled_slots()))
