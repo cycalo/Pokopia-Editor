@@ -23,8 +23,8 @@
 2. **Close your emulator.**
 3. **Double-click the exe.** It finds your save on its own.
 
-Supported emulators: **Eden · Yuzu · Suyu · Sudachi · Citron · Torzu · Ryujinx**.
-If your save isn't found, click **Open → Browse for a folder**.
+Supported emulators: **Eden · Lichii · Yuzu · Suyu · Sudachi · Citron · Torzu · Ryujinx**.
+If your save isn't found, click **Open → Browse for a folder**; the editor remembers it.
 [Recompia](https://github.com/Dittobyte/Recompia) saves are found automatically too; choose which one opens at start on the Overview page.
 
 > [!NOTE]
@@ -39,7 +39,7 @@ If your save isn't found, click **Open → Browse for a folder**.
 - Saves, mods and the 3D view work as on Windows. Settings are in `~/.config/pokopia-editor`.
 - **Transform** on the Mods page needs the editor to start the emulator: press **Launch emulator** there and pick it.
   Linux only lets a program read the memory of programs it started.
-- Supported emulators as above, plus Lichii. Linux support builds on work by frinimini ([credits](CREDITS.md)).
+- Supported emulators as above. Linux support builds on work by frinimini ([credits](CREDITS.md)).
 
 ### 🍎 macOS <sub>(experimental)</sub>
 
@@ -145,7 +145,7 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 - Tilt the left stick all the way to fly or swim fast. A Pokémon doesn't drown, and Dive works while you're transformed.
 - **Experimental forms**, below the Pokémon list, turn you into things like the Master Ball.
 
-**Without the editor:** `z-PlayAsPokemon-emulator-1.9.8.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.6.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
+**Without the editor:** `z-PlayAsPokemon-emulator-1.9.8.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.8.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
 **Recompia:** copy `recompia_play_as_pokemon-1.9.8.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). The game no longer runs out of graphics memory at 4K. [Install steps](recompia/play-as-pokemon/README.md).
 
