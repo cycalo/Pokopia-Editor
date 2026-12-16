@@ -5,7 +5,7 @@ Branch `linux-support`. Built against the editor as of 1.10.0. Not tested on Lin
 ## 1. Get the AppImage
 
 **Easiest:** GitHub → Actions → **Linux AppImage** → the latest run on `linux-support` → download the
-`PokopiaEditor-AppImage` artifact (zip with the AppImage and its sha256). That run also passed the Linux unit tests
+`PokopiaEditor-AppImage` artifact (zip with the AppImage). That run also passed the Linux unit tests
 and a 20-second start check, or it shows which step failed.
 
 **Or build it yourself** (x86-64, Ubuntu 22.04 or newer):
@@ -22,7 +22,7 @@ chmod +x appimagetool && APPIMAGETOOL=./appimagetool bash tools/build_appimage.s
 `libpython3-dev` brings the shared `libpython3.X.so` of the system Python; PyInstaller stops without it (or install
 `libpython3.X` for the exact version, e.g. `libpython3.13` on Debian 13).
 
-Result: `dist/PokopiaEditor-1.10.0-x86_64.AppImage` (+ `.sha256`).
+Result: `dist/PokopiaEditor-1.10.0-x86_64.AppImage`.
 
 ## 2. Test it
 

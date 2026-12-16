@@ -71,12 +71,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: PokopiaEditor-AppImage
-          path: |
-            dist/PokopiaEditor-*-x86_64.AppImage
-            dist/PokopiaEditor-*-x86_64.AppImage.sha256
+          path: dist/PokopiaEditor-*-x86_64.AppImage
 
       - name: Attach to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/PokopiaEditor-*-x86_64.AppImage dist/PokopiaEditor-*-x86_64.AppImage.sha256 --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/PokopiaEditor-*-x86_64.AppImage --clobber
