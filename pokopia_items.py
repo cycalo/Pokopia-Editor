@@ -161,6 +161,17 @@ def catalogue_category(item_id):
     return n if any(n == k for k, _ in CATALOGUE) else 6
 
 
+# placeable items that only matter for a story step: the kits a quest hands out once (a Pokémon Center to rebuild,
+# a home to move or pull down) and the markers it puts down
+QUEST_ONLY = ('rebuilding kit', 'relocation kit', 'demolition kit', 'position marker', 'Pokémon Center kit')
+
+
+def quest_only(item_id):
+    """True for a placeable item that only a quest uses (see QUEST_ONLY)."""
+    name = ps.item_name(item_id) or ''
+    return any(k in name for k in QUEST_ONLY)
+
+
 def browsable_ids():
     """Every named item except the unnamed outfit/hairstyle entries."""
     return meta().ids

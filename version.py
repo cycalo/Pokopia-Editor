@@ -3,22 +3,19 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 13, 1)
+VERSION = (1, 14, 0)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
-    ('1.13.1: Habitat Dex', 'Habitat pages show their Pokémon instead of "?" · Unlock all fixes saves marked by earlier versions · '
-                            'new Lock button takes Pokédex entries and habitats back to unknown'),
-    ('1.13.1: Save folders', 'A save you open by hand opens at the next start too · saves you browse for stay in the list · '
-                             'Remove from list hides saves you do not use · more Lichii and Eden save folders found'),
-    ('1.13.1: Habitat needs', 'Island Map habitats use the game\'s own lists of what each one needs (46 corrected)'),
-    ('1.13.1: Mac version', 'New, experimental: an app for Apple Silicon Macs on the release page'),
-    ('1.13.1: Play as Pokemon 1.9.8', 'Sprint while flying and swimming too (left stick click) · '
-                                      'Recompia: ZL + R3 in Magnet Rise form adjusts the attachment again (F3 opens the list)'),
-    ('Update the mod', 'Emulator: press Update on the Mods page · Recompia: get the new .pkmod from the release page'),
-    ('1.13.0: Moved and placed buildings work', 'Houses, machines, boxes and crops you move, copy or place on the Island Map work '
-                                                'in the game · Repair fixes objects that earlier versions broke'),
-    ('1.13.0: Island Map', 'New layout · find any object, block, habitat or resident (Ctrl+F) · replace blocks · '
-                           'walkable areas and water sources'),
+    ('1.14.0: Power and Pokémon Centers', 'Power poles and transmitters you place or move on the Island Map are wired and '
+                                          'get power · a moved Pokémon Center works (its map icon stays where it first stood)'),
+    ('1.14.0: Camera in every tool', '3D: middle drag turns the camera in any tool · Shift + middle drag or right drag moves it'),
+    ('1.14.0: Paint walls', '3D Paint blocks (and Repaint) work on walls and cliff sides too: the brush lies flat on the side you click'),
+    ('1.14.0: Blueprint Clean up', 'Right-click a blueprint, Clean up: take away the parts the copy took by mistake, '
+                                   'then save it or save it as a new one'),
+    ('1.14.0: Replace in one sub area', 'Replace blocks asks which sub area (or all) and shows how many blocks change in each'),
+    ('1.14.0: Quest items hidden', 'Place hides kits and markers a quest uses once · tick Show quest-only items to see them'),
+    ('1.13.1: Habitat Dex', 'Habitat pages show their Pokémon instead of "?" · new Lock button takes Pokédex entries and '
+                            'habitats back to unknown'),
 ]
-WHATS_NEW_PAGE = 'Collection'
+WHATS_NEW_PAGE = 'Island Map'

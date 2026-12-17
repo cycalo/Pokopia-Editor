@@ -200,6 +200,7 @@ class ReplaceDialog(Dialog):
         super().__init__(page.app, 'Replace blocks', 760, 620)
         self.page, self.isl = page, page.isl()
         zone = page.replace_zone()
+        self.zones = self.isl.zones
         self.chunks = zone.chunks
         self.src, self.dst, self.n = src, dst, 0
         self.counts = self.isl.block_counts(self.chunks)
@@ -222,8 +223,18 @@ class ReplaceDialog(Dialog):
             head.setColumnStretch(c, 1)
             self.side[key] = (ic, name, q, grid)
         self.lay.addLayout(head, 1)
+        # which sub area: the one in view (the default), one of the others, or all of them, each with its count
+        self.scope = QComboBox()
+        for z in self.zones:
+            self.scope.addItem(z.title, z.chunks)
+        if len(self.zones) > 1:
+            self.scope.addItem('All sub areas', None)
+        self.scope.setCurrentIndex(self.zones.index(zone) if zone in self.zones else 0)
+        self.scope.setEnabled(len(self.zones) > 1)
+        self.scope.setToolTip('The sub area to change. The count after each name is how many blocks would change there.')
+        self.scope.currentIndexChanged.connect(lambda _: self.scope_changed())
         self.where = QComboBox()
-        self.where.addItem(f'Everywhere on {zone.title}', {})
+        self.where.addItem('Everywhere in it', {})
         self.where.addItem('Only on the surface', dict(surface=True))
         if page.sel_box:
             x0, z0, x1, z1 = page.sel_box
@@ -233,7 +244,7 @@ class ReplaceDialog(Dialog):
             self.where.setCurrentIndex(self.where.count() - 1)
         self.where.currentIndexChanged.connect(lambda _: self.recount())
         self.info = W.label('', 'muted')
-        self.lay.addLayout(W.hbox(W.label('Where'), self.where, None, self.info))
+        self.lay.addLayout(W.hbox(W.label('Sub Area'), self.scope, W.label('Where'), self.where, None, self.info))
         self.b_go = W.button('Replace', T.G['swap'], self.go, accent=True)
         self.lay.addLayout(W.hbox(W.bullets(['Painted blocks keep their colour', 'One Undo takes it all back']), None,
                                   W.button('Cancel', slot=self.reject), self.b_go))
@@ -288,7 +299,21 @@ class ReplaceDialog(Dialog):
     def args(self):
         return dict(self.where.currentData() or {}, chunks=self.chunks)
 
+    def scope_changed(self):
+        self.chunks = self.scope.currentData()
+        self.counts = self.isl.block_counts(self.chunks)
+        self.fill('src')
+        self.recount()
+
     def recount(self):
+        where = self.where.currentData() or {}
+        per = [self.isl.count_replace(self.src, **where, chunks=z.chunks) if self.src is not None else 0
+               for z in self.zones]
+        for i, (z, k) in enumerate(zip(self.zones, per)):
+            self.scope.setItemText(i, f'{z.title}  ({k:,})' if self.src is not None else z.title)
+        if len(self.zones) > 1:
+            self.scope.setItemText(len(self.zones), f'All sub areas  ({sum(per):,})' if self.src is not None
+                                   else 'All sub areas')
         self.n = self.isl.count_replace(self.src, **self.args()) if self.src is not None else 0
         ok = self.n > 0 and self.dst is not None and self.dst != self.src
         self.b_go.setEnabled(ok)

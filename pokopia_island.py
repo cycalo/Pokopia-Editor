@@ -1075,6 +1075,36 @@ class Island:
             n += 1
         return n
 
+    def paint_cells(self, cells, bid, color=0):
+        """Replace the blocks at (x, y, z) cells, walls and cliff sides too, with bid in paint colour `color`. Air,
+        liquids, objects and bedrock stay. Returns the count."""
+        if self.cls(bid) != C_SOLID or bid in (AIR, BEDROCK, OBJECT):
+            raise EditError('Pick a terrain or building block to paint with.')
+        new = painted_cell(bid, color)
+        n = 0
+        for wx, y, wz in cells:
+            c = self.get_cell(wx, y, wz) if 1 <= y <= 127 else None
+            if c is None or self.cls_table[c & ID_MASK] != C_SOLID or c & ID_MASK in (AIR, BEDROCK, OBJECT):
+                continue
+            if c & (ID_MASK | PAINT_CELL) == new & (ID_MASK | PAINT_CELL):
+                continue
+            self.set_cell(wx, y, wz, new)
+            n += 1
+        return n
+
+    def recolor_cells(self, cells, color):
+        """recolor for (x, y, z) cells (a wall): their paint colour only, 0 = back to their own. Returns the count."""
+        color = color if 1 <= (color or 0) <= 18 else 0
+        n = 0
+        for wx, y, wz in cells:
+            c = self.get_cell(wx, y, wz) if 1 <= y <= 127 else None
+            if c is None or self.cls_table[c & ID_MASK] != C_SOLID or not takes_paint(c) \
+                    or (c & PAINT_CELL) >> 11 == color:
+                continue
+            self.set_cell(wx, y, wz, (c & ~PAINT_CELL) | color << 11)
+            n += 1
+        return n
+
     def recolor(self, cols, color, y=None):
         """Repaint blocks without changing them: the ground block of each column, or the block at height y.
         color 0 = back to the block's own colour. Blocks that take no paint are left alone. Returns the count."""

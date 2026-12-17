@@ -13,7 +13,8 @@ takes starts its drag (a stroke, a move, a box); drags that keep to one height f
 The page shows what an edit would do with set_previews: translucent boxes with crisp edges, drawn a second time faintly
 where the island hides them.
 
-Mouse: drag to orbit (right + left drag, or Alt + drag, while a tool covers the island), right or middle drag (or Shift + drag) to pan, a
+Mouse: middle drag turns the camera in every tool (so do right + left drag, Alt + drag and a left drag on empty ground
+in Select), right drag (or Shift + drag) pans, a
 right click is the tool's second action, wheel to zoom towards the pointer, double-click to look at a spot (Select
 tool). Keys: W A S D move, Q E down / up, Shift faster, Home shows the whole area.
 Rendering stops while nothing moves (except the water, when its animation is on).
@@ -770,7 +771,8 @@ class View3D(QRhiWidget):
         self._drag = (p, btns, mods)
         t, yaw, pitch, dist = self.cam.goal_values()
         both = (btns & (Qt.LeftButton | Qt.RightButton)) == (Qt.LeftButton | Qt.RightButton)
-        pan = not both and (btns & (Qt.MiddleButton | Qt.RightButton) or mods & Qt.ShiftModifier)
+        # middle drag turns (Shift + middle pans), right drag pans: the same in every tool
+        pan = not both and (btns & Qt.RightButton or mods & Qt.ShiftModifier)
         if pan:
             r, fw = self.cam.basis()
             s = dist * 0.0016

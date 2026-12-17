@@ -1700,6 +1700,7 @@ class MapPage(Page):
         # 3D: what the paint tool does there ('put' blocks on the face clicked, 'erase' the block clicked, 'paint'
         # the ground like the 2D map), the layer the brush works on, the block under the pointer, the last hit
         self.op3d, self.brush_y, self.hover_cell, self.last_hit, self._p3d = 'put', None, None, None, False
+        self.face_at = None         # 3D: the wall hit a Paint blocks / Repaint brush lies flat on (face_mode)
         self.view3d, self.mode3d, self.zone3d = None, False, None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -2027,7 +2028,7 @@ class MapPage(Page):
         c = self.card3d = W.Card(None, padding=2)
         c.setStyleSheet('QFrame#Card { background: transparent; border: none; }')
         c.body.addWidget(W.label('3D VIEW', 'caps'))
-        c.body.addWidget(W.bullets(['Right + left drag: turn the camera', 'Right-drag: move  ·  Wheel: zoom',
+        c.body.addWidget(W.bullets(['Middle drag: turn the camera (any tool)', 'Right drag: move  ·  Wheel: zoom',
                                     'Double-click: look at a spot', 'W A S D, Q E: fly  ·  Shift: faster',
                                     'Home: whole area']))
         row = QHBoxLayout()
@@ -2452,8 +2453,11 @@ class MapPage(Page):
                 tag = (f'{ps.item_name(item) if item else "Object"}  ·  Y {y}', '#ffffff')
             else:
                 tag = (isl.blocked(var, x, y, z, r) or 'Cannot place here', T.P['danger'])
-        # brushes: blocks to put or remove, ground to paint or raise
-        if tool in ('paint', 'height') and b:
+        # brushes: blocks to put or remove, ground to paint or raise; on a wall, the blocks of its side
+        fa = self.face_at
+        if tool == 'paint' and fa is not None and (kind == 'face' or kind is None and self.face_mode(fa)):
+            tag = self._face_previews(isl, add, fa, d, acc)
+        elif tool in ('paint', 'height') and b:
             tag = self._brush_previews(isl, add, b, d, kind, acc, bad, gold, sky)
         # a habitat
         if tool == 'habitat' and self.stamp_ghost:
@@ -2476,6 +2480,27 @@ class MapPage(Page):
         if tool == 'stamp' and pl is not None and b:
             tag = self._paste_previews(isl, pl, add, acc, bad)
         return out, tag
+
+    def _face_previews(self, isl, add, hit, d, acc):
+        """A wall brush in 3D: a thin plate on the side of each block it covers. Returns the tag."""
+        n = d['n'] if d else hit.n
+        c = acc
+        if self.repaint:
+            from gui.maprender import paint_rgb
+            c = paint_rgb(d.get('color') if d else self.block_color) or acc
+        for x, y, z in self.face_cells(hit.x, hit.y, hit.z, n):
+            # the plate sits just in front of the face the brush is on
+            x0, z0 = x + (1 if n[0] > 0 else -0.06 if n[0] < 0 else 0), z + (1 if n[2] > 0 else -0.06 if n[2] < 0 else 0)
+            x1, z1 = (x0 + 0.06, z0 + 1) if n[0] else (x0 + 1, z0 + 0.06)
+            add(x0, y, z0, x1, y + 1, z1, c, 120, 245)
+        if d:
+            return None
+        cell = isl.get_cell(hit.x, hit.y, hit.z)
+        name = pi.block_name(cell & pi.ID_MASK) if cell is not None else ''
+        if self.repaint:
+            k = self.block_color
+            return (f'Repaint {name}: {pi.PAINT_COLORS[k][0] if k in pi.PAINT_COLORS else "own colour"}', '#ffffff')
+        return (f'{name} → {self.block_label()}', '#ffffff')
 
     def _brush_previews(self, isl, add, b, d, kind, acc, bad, gold, sky):
         """Brush, box or bucket fill of the paint and height tools in 3D. Returns the tag."""
@@ -2733,6 +2758,12 @@ class MapPage(Page):
         v.addWidget(self.place_grid)
         self.place_info = W.label('', 'small', wrap=True)
         v.addWidget(self.place_info)
+        self.quest_box = QCheckBox('Show quest-only items')
+        self.quest_box.setToolTip('Kits and markers a quest uses once (Pokémon Center kits, relocation and demolition '
+                                  'kits, position markers)')
+        self.quest_box.setChecked(bool(self.app.settings.get('place_quest_items')))
+        self.quest_box.toggled.connect(self.set_quest_items)
+        v.addWidget(self.quest_box)
         v.addWidget(W.bullets(['Click: place  ·  Drag: a row', 'R: turn  ·  Right-click or Esc: stop']))
         self.tool_stack.addWidget(w)
         self.place_panel = w
@@ -2770,7 +2801,8 @@ class MapPage(Page):
         grp.setExclusive(True)
         for k, text, tip in (('put', 'Put blocks', 'Put a block on the face you click (right-click removes)'),
                              ('erase', 'Remove blocks', 'Remove the block you click (right-click puts one)'),
-                             ('paint', 'Paint ground', 'Repaint the top of the ground')):
+                             ('paint', 'Paint blocks', 'Turn the blocks you click into the block picked: '
+                                                       'the ground, walls and cliff sides')):
             b = W.chip(text)
             b.setToolTip(tip)
             b.clicked.connect(lambda _=False, k=k: self.set_op3d(k))
@@ -2968,6 +3000,8 @@ class MapPage(Page):
                                    f'QListWidget::item:hover {{ background: {T.P["tilehi"]}; }}'
                                    f'QListWidget::item:selected {{ background: {T.P["sel"]}; color: {T.P["text"]}; }}')
         self.bp_list.currentItemChanged.connect(self.blueprint_chosen)
+        self.bp_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.bp_list.customContextMenuRequested.connect(self.blueprint_menu)
         v.addWidget(self.bp_list)
         grid = QGridLayout()
         grid.setSpacing(6)
@@ -2975,6 +3009,7 @@ class MapPage(Page):
         for n, (key, text, glyph, tip) in enumerate((
                 ('import', 'Import…', T.G['open'], 'Add a blueprint file someone shared with you'),
                 ('folder', 'Open folder', T.G['folder'], 'Show the folder the blueprints are saved in'),
+                ('clean', 'Clean up…', T.G['brush'], 'Take away parts the copy took by mistake, then save'),
                 ('rename', 'Rename', T.G['edit'], 'Rename the selected blueprint'),
                 ('delete', 'Delete', T.G['delete'], 'Delete the selected blueprint file'))):
             b = W.button(text, glyph, lambda k=key: self.blueprint_action(k), danger=key == 'delete', small=True,
@@ -3197,11 +3232,16 @@ class MapPage(Page):
         self.fill_place_grid()
         self.place_grid.scrollToTop()
 
+    def set_quest_items(self, on):
+        self.app.settings['place_quest_items'] = on
+        self.fill_place_grid()
+
     def fill_place_grid(self):
         q = self.place_search.text().strip().lower()
         self.place_grid.blockSignals(True)
         self.place_grid.clear()
-        items = [t for t in self.placeable() if self.knows('variation', t[1])]
+        quest = self.quest_box.isChecked()
+        items = [t for t in self.placeable() if self.knows('variation', t[1]) and (quest or not pit.quest_only(t[0]))]
         self.place_tabs.set_items([t[0] for t in items])
         cat = self.place_tabs.value
         sel, n = None, 0
@@ -3213,7 +3253,7 @@ class MapPage(Page):
             it = QListWidgetItem(QIcon(self.app.assets.item(item, 40)), '')
             it.setData(Qt.UserRole, (item, var))
             it.setToolTip(f'{name}\n{CATALOGUE_NAMES.get(pit.catalogue_category(item), "")}  ·  '
-                          f'{w} × {d} blocks, {h} high')
+                          f'{w} × {d} blocks, {h} high' + ('\nOnly used by a quest' if pit.quest_only(item) else ''))
             self.place_grid.addItem(it)
             if var == self.place_var:
                 sel = it
@@ -3437,6 +3477,11 @@ class MapPage(Page):
             hint = {'fill': [f'Click: fill the patch at Y {y}', 'Right-click: empty it'],
                     'box': [f'Drag: a box at Y {y}', 'Right-drag: empty it']}.get(
                 ps_, [f'Click or drag: put blocks at Y {y}', 'Right-click: remove  ·  Shift-click: line'])
+        elif in3d:
+            hint = {'fill': ['Click: paint the connected patch', 'Water stops it'],
+                    'box': ['Drag: paint a box']}.get(
+                ps_, ['Click or drag: paint the ground', 'On a wall or cliff side: paint that side',
+                      'Shift-click: a straight line'])
         else:
             hint = {'fill': ['Click: repaint the connected patch', 'Water stops it'],
                     'box': ['Drag: repaint a box']}.get(
@@ -3448,7 +3493,7 @@ class MapPage(Page):
         elif self.tool == 'paint':
             if in3d:
                 self.tool_card.title_lbl.setText({'put': 'Build blocks', 'erase': 'Remove blocks',
-                                                  'paint': 'Paint ground'}[self.op3d])
+                                                  'paint': 'Paint blocks'}[self.op3d])
             else:
                 self.tool_card.title_lbl.setText(f'Build blocks at Y {self.view_y}' if self.view_mode == 'layer'
                                                  else 'Paint ground')
@@ -3562,7 +3607,7 @@ class MapPage(Page):
                 'flatten': f'Drag: flatten to Y {self.flatten_y}  ·  Right-click: copy a height'}[self.height_mode]
 
     def update_hint3d(self, sh, size):
-        turn = '  ·  Right + left drag: turn'
+        turn = '  ·  Middle drag: turn'
         if self.tool == 'paint' and self.repaint:
             paint = {'fill': 'Click: repaint the patch', 'box': 'Drag: repaint a box'}.get(
                 sh, 'Click a block: repaint it  ·  Shift-click: line') + '  ·  Right-click: own colour' + size
@@ -3570,7 +3615,7 @@ class MapPage(Page):
             op = self.op3d
             if op == 'paint':
                 paint = {'fill': 'Click: fill the patch', 'box': 'Drag: paint a box'}.get(
-                    sh, 'Click or drag: paint  ·  Shift-click: line') + size
+                    sh, 'Click or drag: paint, walls too  ·  Shift-click: line') + size
             else:
                 other = 'Right-click: remove' if op == 'put' else 'Right-click: put one'
                 paint = {'fill': 'Click: fill at that height', 'box': 'Drag: a box at that height'}.get(
@@ -3579,7 +3624,7 @@ class MapPage(Page):
         else:
             paint = ''
         text = self.carry_hint() or {
-            'select': 'Click: select  ·  Drag: move  ·  Right-click: more  ·  Shift-drag: box',
+            'select': 'Click: select  ·  Drag: move  ·  Right-click: more  ·  Shift-drag: box' + turn,
             'place': 'Click: place  ·  R: turn  ·  Right-click: stop' + turn,
             'paint': paint + turn,
             'height': self.height_line() + (size if sh != 'box' else '  ·  Drag: a box') + turn,
@@ -3600,6 +3645,56 @@ class MapPage(Page):
             return [(wx, wz)]
         lo, hi = -((size - 1) // 2), size // 2
         return [(wx + dx, wz + dz) for dz in range(lo, hi + 1) for dx in range(lo, hi + 1)]
+
+    def face_mode(self, hit):
+        """3D: True when the paint brush lies flat on the wall hit (Paint blocks or Repaint, square brush, a side
+        face)."""
+        return bool(self.mode3d and self.tool == 'paint' and hit is not None and hit.y is not None and hit.n
+                    and not hit.n[1] and self.shape() == 'square' and (self.op3d == 'paint' or self.repaint))
+
+    def face_cells(self, x, y, z, n):
+        """The blocks a wall brush covers: a brush square on the wall facing n around block (x, y, z). Each spot
+        takes the first block met looking back from in front of the wall, so a rough cliff side is painted where
+        it shows."""
+        isl = self.isl()
+        get, cls = isl.get_cell, isl.cls_table
+        lo, hi = -((self.brush - 1) // 2), self.brush // 2
+        out = []
+        for a in range(lo, hi + 1):
+            for dy in range(lo, hi + 1):
+                cx, cy, cz = (x, y + dy, z + a) if n[0] else (x + a, y + dy, z)
+                if not 1 <= cy <= 127:
+                    continue
+                for t in range(3, -4, -1):
+                    c = get(cx + n[0] * t, cy, cz + n[2] * t)
+                    if c is None:
+                        break
+                    if cls[c & pi.ID_MASK] == pi.C_SOLID:
+                        if t < 3:           # 3 in front is already solid: no wall shows there
+                            out.append((cx + n[0] * t, cy, cz + n[2] * t))
+                        break
+        return out
+
+    def face_apply(self, x, y, z):
+        """One dab of a wall stroke (self.drag kind 'face') at block (x, y, z)."""
+        d = self.drag
+        isl = self.isl()
+        cells = [c for c in self.face_cells(x, y, z, d['n']) if c not in d['done']]
+        if not cells:
+            return
+        d['done'].update(cells)
+        try:
+            n = isl.paint_cells(cells, self.paint_block, d['color']) if d['mode'] == 'paint' \
+                else isl.recolor_cells(cells, d['color'])
+        except pi.EditError as ex:
+            self.drag = None
+            return self.fail(ex)
+        d['count'] += n
+        if n:
+            cols = isl.take_dirty()
+            if cols:
+                self.cols_changed(cols)
+                self.terrain.update()
 
     @staticmethod
     def line_cells(a, b):
@@ -4548,6 +4643,13 @@ class MapPage(Page):
             if self.tool == 'paint' and btn != Qt.LeftButton and not layer and not repaint:
                 return False
             color = self.block_color if btn == Qt.LeftButton else 0
+            if self.face_mode(hit):
+                # 3D, a wall: the brush lies flat on it, and the stroke keeps to that side
+                self.drag = dict(kind='face', mode='recolor' if repaint else 'paint', n=hit.n, done=set(), count=0,
+                                 color=color, last=(hit.x, hit.y, hit.z))
+                self.face_at = hit
+                self.face_apply(hit.x, hit.y, hit.z)
+                return True
             if repaint:
                 # Repaint only: the colour picked (left) or the block's own colour back (right), nothing else changes
                 mode = 'recolor'
@@ -4613,6 +4715,9 @@ class MapPage(Page):
             self.brush_at, self.brush_y, self.ghost, self.hover_obj, self.hover_cell = None, None, None, None, None
             self.stamp_ghost = None
             self.overlay and self.overlay.update()
+        if self.face_at is not None:
+            self.face_at = None
+            self.overlay and self.overlay.update()
         self.hide_tip()
         self.i_pos.setText('Hover the island')
         self.i_obj.setText('')
@@ -4642,6 +4747,19 @@ class MapPage(Page):
                 self.brush_at = (wx, wz)
                 self.replan()
             return
+        if self.tool == 'paint' and d and d['kind'] == 'face':
+            if hit.y is not None:
+                # fill in the blocks between two mouse events, so a quick stroke leaves no gaps
+                (x0, y0, z0), (x1, y1, z1) = d['last'], (hit.x, hit.y, hit.z)
+                k = max(abs(x1 - x0), abs(y1 - y0), abs(z1 - z0), 1)
+                for i in range(1, min(k, 64) + 1):
+                    f = i / k
+                    self.face_apply(round(x0 + (x1 - x0) * f), round(y0 + (y1 - y0) * f), round(z0 + (z1 - z0) * f))
+                d['last'] = (x1, y1, z1)
+                self.face_at = hit
+            self.overlay.update()
+            return
+        self.face_at = hit if self.face_mode(hit) else None
         if self.tool in ('paint', 'height'):
             # the height the brush works at: a stroke's own, or in 3D the cell a click would put or remove
             by = d.get('y') if d else None
@@ -4756,6 +4874,9 @@ class MapPage(Page):
         elif d['kind'] == 'brush':
             if d['count']:
                 self.commit(self.stroke_label(d['mode'], d['count'], d.get('y'), d.get('color')))
+        elif d['kind'] == 'face':
+            if d['count']:
+                self.commit(self.stroke_label(d['mode'], d['count'], None, d.get('color')))
 
     def key(self, e):
         k = e.key()
@@ -5183,7 +5304,7 @@ class MapPage(Page):
 
     def blueprint_thumb(self, bp, size=52):
         """Top view of a blueprint on blueprint-blue paper: its highest blocks, then its objects, with a faint grid."""
-        key = (id(bp), size, T.NAME)
+        key = (id(bp), len(bp.objects), len(bp.blocks), bp.w, bp.d, size, T.NAME)
         cache = self.__dict__.setdefault('_thumbs', {})
         if key in cache:
             return cache[key]
@@ -5288,6 +5409,7 @@ class MapPage(Page):
         is_file = bp is not None and bp is not self.clip and bp.path
         for k in ('rename', 'delete'):
             self.bp_btns[k].setEnabled(bool(is_file))
+        self.bp_btns['clean'].setEnabled(bp is not None)
         if not bp:
             self.bp_info.setText('')
             return
@@ -5314,6 +5436,8 @@ class MapPage(Page):
             self.fill_blueprints()
             return self.app.toast(f'Imported blueprint: {bp.name}', 'info')
         bp = self.paste_bp
+        if key == 'clean' and bp:
+            return self.clean_blueprint(bp)
         if not bp or bp is self.clip or not bp.path:
             return
         if key == 'rename':
@@ -5340,6 +5464,59 @@ class MapPage(Page):
             self.paste_bp, self.paste_plan = None, None
             self.fill_blueprints()
             self.overlay and self.overlay.update()
+
+    def blueprint_menu(self, pos):
+        it = self.bp_list.itemAt(pos)
+        if not it or not it.data(Qt.UserRole):
+            return
+        self.bp_list.setCurrentItem(it)
+        if not self.paste_bp:
+            return
+        m = QMenu(self)
+        m.addAction('Clean up…', lambda: self.blueprint_action('clean'))
+        if self.paste_bp is not self.clip and self.paste_bp.path:
+            m.addAction('Rename…', lambda: self.blueprint_action('rename'))
+            m.addSeparator()
+            m.addAction('Delete', lambda: self.blueprint_action('delete'))
+        else:
+            m.addAction('Save as blueprint…', self.save_clip)
+        m.exec(self.bp_list.viewport().mapToGlobal(pos))
+
+    def save_clip(self):
+        bp = self.clip
+        if not bp:
+            return
+        name, ok = QInputDialog.getText(self, 'Save blueprint', f'Name for this blueprint ({bp.describe()}):',
+                                        text=bp.name)
+        if not ok or not name.strip():
+            return
+        bp = pbp.Blueprint(name.strip(), bp.w, bp.d, bp.objects, bp.blocks, bp.source, bp.created)
+        try:
+            pbp.save_new(bp)
+        except OSError as ex:
+            return self.app.toast(f'Cannot save the blueprint: {ex}', 'err')
+        self._bp_cache = None
+        self.fill_blueprints()
+        self.app.toast(f'Blueprint saved: {bp.name}', 'info')
+
+    def clean_blueprint(self, bp):
+        from gui.bpclean import BlueprintCleaner
+        is_clip = bp is self.clip
+        dlg = BlueprintCleaner(self, bp, is_clip)
+        dlg.exec()
+        res = dlg.saved
+        if res is None:
+            return
+        if is_clip and not res.path:
+            self.clip = res
+            self.app.toast(f'Copy cleaned: {res.describe()}. Ctrl+V to paste.', 'info')
+        else:
+            self.app.toast(f'Blueprint saved: {res.name}  ({res.describe()})', 'info')
+        self._bp_cache = None
+        self.paste_bp, self.paste_plan, self._paste_img = res, None, None
+        self.fill_blueprints()
+        self.replan()
+        self.overlay and self.overlay.update()
 
     def set_paste_level(self, on):
         self.paste_level = on

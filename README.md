@@ -66,7 +66,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
-| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Find any object, block, habitat or resident on the map, replace every block of one kind with another, and show water sources and where you can walk. Houses and machines you move, copy or place work in the game, and **Repair** fixes ones that earlier versions broke. Export as PNG |
+| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Find any object, block, habitat or resident on the map, replace every block of one kind with another (in one sub area or all), and show water sources and where you can walk. Clean up blueprints before you save them, and hide the items only a quest uses. Houses, machines, power poles and transmitters you move, copy or place work in the game, and **Repair** fixes ones that earlier versions broke. Export as PNG |
 | 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once, or lock Pokédex entries and habitats again. Turn on upgrades (including the drone camera) and set your Life Coins |
@@ -211,11 +211,12 @@ blocks, the PNG export and, when objects need it, Repair.
 - **Water sources** (under View): every water, mud or lava block in the save except the open sea. The save only holds the
   blocks water comes from; the game works out where it flows.
 
-In the 3D view every tool works as on the map. Paint ground offers **Put blocks** (on the face you click: on top to
-build up, on a side to build out), **Remove blocks** (the block you click) and **Paint ground**; a stroke or box stays
-at the height it started at, and right-click does the opposite. Objects are placed where you point (also in caves and
-on platforms) and dragged along the height they stand at. Drag to turn around (`Alt`-drag while a tool covers the
-island), right-drag or middle-drag to move, wheel to zoom towards the pointer, double-click to look at a spot
+In the 3D view every tool works as on the map. Paint offers **Put blocks** (on the face you click: on top to
+build up, on a side to build out), **Remove blocks** (the block you click) and **Paint blocks** (on a wall or cliff
+side the brush lies flat on that side); a stroke or box stays at the height it started at, and right-click does the
+opposite. Objects are placed where you point (also in caves and on platforms) and dragged along the height they stand
+at. Middle-drag turns the camera in any tool (or drag in Select), right-drag or `Shift` + middle-drag moves it, wheel
+to zoom towards the pointer, double-click to look at a spot
 (Select), `W` `A` `S` `D` and `Q` `E` to move (`Shift` faster; so `S` does not pick Blueprints there), `Home` to see
 the whole area.
 

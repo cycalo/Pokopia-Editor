@@ -147,6 +147,22 @@ def arrow_files():
         pm = glyph_pixmap(glyph, 20, P['muted'], dpr=1.0)
         pm.save(f)
         out[name] = f.replace(os.sep, '/')
+    # a tick for checked check boxes, drawn at 4x so it stays crisp on high-DPI screens
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPainterPath, QPen
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(P['onaccent']), 8.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    path = QPainterPath(QPointF(15, 33))
+    path.lineTo(27, 45)
+    path.lineTo(49, 20)
+    p.drawPath(path)
+    p.end()
+    f = os.path.join(d, f'check_{NAME}.png')
+    pm.save(f)
+    out['check'] = f.replace(os.sep, '/')
     return out
 
 
@@ -233,7 +249,7 @@ QComboBox QAbstractItemView {{ background: {p['card']}; border: 1px solid {p['li
 
 QCheckBox {{ spacing: 8px; background: transparent; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 5px; border: 1px solid {p['line2']}; background: {p['card2']}; }}
-QCheckBox::indicator:checked {{ background: {p['accent']}; border-color: {p['accent']}; }}
+QCheckBox::indicator:checked {{ background: {p['accent']}; border-color: {p['accent']}; image: url("{arrows['check']}"); }}
 QCheckBox:disabled {{ color: {p['faint']}; }}
 
 QScrollBar:vertical {{ background: transparent; width: 11px; margin: 2px; }}
