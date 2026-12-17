@@ -927,7 +927,7 @@ class Island:
         """How many objects repair() would mend."""
         return len(self._lost()) + sum(
             1 for o, miss in self.records.broken()
-            if all(m in ('bit', 'building') or self.records.room_left(m, o.var) for m in miss))
+            if all(m in ('bit', 'building', 'wire', 'light') or self.records.room_left(m, o.var) for m in miss))
 
     def _take_back(self, n):
         """Undo the newest changes of the edit being made, down to its first n."""

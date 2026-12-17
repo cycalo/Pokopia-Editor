@@ -5626,6 +5626,12 @@ class MapPage(Page):
             return self.fail(ex)
         what = isl.by_handle[moves[0][0]].name if len(moves) == 1 else f'{len(moves)} objects'
         self.commit(f'{label} {what}')
+        if dx or dz or dy:
+            import pokopia_records as pr
+            if any((b := pr.row_building(isl.by_handle[h].var)) and pr.building(b)['kind'] == 2
+                   for h, *_ in moves if h in isl.by_handle):
+                self.app.toast('The Pokémon Center works at its new place. The game\'s map keeps its icon where '
+                               'it first stood.', 'info')
 
     def sel_action(self, key, label=None):
         if key == 'copy':

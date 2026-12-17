@@ -17,7 +17,12 @@ landmarks, 5 the Pokemon Center, 6-45 houses, 46-109 other buildings. In a room 
 
 Power: a pole keeps the positions of up to four poles it is wired to, the one its group is named after (a pole or a
 generator), and how many generators, devices and poles hang on it. Generators and devices keep the pole they hang on and
-that pole's group; on their own they name themselves.
+that pole's group; on their own they name themselves. The game wires a pole when it is put down (main+0x784900 in
+2.0.1): to the nearest poles within 15 blocks (x + y + z, at most 5 up or down), one generator and up to 20 devices
+within 10. A device or generator hangs on the nearest pole within 10. It does not wire anything when an island loads.
+
+Lights: lamps, street lights and the Pokemon Center keep a record with their position and the box they light up. The
+game keeps a record where the object stood, so the island map still shows a moved Pokemon Center at its old place.
 """
 import json
 import os
@@ -99,6 +104,11 @@ LANDMARKS = (2, 3, 4)                    # building kinds: Pokemon Center, its k
 HOUSE_KINDS = (1, 9)
 MACHINES = 8                             # windmill, furnace...: a building kind without a row of its own
 LINK_RANGE, DEVICE_RANGE = 16, 17        # longest wires in real saves: 15 blocks between poles, 9 to a device's edge
+POLE_REACH, DEVICE_REACH, REACH_UP = 15, 10, 5     # the game's own wiring: x + y + z to the nearest cell, height
+HUB_LINKS = {'pole': 4, 'charger': 5}
+MAX_DEVICES, MAX_GENERATORS = 20, 1      # per pole
+LIGHTS = (0x4C784E, 0x4D00D9)            # 100 x 24: box from, box to, position, variation, radius (float)
+LIGHT_N, LIGHT_SIZE = 100, 24
 NAMES = {'storage': 'boxes of this kind', 'pole': 'power poles and transmitters', 'power': 'things that use electricity',
          'house power': 'houses', 'generator': 'generators and machines', 'station': 'workbenches and stoves',
          'tree': 'fruit trees', 'site': 'kits', 'screen': 'screens', 'vending': 'vending machines', 'crop': 'crops',
@@ -220,6 +230,20 @@ class Records:
             if x:
                 yield o, (x, d[o + 4], z)
 
+    def _lights(self):
+        """(offset, position) of the light records."""
+        d = self.isl.d
+        for o in range(LIGHTS[self.v], LIGHTS[self.v] + LIGHT_N * LIGHT_SIZE, LIGHT_SIZE):
+            if any(d[o:o + LIGHT_SIZE]):
+                yield o, POS.unpack_from(d, o + 12)
+
+    def _shift_light(self, o, p):
+        """Move a light record to position p, with the box it lights up."""
+        old = POS.unpack_from(self.isl.d, o + 12)
+        dx, dy, dz = (a - b for a, b in zip(p, old))
+        self.isl._put(o, b''.join(POS.pack(x + dx, y + dy, z + dz)
+                                  for x, y, z in (POS.unpack_from(self.isl.d, o + k) for k in (0, 6, 12))))
+
     def _fields(self):
         """Offset of every position kept about placed things."""
         for name in LISTS:
@@ -251,8 +275,12 @@ class Records:
             put(o, POS.pack(*p))
         for o, (x, y, z) in grow:
             put(o, struct.pack('<2hB', x, z, y))
-        if any(p in was for name in WIRED for _, p in self.rows(name)):
+        for o, p in list(self._lights()):
+            if p in moved:
+                self._shift_light(o, moved[p])
+        if any(p in was for name in WIRED + ('power', 'house power') for _, p in self.rows(name)):
             self.rewire()
+            self.connect([o for o in self.isl.objects if (o.x, o.y, o.z) in was])
 
     def _clear_spot(self, p, box=None, kind=None):
         """Free records an earlier version left behind where an object is about to stand. A box coming back to where
@@ -273,6 +301,9 @@ class Records:
         for r, _, q, _, _ in list(self.building_rows()):
             if q == p and r > 5:
                 self._free_row(r)
+        for o, q in list(self._lights()):
+            if q == p:
+                self.isl._put(o, bytes(LIGHT_SIZE))
 
     # ---------------------------------------------------------------- adding
     def add(self, o):
@@ -300,6 +331,8 @@ class Records:
             if not ex & REGISTERED:
                 isl._set_rec(o.index, (link, loc, st, ex | REGISTERED))
                 new = True
+        if new and self._role(o.var):
+            self.connect([o])
         return new
 
     def room_left(self, name, var):
@@ -330,6 +363,8 @@ class Records:
             put(at, POS.pack(*p) + bytes((d[at + 6] | 1,)))
             if name in TWIN:
                 put(at + 7, POS.pack(*p))
+                if name == 'power':
+                    put(at + 19, b'\x01')        # switched on, as the game puts a lamp or machine down
             elif name == 'storage':
                 put(at + 7, bytes((store,)))
             elif name == 'station':
@@ -433,6 +468,9 @@ class Records:
         for at, q in list(self._growth()):
             if q == p:
                 self.isl._put(at - 8, bytes(GROWTH_SIZE))
+        for at, q in list(self._lights()):
+            if q == p:
+                self.isl._put(at, bytes(LIGHT_SIZE))
         for r in self.rows_of(o):
             if r > 5:
                 self._free_row(r)
@@ -496,6 +534,128 @@ class Records:
         return sum(self._held(at) for at, q in self.rows('storage') if q == p)
 
     # ---------------------------------------------------------------- power
+    @staticmethod
+    def _role(var):
+        """'hub' (pole, charging station), 'generator', 'device' or None."""
+        n = needs(var)
+        if 'pole' in n or 'charger' in n:
+            return 'hub'
+        if 'generator' in n:
+            return 'generator'
+        if 'power' in n or 'house power' in n:
+            return 'device'
+        return None
+
+    @staticmethod
+    def _reach(p, o):
+        """How far the game sees object o from position p: x + y + z to its nearest cell, at most 5 up or down."""
+        x0, z0, x1, z1 = o.box
+        if max(x0 - p[0], p[0] - x1, 0) + max(z0 - p[2], p[2] - z1, 0) > POLE_REACH \
+                or o.y - p[1] > REACH_UP or p[1] - (o.y + o.h - 1) > REACH_UP:
+            return None
+        best = None
+        for wx, wy, wz, *_ in o.cells():
+            if abs(wy - p[1]) <= REACH_UP:
+                n = abs(wx - p[0]) + abs(wy - p[1]) + abs(wz - p[2])
+                best = n if best is None or n < best else best
+        return best
+
+    def _network(self):
+        """Hubs {position: (list, offset)} and things on power {position: (list, offset)}."""
+        hubs = {p: (name, o) for name in ('pole', 'charger') for o, p in self.rows(name)}
+        things = {p: (name, o) for name in ('generator', 'power', 'house power') for o, p in self.rows(name)}
+        return hubs, things
+
+    def connect(self, objs):
+        """Wire placed or moved poles, generators and machines the way the game does when one is put down: a pole to
+        the nearest poles in reach that have a free plug, loose generators and machines in reach to it, a generator or
+        machine to the nearest pole in reach. Wires the game could not have made (out of reach) are cut first."""
+        objs = [o for o in objs if self._role(o.var)]
+        if not objs:
+            return
+        d, put = self.isl.d, self.isl._put
+        at = {(o.x, o.y, o.z): o for o in self.isl.objects}
+        hubs, things = self._network()
+
+        def links(p):
+            name, o = hubs[p]
+            return [q for k in range(HUB_LINKS[name]) if (q := POS.unpack_from(d, o + 13 + 6 * k)) != NOWHERE]
+
+        def set_links(p, qs):
+            name, o = hubs[p]
+            n = HUB_LINKS[name]
+            put(o + 13, b''.join(POS.pack(*q) for q in (qs + [NOWHERE] * n)[:n]))
+
+        def pole_of(p):
+            return POS.unpack_from(d, things[p][1] + 13)
+
+        def hang(p, q):
+            name, o = things[p]
+            put(o + 13, POS.pack(*q))
+
+        def load(q):
+            """[generators, devices] hanging on hub q"""
+            out = [0, 0]
+            for p, (name, _) in things.items():
+                if pole_of(p) == q:
+                    out[name != 'generator'] += 1
+            return out
+
+        def near(p, wanted, most):
+            """Positions in `wanted` the game sees from p within `most`, nearest first."""
+            found = []
+            for q in wanted:
+                o = at.get(q)
+                n = self._reach(p, o) if o and q != p else None
+                if n is not None and n <= most:
+                    found.append((n, q))
+            return [q for _, q in sorted(found)]
+
+        loose = []
+        for o in objs:
+            p = (o.x, o.y, o.z)
+            if p in hubs:
+                keep = [q for q in links(p) if q in hubs and near(p, [q], POLE_REACH)]
+                for q in set(links(p)) - set(keep):
+                    if q in hubs:
+                        set_links(q, [r for r in links(q) if r != p])
+                for q in near(p, hubs, POLE_REACH):
+                    if len(keep) >= HUB_LINKS[hubs[p][0]]:
+                        break
+                    if q not in keep and len(links(q)) < HUB_LINKS[hubs[q][0]]:
+                        keep.append(q)
+                        set_links(q, links(q) + [p])
+                set_links(p, keep)
+                for q, (name, _) in things.items():
+                    if pole_of(q) == p and not near(p, [q], DEVICE_REACH):
+                        hang(q, NOWHERE)
+                        loose.append(q)
+            if p in things:
+                q = pole_of(p)
+                if q != NOWHERE and not (q in hubs and near(p, [q], DEVICE_REACH)):
+                    hang(p, NOWHERE)
+                if pole_of(p) == NOWHERE:
+                    loose.append(p)
+        for o in objs:
+            p = (o.x, o.y, o.z)
+            if p in hubs:
+                g, n = load(p)
+                for q in near(p, [q for q in things if pole_of(q) == NOWHERE], DEVICE_REACH):
+                    is_gen = things[q][0] == 'generator'
+                    if is_gen and g < MAX_GENERATORS or not is_gen and n < MAX_DEVICES:
+                        hang(q, p)
+                        g, n = g + is_gen, n + (not is_gen)
+        for p in loose:
+            if pole_of(p) != NOWHERE:
+                continue
+            is_gen = things[p][0] == 'generator'
+            for q in near(p, hubs, DEVICE_REACH):
+                g, n = load(q)
+                if is_gen and g < MAX_GENERATORS or not is_gen and n < MAX_DEVICES:
+                    hang(p, q)
+                    break
+        self.rewire()
+
     def rewire(self):
         """Bring the power network back in step: cut wires to poles that are gone or now too far away, count again, and
         name each group after something that is still in it."""
@@ -536,8 +696,14 @@ class Records:
                         todo.append(q)
             members = set(some) | {q for a in some for side in hang[a] for _, q in side}
             root = next((r for a in some if (r := POS.unpack_from(d, hubs[a] + 7)) in members), p)
+            # what the group's generators give is kept on every pole (+37) and only updated by the game when it
+            # wires something: a pole the editor wired into a powered group takes the group's value
+            watts = [struct.unpack_from('<i', d, poles[a] + 37)[0] for a in some if a in poles]
+            powered = any(hang[a][0] for a in some) and max(watts, default=0) > 0
             for a in some:
                 o, n = hubs[a], 4 if a in poles else 5
+                if powered and a in poles and struct.unpack_from('<i', d, o + 37)[0] == 0:
+                    put(o + 37, struct.pack('<i', max(watts)))
                 put(o + 7, POS.pack(*root))
                 put(o + 13, b''.join(POS.pack(*q) for q in (links[a] + [NOWHERE] * n)[:n]))
                 if a in poles:
@@ -552,9 +718,13 @@ class Records:
     # ---------------------------------------------------------------- repairing
     def broken(self):
         """Placed objects that do not work in the game: [(object, [missing lists])]. 'bit' stands for the registered
-        bit, 'building' for a row in the building list."""
+        bit, 'building' for a row in the building list, 'wire' for a pole put down without wires next to one it would
+        have been wired to, 'light' for a light record left where the object stood."""
         where, out = {}, []
         rows = {p for _, _, p, _, _ in self.building_rows()}
+        unwired = set(self._unwired())
+        stale = {struct.unpack_from('<H', self.isl.d, at + 18)[0] for at, _ in self._stale_lights()}
+        lit = {p for _, p in self._lights()}
         for o in self.isl.objects:
             _, cls, _, _, _, _ = kind_of(o.var)
             if not cls:
@@ -570,6 +740,10 @@ class Records:
                 miss.append('building')
             if not o.extra & REGISTERED and cls not in _LATER:
                 miss.append('bit')
+            if p in unwired:
+                miss.append('wire')
+            if o.var in stale and p not in lit:
+                miss.append('light')
             if miss:
                 out.append((o, miss))
         return out
@@ -589,7 +763,7 @@ class Records:
             _, _, store, station, _, _ = kind_of(o.var)
             for name in miss:
                 what = {'building': row_building(o.var), 'storage': store, 'station': station}.get(name, 0)
-                if name != 'bit':
+                if name not in ('bit', 'wire', 'light'):
                     want.setdefault((name, what), []).append((o.x, o.y, o.z))
         partner = {r: q for r, _, _, q, _ in self.building_rows()}
         for (name, what), spots in want.items():
@@ -616,8 +790,45 @@ class Records:
                     n += 1
             except self.Error:
                 isl._take_back(mark)         # no room for its record: it stays as it is
+        old = self._stale_lights()
+        for var in {o.var for o, miss in bad if 'light' in miss}:
+            left = [(at, p) for at, p in old if struct.unpack_from('<H', d, at + 18)[0] == var]
+            spots = [(o.x, o.y, o.z) for o, miss in bad if 'light' in miss and o.var == var]
+            for at, p in self._pairs(left, spots):
+                self._shift_light(at, p)
+        self.connect([o for o, miss in bad if 'wire' in miss and o.handle in isl.by_handle])
         self.rewire()
         return n
+
+    def _stale_lights(self):
+        """(offset, position) of light records with no object of their kind where they are."""
+        here = {(o.x, o.y, o.z, o.var) for o in self.isl.objects}
+        d = self.isl.d
+        return [(at, p) for at, p in self._lights() if (*p, struct.unpack_from('<H', d, at + 18)[0]) not in here]
+
+    def _unwired(self):
+        """Poles with no wire and nothing on them that the game would have wired to a pole in reach, as earlier versions
+        of the editor put them down."""
+        hubs, things = self._network()
+        if len(hubs) < 2:
+            return []
+        d = self.isl.d
+        at = {(o.x, o.y, o.z): o for o in self.isl.objects}
+        busy = {POS.unpack_from(d, o + 13) for _, o in things.values()}
+
+        def links(p):
+            name, o = hubs[p]
+            return [k for k in range(HUB_LINKS[name]) if POS.unpack_from(d, o + 13 + 6 * k) != NOWHERE]
+        out = []
+        for p in hubs:
+            if hubs[p][0] == 'pole' and p in at and p not in busy and not links(p):
+                for q in hubs:       # poles only: a charging station seen from a pole is further than the other way
+                    if q != p and q in at and hubs[q][0] == 'pole' and len(links(q)) < HUB_LINKS['pole']:
+                        n = self._reach(p, at[q])
+                        if n is not None and n <= POLE_REACH:
+                            out.append(p)
+                            break
+        return out
 
     @staticmethod
     def _pairs(left, spots):
