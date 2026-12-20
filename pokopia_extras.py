@@ -516,11 +516,11 @@ def restore_backup(backup, live, root=None, safety=True):
 
 # ---------------------------------------------------------------- save detection
 TITLE_ID = '0400A3A01EE4C000'          # Pokopia's save folder name in yuzu-family emulators
-YUZU_FAMILY = ('lichii', 'eden', 'yuzu', 'suyu', 'sudachi', 'citron', 'torzu')
+YUZU_FAMILY = ('lichii', 'eglantine', 'eden', 'yuzu', 'suyu', 'sudachi', 'citron', 'torzu')
 
 
-def _data_roots(name):
-    """Where an emulator keeps its user data on this OS (default install, not portable)."""
+def _data_bases():
+    """The folders in which emulators make their own data folder on this OS."""
     home = os.path.expanduser('~')
     if sys.platform == 'win32':
         bases = [os.environ.get('APPDATA', ''), os.environ.get('LOCALAPPDATA', '')]
@@ -529,23 +529,44 @@ def _data_roots(name):
     else:
         bases = [os.environ.get('XDG_DATA_HOME') or os.path.join(home, '.local', 'share'),
                  os.environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config')]
-    out = []
-    for b in bases:
-        try:
-            names = os.listdir(b) if b else []
-        except OSError:
-            continue
-        out += [os.path.join(b, n) for n in names if n.lower() == name.lower() and os.path.isdir(os.path.join(b, n))]
+    return [b for b in bases if b]
+
+
+def _subfolders(folder):
+    try:
+        return [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if os.path.isdir(os.path.join(folder, n))]
+    except OSError:
+        return []
+
+
+def _data_roots(name):
+    """Where an emulator keeps its user data on this OS (default install, not portable)."""
+    return [d for b in _data_bases() for d in _subfolders(b) if os.path.basename(d).lower() == name.lower()]
+
+
+def yuzu_roots():
+    """[(user folder, emulator name)] of every yuzu-family emulator with a default install: the known names first,
+    then any other folder laid out like one (a fork under a new name), then the portable ones EmuDeck installed."""
+    out = [(root, name.capitalize()) for name in YUZU_FAMILY for root in _data_roots(name)]
+    known = {os.path.normcase(r) for r, _ in out}
+    for b in _data_bases():
+        for d in _subfolders(b):
+            if os.path.normcase(d) not in known and os.path.isdir(os.path.join(d, 'nand', 'user', 'save')):
+                out.append((d, os.path.basename(d).capitalize()))
+        for d in _subfolders(os.path.join(b, 'EmuDeck', 'Emulators')):
+            root = os.path.join(d, 'user')
+            if os.path.isdir(os.path.join(root, 'nand')) or _configured_nand(root):
+                out.append((root, emulator_from_path(d)))
     return out
 
 
-def _configured_nand(root):
-    """Custom NAND folder from a yuzu-family qt-config.ini, if the user moved it."""
+def _configured_nand(root, key='nand_directory'):
+    """Custom NAND (or save_directory) folder from a yuzu-family qt-config.ini, if the user moved it."""
     for ini in (os.path.join(root, 'config', 'qt-config.ini'), os.path.join(root, 'qt-config.ini')):
         try:
             with open(ini, encoding='utf-8', errors='replace') as f:
                 for line in f:
-                    if line.startswith('nand_directory='):
+                    if line.startswith(key + '='):
                         v = line.split('=', 1)[1].strip().strip('"')
                         if v:
                             return os.path.normpath(v)
@@ -752,12 +773,9 @@ def find_saves(extra_roots=(), defaults=True, hidden=False):
     out unless hidden=True. Returns dicts: folder, emulator, profile, saved (datetime), supported (bool), game ('2.0.x',
     '3.0.0' or ''), remembered (bool)."""
     cands = []  # (folder, emulator, profile)
-    roots = [(root, name.capitalize()) for name in YUZU_FAMILY for root in _data_roots(name)] if defaults else []
-    for root, emu in roots + (portable_roots() if defaults else []):
-        nands = [os.path.join(root, 'nand')]
-        custom = _configured_nand(root)
-        if custom:
-            nands.insert(0, custom)
+    for root, emu in yuzu_roots() + portable_roots() if defaults else ():
+        nands = [_configured_nand(root, 'save_directory'), _configured_nand(root), os.path.join(root, 'nand')]
+        nands = [n for n in nands if n]
         for nand in nands:
             save = os.path.join(nand, 'user', 'save')
             for f in glob.glob(os.path.join(save, '*', '*', TITLE_ID)):
@@ -808,7 +826,7 @@ def default_save(source='emulator'):
 
 
 # ---------------------------------------------------------------- emulator check
-EMULATORS =('lichii', 'eglantine', 'pokedinner', 'eden','yuzu', 'ryujinx', 'citron', 'sudachi', 'suyu', 'torzu')
+EMULATORS = ('lichii', 'eglantine', 'pokedinner', 'eden', 'yuzu', 'ryujinx', 'citron', 'sudachi', 'suyu', 'torzu')
 
 
 def linux_emulator_pids():

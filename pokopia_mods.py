@@ -222,7 +222,7 @@ def _configured_load(root):
 
 
 def find_load_dirs():
-    """[(emulator name, load folder)] for installed yuzu-family emulators (default user folders).
+    """[(emulator name, load folder)] for installed yuzu-family emulators (default user folders, and EmuDeck's).
 
     POKOPIA_MODS_LOAD_DIR replaces the search with one folder (used for testing against a copy)."""
     test = os.environ.get('POKOPIA_MODS_LOAD_DIR')
@@ -231,8 +231,11 @@ def find_load_dirs():
     out, seen = [], set()
     linux = sys.platform.startswith('linux')
     conf = os.path.normpath(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'))
-    for name in px.YUZU_FAMILY:
-        roots = px._data_roots(name)
+    roots_of = {}
+    for root, emu in px.yuzu_roots():
+        name = os.path.basename(root) if os.path.basename(root) != 'user' else emu   # 'user' = a portable install
+        roots_of.setdefault(name.lower(), []).append(root)
+    for name, roots in roots_of.items():
         if linux:
             # ~/.config/<emulator> holds only qt-config.ini: a load folder set there wins, else ~/.local/share/<emulator>/load
             cfg = next((c for c in map(_configured_load, roots) if c), None)
@@ -248,5 +251,5 @@ def find_load_dirs():
             key = os.path.normcase(os.path.abspath(d))
             if key not in seen:
                 seen.add(key)
-                out.append((os.path.basename(root), d))
+                out.append((name if os.path.basename(root) == 'user' else os.path.basename(root), d))
     return out

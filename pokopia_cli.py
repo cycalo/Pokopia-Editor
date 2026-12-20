@@ -3,7 +3,7 @@
 SAVE is a save folder (the one containing G00), or "auto" for the newest save found automatically.
 
 Examples:
-  py pokopia_cli.py find-saves                (Pokopia saves in Eden/Yuzu/Suyu/Sudachi/Citron/Torzu/Ryujinx folders)
+  py pokopia_cli.py find-saves                (Pokopia saves in Eden/Eglantine/Yuzu/Suyu/Sudachi/Citron/Torzu/Ryujinx folders)
   py pokopia_cli.py info auto
   py pokopia_cli.py info SAVE
   py pokopia_cli.py inventory SAVE

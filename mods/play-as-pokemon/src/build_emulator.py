@@ -36,7 +36,8 @@ MAIN_TEXT = os.path.join(REPO, 're', 'build')   # main's code, unpatched, per ga
 #   that no cave is in .init_array.
 # ram: 0x1000 bytes behind main's own variables (they end at main+0x3D14B00 / 0x3E9DB00; the memory goes on to 0x3D20000 / 0x3EA0000).
 #   form, selected and the test slot (layout.h SLOT) are in the same spare memory.
-# hid: the game's nn::hid imports (PLT entries in main): GetNpadStyleSet, GetNpadState for FullKey, Handheld and JoyDual.
+# hid: the game's nn::hid imports (PLT entries in main): GetNpadStyleSet, GetNpadState for FullKey, Handheld and JoyDual (the last
+#   three are hooked too: hid_wrappers).
 GAMES = {
     '2.0.1': dict(build_id='76A489F3BD3642FA5E18BD83D32C98BACC5F7D0E', text='main_text.bin', flags=[],
                   caves=((0x6B32C0, 0x6B7A58), (0x6B8BA0, 0x6BD338)), ram=(0x3D15000, 0x3D16000), form=0x3D14C00,
@@ -129,6 +130,36 @@ def trampolines(hooks):
     return '\n'.join(out) + '\n'
 
 
+def hid_wrappers(text, hid):
+    """Since 1.9.10: the buttons the mod uses are hidden from the game, as Recompia's pad_block does (before, ZR also started the human's
+    move, which kept the ability from starting). The game's three GetNpadState imports (PLT entries) branch to a wrapper that calls the
+    real function and then clears the bits of pap_hide for the player's own controllers (id 0 and 0x20, handheld). The mod reads
+    the controller through raw_<name>: the entry's first instruction, then the rest of the entry."""
+    out = ['.section .text.tramp, "ax", %progbits', '.p2align 2']
+    for name, at in zip(HID[1:], hid[1:]):
+        word = struct.unpack_from('<I', text, at)[0]
+        assert word & 0x9F00001F == 0x90000010, f'{name}: main+{at:#x} is not a PLT entry'   # adrp x16, the import's page
+        out += [f'.global raw_{name}', f'raw_{name}:', f'  adrp x16, got_{name}', f'  b plt_{name}',
+                f'.global wrap_{name}', f'wrap_{name}:', '  stp x0, x30, [sp, #-32]!', '  ldr w9, [x1]', '  str x9, [sp, #16]',
+                f'  bl raw_{name}', '  b hide_buttons']
+    out += ['hide_buttons:', '  ldr x9, [sp, #16]', '  ldp x0, x30, [sp], #32', '  and w9, w9, #0xffffffdf', '  cbnz w9, 1f',
+            '  adrp x9, pap_hide', '  ldr w9, [x9, :lo12:pap_hide]', '  ldr x10, [x0, #8]', '  bic x10, x10, x9', '  str x10, [x0, #8]',
+            '1: ret']
+    return '\n'.join(out) + '\n'
+
+
+def hid_symbols(text, hid):
+    """hid_style_set is the game's import; hid_state_* are the raw ones above (the linker script ties the names)."""
+    syms = {HID[0]: hid[0]}
+    for name, at in zip(HID[1:], hid[1:]):
+        w = struct.unpack_from('<I', text, at)[0]
+        imm = ((w >> 5) & 0x7FFFF) << 2 | (w >> 29) & 3
+        syms[f'got_{name}'] = (at & ~0xFFF) + ((imm - (1 << 21) if imm >> 20 else imm) << 12)
+        syms[f'plt_{name}'] = at + 4
+        syms[name] = f'raw_{name}'
+    return syms
+
+
 def read_ips(d):
     i, w, eof = (5, 3, b'EOF') if d[:5] == b'PATCH' else (5, 4, b'EEOF')
     out = []
@@ -193,7 +224,7 @@ def build_game(tool, game, g, hooks):
     build = os.path.join(HERE, 'build', game)
     os.makedirs(build, exist_ok=True)
     with open(os.path.join(build, 'trampolines.S'), 'w', newline='\n') as f:
-        f.write(trampolines(hooks))
+        f.write(trampolines(hooks) + hid_wrappers(text, g['hid']))
     # -Oz since 1.7.3: at -Os the two caves were full (36,672 bytes for 36,656); -Oz needs about 28,000
     flags = ['-target', 'aarch64-none-elf', '-Oz', '-std=gnu11', '-ffreestanding', '-fno-builtin', '-fno-pic', '-fno-pie',
              '-fno-jump-tables', '-fno-stack-protector', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
@@ -212,12 +243,12 @@ def build_game(tool, game, g, hooks):
         objs.append(obj)
 
     script = os.path.join(build, 'play_as_pokemon.ld')
-    syms = {'pap_main_base': 0, 'pap_form': FORM, 'pap_selected': SELECTED, **dict(zip(HID, g['hid'])),
+    syms = {'pap_main_base': 0, 'pap_form': FORM, 'pap_selected': SELECTED, **hid_symbols(text, g['hid']),
             **{f'ret_{name}': off + 4 for name, off, _, _ in hooks},
             **{f'tgt_{name}': test_branch(off, word)[1] for name, off, word, _ in hooks if test_branch(off, word)}}
     with open(script, 'w', newline='\n') as f:
         for k, v in syms.items():
-            f.write(f'{k} = {v:#x};\n')
+            f.write(f'{k} = {v if isinstance(v, str) else hex(v)};\n')
         f.write(f'SECTIONS {{\n  . = {CAVE:#x};\n'
                 '  .text : { *play_as_pokemon.o(.text .text.*) }\n'
                 f'  . = {CAVE2:#x};\n'
@@ -248,6 +279,7 @@ def build_game(tool, game, g, hooks):
     assert bss_end <= RAM_END, f'the variables end at main+{bss_end:#x}, past main+{RAM_END:#x}'
 
     recs = blobs + [(off, struct.pack('<I', branch(off, table[f'tramp_{name}']))) for name, off, _, _ in hooks]
+    recs += [(at, struct.pack('<I', branch(at, table[f'wrap_{name}']))) for name, at in zip(HID[1:], g['hid'][1:])]
     for off, data in recs:   # nothing else in the game is touched
         assert off in (CAVE, CAVE2) or len(data) == 4
     ips = os.path.join(FILES, g['build_id'] + '.ips')

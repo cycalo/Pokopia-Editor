@@ -9,6 +9,8 @@ VERSION_STR = '.'.join(map(str, VERSION))
 WHATS_NEW = [
     ('1.14.1: Unlimited Storage Range', 'The crafting mod has a new name and does more: cooking and the 3D printer use all your storage too · '
                                         'press Update on the Mods page, then tick the new name in the game\'s Add-Ons'),
+    ('1.14.1: Play as Pokemon 1.9.10', 'Emulator and SD card: ZR now starts your Pokémon\'s ability every time · press Update on the Mods page'),
+    ('1.14.1: More emulators found', 'Saves and mod folders of Eglantine, EmuDeck and other Eden or Yuzu forks are found on their own'),
     ('1.14.0: Power and Pokémon Centers', 'Power poles and transmitters you place or move on the Island Map are wired and '
                                           'get power · a moved Pokémon Center works (its map icon stays where it first stood)'),
     ('1.14.0: Camera in every tool', '3D: middle drag turns the camera in any tool · Shift + middle drag or right drag moves it'),

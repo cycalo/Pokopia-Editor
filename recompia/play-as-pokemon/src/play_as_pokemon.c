@@ -842,6 +842,10 @@ static int combo(uint32_t now, uint32_t before, uint32_t dir) {
 
 /* Which of the player's input the game does not get (pad_block), told to the host only when it changes. */
 /* sticks: bit 0 the left stick, bit 1 the right (1.7.8: the emote list leaves the right stick, the camera, to the game) */
+#ifdef PAP_SWITCH
+uint32_t pap_hide;   /* read by the hid wrappers of build_emulator.py (hid_wrappers): the buttons the game does not see */
+static void block(uint32_t buttons, int sticks) { (void)sticks, pap_hide = buttons; }
+#else
 static void block(uint32_t buttons, int sticks) {
     static uint32_t cur_buttons;
     static int cur_sticks;
@@ -855,6 +859,7 @@ static void block(uint32_t buttons, int sticks) {
     if (sticks & 2) m.rx = m.ry = 1;
     H->pad_block(M, 0, buttons || sticks ? &m : NULL);
 }
+#endif
 
 static uint16_t g_emo_act;   /* the emote playing (emote_tick ends a looping one), 0 none */
 static uint64_t g_emo_at, g_emo_rec, g_emo_old;   /* emote_tick: the motion record seen last, the one before the emote */
@@ -1121,7 +1126,9 @@ static void buttons(uint64_t P) {
     /* While transformed, D-pad Down opens the mod's emote list instead of the game's emote wheel (whose human emotes a Pokemon
        cannot play), except with ZL (the ability; with an item in hand the game's lowering) or an item in hand (1.7.7). */
     int emote_btn = atomic_load(&g_form) && !(b & MT_PAD_ZL) && !item_in_hand(P) && in_field(P);
+#ifndef PAP_SWITCH   /* no emote list there: the game's emote wheel stays */
     if (emote_btn) hide |= MT_PAD_DOWN;
+#endif
     block(hide, 0);
     /* With something in hand to place, ZL + D-pad Left / Right rotate it and ZL + D-pad Down lowers it (the game's own), so
        they are not the picking or the ability then (1.7.1) */
@@ -2221,7 +2228,7 @@ static void ability_start(uint64_t P, uint64_t now) {
         return;
     }
     if (!action_free(a) && g_ab_action && a == g_ab_action && end_ability_action(P, "used again") > 0) a = action_now(P);
-    if (a == ACT_HUMAN_ZR && end_human_zr(P)) a = action_now(P);   /* the game saw ZR first (no pad_block on a Switch) */
+    if (a == ACT_HUMAN_ZR && end_human_zr(P)) a = action_now(P);   /* the game saw ZR first (before 1.9.10 it always did on a Switch) */
     if (!action_free(a)) {
         mt_logf(H, M, MT_LOG_INFO, "ability %s: busy (action %u)", AB_NAMES[kind], a);
         return;

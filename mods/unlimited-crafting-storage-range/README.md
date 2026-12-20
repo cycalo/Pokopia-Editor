@@ -31,8 +31,8 @@ the SD card).
 
 - For game 3.0.0 (build 24B7F2793553D9D2) and 2.0.x (update 655360, build 76A489F3BD3642FA); the files for both are
   installed side by side. On other versions it is not applied.
-- Version 1.4 was tested in the game in an emulator (Eden fork) on 2.0.1. The 3.0.0 files passed the offline tests only, and a real
-  Switch was never tested.
+- Version 1.4 was tested in the game in an emulator (Eglantine, an Eden fork) on 3.0.0 and 2.0.1: crafting, cooking and printing.
+  A real Switch was never tested.
 - Counts storage boxes, chests, crates, big storage boxes and Portal Pods. Other furniture with slots is left alone.
 - Game 3.0.0 adds no storage for crafting materials: things on iron racks, industrial shelves, wall-mounted shelves and
   partition shelves are placed objects, and accessory cases only hold accessories, which no recipe uses.

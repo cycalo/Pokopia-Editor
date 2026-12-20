@@ -2,7 +2,7 @@
 
 Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.
 
-Works on **game 3.0.0** and **2.0.x (update 655360)**. The files for both are included; the right ones are used by themselves. The 3.0.0 version is not tested in an emulator yet.
+Works on **game 3.0.0** and **2.0.x (update 655360)**. The files for both are included; the right ones are used by themselves. The 3.0.0 version is tested in an emulator (Eglantine, an Eden fork).
 
 ## Install
 
