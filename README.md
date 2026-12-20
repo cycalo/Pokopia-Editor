@@ -70,7 +70,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once, or lock Pokédex entries and habitats again. Turn on upgrades (including the drone camera) and set your Life Coins |
-| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Crafting Storage Range (game 3.0.0 and 2.0.x) |
+| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Storage Range (game 3.0.0 and 2.0.x) |
 | 🔧 | **Advanced** | Raw save flags and other values that aren't checked yet. Locked until you unlock it |
 
 Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folders, and help are on the **Settings** page (bottom of the sidebar, `Ctrl+,`).
@@ -151,19 +151,20 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 
 More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 
-### Unlimited Crafting Storage Range
+### Unlimited Storage Range
 
-Crafting stations use the items in every storage box, chest, crate and Portal Pod you have placed, at any distance, not only the boxes right next to them. No buttons.
+Craft, cook and 3D print with everything in your storage boxes, chests, crates and Portal Pods, at any distance. Items come from storage first, then your bag. No buttons.
 
 1. On the editor's **Mods** page, press **Install**.
-2. Restart the game and tick **Unlimited Crafting Storage Range** in its Properties → Add-Ons.
+2. Restart the game and tick **Unlimited Storage Range** in its Properties → Add-Ons.
 
 - For game 3.0.0 and 2.0.x (update 655360). Works together with Play as Pokemon.
+- Was called Unlimited Crafting Storage Range. Never have both on: the editor removes the old one, by hand delete its folder first.
 - Not tested in multiplayer.
 
-**Without the editor:** `z-UnlimitedCraftingStorageRange-emulator-1.2.0.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) or `z-UnlimitedCraftingStorageRange-SD-card-1.2.0.zip` (Atmosphère, untested).
+**Without the editor:** `z-UnlimitedStorageRange-emulator-1.4.0.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) or `z-UnlimitedStorageRange-SD-card-1.4.0.zip` (Atmosphère, untested).
 
-**Recompia:** there it is called **Unlimited Storage Range** and works for **cooking** and the **3D printer** too. Copy `recompia_unlimited_crafting_storage_range-1.4.0.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/unlimited-crafting-storage-range/README.md).
+**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.4.0.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/unlimited-crafting-storage-range/README.md).
 
 More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-storage-range/).
 

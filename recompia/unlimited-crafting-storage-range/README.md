@@ -11,8 +11,7 @@ Craft, cook and 3D print with everything in your storage, at any distance. For
 - No buttons. Cooking and 3D printing can each be switched off in the mod's settings.
 
 Up to 1.2.1 this mod was called **Unlimited Crafting Storage Range**. The file name and the mod's id keep the old name, so
-updates and settings carry over. The [emulator version](../../mods/unlimited-crafting-storage-range/README.md) is for crafting only and
-keeps the old name too.
+updates and settings carry over. There is an [emulator and SD card version](../../mods/unlimited-crafting-storage-range/README.md) too.
 
 **Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64, glibc 2.17 or newer);
 since 1.2.1 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android, which are untested in game so far.
@@ -51,9 +50,9 @@ Needs Recompia 0.25.8 or newer. Untested on a phone so far.
 
 ## How it works
 
-The emulator version is an IPS patch, for crafting only. Recompia runs the game as native code, so that does not work there. This version
-is a Modtopia code mod (`mod.dll` / `mod.so`): each of the IPS's four code patches is a `take_over` hook point at the
-same game instruction (`mod.toml` lists them with the instruction each one expects).
+The emulator version is an IPS patch. Recompia runs the game as native code, so that does not work there. This version
+is a Modtopia code mod (`mod.dll` / `mod.so`) with `take_over` hook points at the places of the game that count and take items
+(`mod.toml` lists them with the instruction each one expects).
 
 - `scan_local` / `scan_shared`: right after the game's scan of the blocks around the station, the station's box list
   is turned into "every box of this kind" entries, and one box of a kind is added when none stands next to the station.
