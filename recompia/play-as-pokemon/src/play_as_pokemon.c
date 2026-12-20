@@ -450,7 +450,9 @@ static int hold_room(Hold *h, uint64_t mgr, uint32_t now) {
  *   gfx_arena  the memory setup (x1 = the sizes): the arena all graphics pools come from, at +0x48. First: a pool alone would not fit.
  *   gfx_pools  the graphics setup (x1 = the config): the general pool's size at +0x38, this pool's at +0x98.
  * Only when both hold exactly what Recompia writes for a render size whose pool it cut off; anything else (a lower resolution, a
- * Recompia that no longer cuts it off) is left alone. The render size comes from the general pool: + 56 bytes per pixel, whole MB. */
+ * Recompia that no longer cuts it off) is left alone. The render size comes from the general pool: + 56 bytes per pixel, whole MB.
+ * Not on Android (1.9.9): Recompia sizes the memory it tells a phone's game to exactly its own arena, so on a large tablet (over about
+ * 4.7 million pixels on 3.0.0) an arena grown further can fail the game's init, and the game quits at boot (as in Recompia issue 1289). */
 #define MB              0x100000ull
 #define GENERAL_POOL    0x14C00000ull                                     /* the console's sizes */
 #define RT_POOL         (GAME_300 ? 0xE7400000ull : 0xDAC00000ull)
@@ -466,6 +468,9 @@ static uint32_t pool_missing_mb(uint64_t general_mb) {
 }
 static int h_gfx_arena(MtHookCtx *c, void *u) {
     (void)u;
+#ifdef __ANDROID__
+    return MT_CONTINUE;   /* h_gfx_pools then does nothing either */
+#endif
     uint64_t at = H->reg_get(c, 1) + 0x48, v = r64(at), least = ARENA + (POOL_CAP - RT_POOL);
     if (g_pool_extra_mb || v <= least || (v - least) % MB) return MT_CONTINUE;
     uint64_t general = (v - least) / MB;

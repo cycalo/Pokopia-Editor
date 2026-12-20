@@ -1,16 +1,22 @@
 """Build Play as Pokemon for Recompia (a Modtopia code mod) into dist/recompia_play_as_pokemon-<version>.pkmod.
 
-Usage:  py recompia\\play-as-pokemon\\build.py [--zig PATH] [--clang PATH]
+Usage:  py recompia\\play-as-pokemon\\build.py [--zig PATH] [--clang PATH] [--full-zig PATH] [--ndk PATH]
 
 Steps: write src/forms.h and mod.toml from the emulator mod's Pokemon lists (mods/play-as-pokemon/pokemon.json,
-experimental.json and forms_3.0.0.json, the forms only game 3.0.0 has), compile src/play_as_pokemon.c for windows-x64 (mod.dll) and linux-x64 (mod.so) with zig, then pack
+experimental.json and forms_3.0.0.json, the forms only game 3.0.0 has), compile src/play_as_pokemon.c for windows-x64 (mod.dll) and linux-x64 (mod.so) with zig, for
+linux-arm64 (mod.so) and macos-arm64 (mod.dylib) with a full zig and for android-arm64 (mod.so) with the Android NDK, then pack
 mod.toml + bin/ into the .pkmod (a zip) and print its sha256. Also writes a .zip of the .pkmod, its .sha256 and the README.
 
 zig: --zig, else the ZIG environment variable, else `zig` on PATH. Recompia ships one in its install folder
 (tools/build/zig/zig.exe), which is what this was built with. That zig has no Linux headers, so mod.so is then built with
 clang + ld.lld: --clang, else the CLANG environment variable, else `clang` on PATH (llvm-mingw works).
+
+Full zig (with the Linux and Mac headers, `pip install ziglang`): --full-zig, else the FULL_ZIG environment variable, else the one
+in ../battle-stadium/build/zig, else the ziglang package of this Python.
+
+Android NDK (r27 or newer): --ndk, else ANDROID_NDK_HOME / ANDROID_NDK_ROOT, else the newest one in the Android SDK.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys, zipfile
+import argparse, glob, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -18,7 +24,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.9.8'
+VERSION = '1.9.9'
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability. The game's own table agrees with all of it (2026-12-12: 3.0.0 LINKDATA 1186, 104-byte records, u8
@@ -234,7 +240,7 @@ def write_mod_toml(a_l, m_z, exp, launcher_2_0_1=False):
         'homepage = "https://github.com/cycalo/Pokopia-Editor"',
         'loader = ">=0.6.0 <1.0.0"',
         'game = ["2.0.1", "3.0.0"]',
-        'platforms = ["windows-x64", "linux-x64"]   # the libraries in bin/',
+        'platforms = ["windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "android-arm64"]   # the libraries in bin/',
         'affects = "gameplay"',
         '',
         '[[settings]]',
@@ -409,6 +415,63 @@ def find_clang(arg):
     return None
 
 
+def find_full_zig(arg):
+    """A zig with the Linux and Mac headers. Never left out, as find_ndk."""
+    exe = 'zig.exe' if os.name == 'nt' else 'zig'
+    spec = importlib.util.find_spec('ziglang')
+    for z in (arg, os.environ.get('FULL_ZIG'), os.path.join(REPO, 'recompia', 'battle-stadium', 'build', 'zig', 'ziglang', exe),
+              spec and os.path.join(os.path.dirname(spec.origin), exe)):
+        if z and os.path.isfile(z):
+            return z
+    sys.exit('no zig with the Linux and Mac headers: pip install ziglang, or pass --full-zig PATH')
+
+
+# glibc 2.28 and macOS 13 are the lowest Recompia's own ARM builds are made for; Mac is Apple silicon only, as Recompia is
+ARM_TARGETS = [('linux-arm64', 'aarch64-linux-gnu.2.28', 'mod.so', []),
+               ('macos-arm64', 'aarch64-macos.13.0', 'mod.dylib', ['-Wl,-install_name,@rpath/mod.dylib'])]
+
+
+def build_arm(zig, flags, src, out):
+    built = []
+    for plat, triple, lib, extra in ARM_TARGETS:
+        os.makedirs(os.path.join(out, 'bin', plat), exist_ok=True)
+        cmd = [zig, 'cc', '-target', triple, '-shared', '-fPIC', '-fvisibility=hidden', '-s', '-D_GNU_SOURCE', *flags, *extra,
+               '-o', os.path.join(out, 'bin', plat, lib), src]
+        print(' '.join(cmd))
+        if subprocess.run(cmd).returncode:
+            sys.exit(f'the {plat} build failed')
+        built.append(f'bin/{plat}/{lib}')
+    return built
+
+
+def find_ndk(arg):
+    """The NDK's clang. Never left out: a package without bin/android-arm64 is "has no code for android-arm64" on a phone."""
+    sdks = [os.environ.get('ANDROID_HOME'), os.environ.get('ANDROID_SDK_ROOT'),
+            os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Android', 'Sdk'), os.path.expanduser('~/Android/Sdk')]
+    ndks = [arg] if arg else [os.environ.get('ANDROID_NDK_HOME'), os.environ.get('ANDROID_NDK_ROOT')]
+    for sdk in [] if arg else filter(None, sdks):
+        ndks += sorted(glob.glob(os.path.join(sdk, 'ndk', '*')), reverse=True,
+                       key=lambda p: [int(n) for n in re.findall(r'\d+', os.path.basename(p))])
+    for ndk in filter(None, ndks):
+        for clang in glob.glob(os.path.join(ndk, 'toolchains', 'llvm', 'prebuilt', '*', 'bin', 'clang' + ('.exe' if os.name == 'nt' else ''))):
+            return clang
+    sys.exit('Android NDK not found: pass --ndk PATH (r27 or newer; Android Studio, SDK Manager, SDK Tools, NDK)')
+
+
+# Android 11 is the lowest Recompia runs on; 16 KB pages are what newer phones load
+ANDROID_FLAGS = ['--target=aarch64-linux-android30', '-shared', '-fPIC', '-fvisibility=hidden', '-Wl,-z,max-page-size=16384',
+                 '-Wl,--no-undefined', '-s']
+
+
+def build_android(clang, flags, src, dst):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    cmd = [clang, *ANDROID_FLAGS, *flags, '-o', dst, src]
+    print(' '.join(cmd))
+    if subprocess.run(cmd).returncode:
+        sys.exit('the android-arm64 build failed')
+    return 'bin/android-arm64/mod.so'
+
+
 def build_linux_with_clang(clang, flags, src, dst):
     work = os.path.join(HERE, 'build', 'linux-sdk')
     shutil.rmtree(work, ignore_errors=True)
@@ -432,7 +495,7 @@ def build_linux_with_clang(clang, flags, src, dst):
     return True
 
 
-def compile_all(zig, clang, out):
+def compile_all(zig, clang, full_zig, ndk, out):
     src, inc = os.path.join(HERE, 'src', 'play_as_pokemon.c'), os.path.join(HERE, 'include')
     flags = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror', '-I', inc, '-I', os.path.join(HERE, 'src')]
     # (platform, zig target, library, extra flags). Both are required: Recompia on Linux lists a mod without mod.so as
@@ -459,6 +522,8 @@ def compile_all(zig, clang, out):
             if os.path.exists(p):
                 os.remove(p)
         built.append(f'bin/{plat}/{lib}')
+    built += build_arm(full_zig, flags, src, out)
+    built.append(build_android(ndk, flags, src, os.path.join(out, 'bin', 'android-arm64', 'mod.so')))
     return built
 
 
@@ -478,6 +543,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--zig')
     ap.add_argument('--clang', help='clang with ld.lld beside it, for the Linux library when zig has no Linux headers')
+    ap.add_argument('--full-zig', help='zig with the Linux and Mac headers (pip install ziglang)')
+    ap.add_argument('--ndk', help='Android NDK folder (r27 or newer)')
     ap.add_argument('--launcher-0.25', dest='launcher', action='store_true',
                     help='the build for game 3.0.0 only: Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1 '
                          '(Dittobyte/Recompia#1299), so the 2.0.1 hook points get the 3.0.0 places too')
@@ -489,7 +556,7 @@ def main():
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage)
     shutil.copy(os.path.join(HERE, 'mod.toml'), stage)
-    files = ['mod.toml'] + compile_all(find_zig(a.zig), find_clang(a.clang), stage)
+    files = ['mod.toml'] + compile_all(find_zig(a.zig), find_clang(a.clang), find_full_zig(a.full_zig), find_ndk(a.ndk), stage)
     os.makedirs(DIST, exist_ok=True)
     out = os.path.join(DIST, f'recompia_{MOD_ID}-{VERSION}{"-game3.0.0" if a.launcher else ""}.pkmod')
     sha = pack(stage, files, out)

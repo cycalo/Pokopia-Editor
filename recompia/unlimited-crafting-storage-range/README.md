@@ -7,12 +7,12 @@ materials out of whichever box holds them, and from your bag if the boxes run sh
 
 No buttons and no settings: install it and craft as usual.
 
-**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64; the Linux library needs glibc 2.17
-or newer).
+**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64, glibc 2.17 or newer);
+since 1.2.1 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android, which are untested in game so far.
 
 ## Install
 
-1. Copy `recompia_unlimited_crafting_storage_range-1.2.0.pkmod` into Recompia's `mods` folder (on Windows, next to
+1. Copy `recompia_unlimited_crafting_storage_range-1.2.1.pkmod` into Recompia's `mods` folder (on Windows, next to
    `pkp.exe`).
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The mod adds new hook points, so the launcher rebuilds the game once before the next start (a few minutes). Then
@@ -22,6 +22,14 @@ The game log (`pkp.log`) should show
 `[unlimited_crafting_storage_range] ready for game 3.0.0: crafting stations use every storage box, at any distance`.
 
 It works together with Play as Pokemon.
+
+### Android
+
+Needs Recompia 0.25.8 or newer. Untested on a phone so far.
+
+1. Copy the `.pkmod` file into `Recompia/mods` on the phone.
+2. In the Recompia app open **Mods** and choose **Allow its code**.
+3. Choose **Set up again** when the page asks for it. Saves and shaders are kept.
 
 ## Notes
 
@@ -54,6 +62,6 @@ py recompia\unlimited-crafting-storage-range\build.py --zig "C:\path\to\recompia
 ```
 
 It writes `mod.toml`, compiles `mod.dll` with zig and `mod.so` for Linux (with zig if it has Linux headers, else with
-clang + ld.lld), and packs `dist/recompia_unlimited_crafting_storage_range-<version>.pkmod` with a `.sha256` file and a
+clang + ld.lld), for ARM Linux and Mac with a zig that has their headers (`pip install ziglang`, or `--full-zig`) and for Android with the Android NDK (r27 or newer: `--ndk`, else the one in the Android SDK), and packs `dist/recompia_unlimited_crafting_storage_range-<version>.pkmod` with a `.sha256` file and a
 `.zip` (the package and this README) beside it. It reuses the build helpers of `../play-as-pokemon/build.py`, and takes the same
 `--launcher-0.25` for the package for game 3.0.0 (`-game3.0.0` in its name).

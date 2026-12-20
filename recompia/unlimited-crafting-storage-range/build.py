@@ -1,10 +1,10 @@
 """Build Unlimited Crafting Storage Range for Recompia (a Modtopia code mod) into
 dist/recompia_unlimited_crafting_storage_range-<version>.pkmod (+ .sha256, + a .zip with the README).
 
-Usage:  py recompia\\unlimited-crafting-storage-range\\build.py [--zig PATH] [--clang PATH]
+Usage:  py recompia\\unlimited-crafting-storage-range\\build.py [--zig PATH] [--clang PATH] [--full-zig PATH] [--ndk PATH]
 
-Writes mod.toml, compiles src/unlimited_crafting_storage_range.c for windows-x64 (mod.dll) and linux-x64 (mod.so), and
-packs mod.toml + bin/ into the .pkmod (a zip). The compilers are found as in ../play-as-pokemon/build.py, whose helpers
+Writes mod.toml, compiles src/unlimited_crafting_storage_range.c for windows-x64 (mod.dll), linux-x64 (mod.so),
+linux-arm64 and macos-arm64 (with a full zig: --full-zig) and android-arm64 (with the Android NDK: --ndk), and packs mod.toml + bin/ into the .pkmod (a zip). The compilers are found as in ../play-as-pokemon/build.py, whose helpers
 this uses: zig (--zig, ZIG, PATH; Recompia ships one at <install>/tools/build/zig/zig.exe), and for the Linux library
 clang + ld.lld when that zig has no Linux headers (--clang, CLANG, PATH; llvm-mingw works).
 """
@@ -16,7 +16,7 @@ DIST = os.path.join(REPO, 'dist')
 PAP = os.path.join(REPO, 'recompia', 'play-as-pokemon')
 
 MOD_ID = 'unlimited_crafting_storage_range'
-VERSION = '1.2.0'
+VERSION = '1.2.1'
 OUT_NAME = f'recompia_{MOD_ID}-{VERSION}'
 
 HOOKS = [
@@ -58,7 +58,7 @@ def write_mod_toml(pap, launcher_2_0_1=False):
         'homepage = "https://github.com/cycalo/Pokopia-Editor"',
         'loader = ">=0.6.0 <1.0.0"',
         'game = ["2.0.1", "3.0.0"]',
-        'platforms = ["windows-x64", "linux-x64"]   # the libraries in bin/',
+        'platforms = ["windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "android-arm64"]   # the libraries in bin/',
         'affects = "gameplay"',
         '',
         '# Every code patch of the emulator version (an IPS for main build 76a489f3bd3642fa), as a take_over point.',
@@ -98,7 +98,7 @@ def build_linux_with_clang(pap, clang, flags, src, dst):
     return True
 
 
-def compile_all(pap, zig, clang, out):
+def compile_all(pap, zig, clang, full_zig, ndk, out):
     src = os.path.join(HERE, 'src', f'{MOD_ID}.c')
     flags = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Werror', '-I', os.path.join(PAP, 'include'),
              '-I', os.path.join(HERE, 'src')]
@@ -124,6 +124,8 @@ def compile_all(pap, zig, clang, out):
             if os.path.exists(p):
                 os.remove(p)
         built.append(f'bin/{plat}/{lib}')
+    built += pap.build_arm(full_zig, flags, src, out)
+    built.append(pap.build_android(ndk, flags, src, os.path.join(out, 'bin', 'android-arm64', 'mod.so')))
     return built
 
 
@@ -131,6 +133,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--zig')
     ap.add_argument('--clang', help='clang with ld.lld beside it, for the Linux library when zig has no Linux headers')
+    ap.add_argument('--full-zig', help='zig with the Linux and Mac headers (pip install ziglang)')
+    ap.add_argument('--ndk', help='Android NDK folder (r27 or newer)')
     ap.add_argument('--launcher-0.25', dest='launcher', action='store_true',
                     help='the build for game 3.0.0 only, for Recompia 0.25.0 to 0.25.3 (as in ../play-as-pokemon/build.py)')
     a = ap.parse_args()
@@ -141,7 +145,7 @@ def main():
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage)
     shutil.copy(os.path.join(HERE, 'mod.toml'), stage)
-    files = ['mod.toml'] + compile_all(pap, pap.find_zig(a.zig), pap.find_clang(a.clang), stage)
+    files = ['mod.toml'] + compile_all(pap, pap.find_zig(a.zig), pap.find_clang(a.clang), pap.find_full_zig(a.full_zig), pap.find_ndk(a.ndk), stage)
     os.makedirs(DIST, exist_ok=True)
     out = os.path.join(DIST, out_name + '.pkmod')
     sha = pap.pack(stage, files, out)

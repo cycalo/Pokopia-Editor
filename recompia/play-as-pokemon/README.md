@@ -2,7 +2,7 @@
 
 The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.
 
-**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64; the Linux library needs glibc 2.17 or newer). The Linux build is untested in game so far.
+**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64, glibc 2.17 or newer); since 1.9.9 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android. Only the Windows build is tested in game so far.
 
 ## Controls
 
@@ -29,11 +29,21 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.9.8.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.9.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools`, 1.9.3 adds `undress` (game 3.0.0) and 1.9.4 adds none, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools`, 1.9.3 adds `undress` (game 3.0.0) and 1.9.4 to 1.9.9 add none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.9.8 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.9.9 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+
+### Android
+
+Needs Recompia 0.25.8 or newer. Untested on a phone so far.
+
+1. Copy the `.pkmod` file into `Recompia/mods` on the phone.
+2. In the Recompia app open **Mods** and choose **Allow its code**.
+3. Choose **Set up again** when the page asks for it. Saves and shaders are kept.
+
+**Buttons on a phone:** the controls above need a controller or the on-screen buttons, which have ZL, ZR, L3 and R3. With the touch mode set to **Full** there are no such buttons: pick Auto or Hybrid.
 
 ## Choosing the Pokémon
 
@@ -53,6 +63,7 @@ The game keeps everything it draws in one block of graphics memory. At 2160p Rec
 
 - **1.9.2 fixes it:** the mod gives the block its full size (4652 MB at 2160p). Nothing to set. At 1440p and below nothing changes.
 - **Update:** the launcher rebuilds the game once (two new hook points).
+- **Not on Android** (1.9.9): Recompia gives a phone's game only the memory its own block needs, so on a large tablet a bigger one could stop the game at start. The check for room below still works there.
 - `pkp.log` should show `graphics memory: the pool for textures and models is 4652 MB instead of 4095`.
 - **If it is full anyway:** the mod checks for room before it loads a Pokémon. It unloads your last Pokémon first if that helps (you are human for a few seconds). Otherwise you stay human and a message says so: set **Render resolution** to **1440p** or lower and restart.
 - If the message says the game **ran out** of graphics memory, its loader has already stopped: save and restart the game.
@@ -251,4 +262,4 @@ py recompia\play-as-pokemon\build.py --zig "C:\path\to\recompia\tools\build\zig\
 
 Recompia 0.25.0 to 0.25.3 plan every mod for game 2.0.1, whatever the game files are ([Dittobyte/Recompia#1299](https://github.com/Dittobyte/Recompia/issues/1299)), so a 3.0.0 mod gets no hooks there. `--launcher-0.25` builds a package for those versions (`-game3.0.0` in its name: the 2.0.1 list holds the 3.0.0 places), which does not work on game 2.0.1. Recompia 0.25.4 fixed it, so releases use the normal package.
 
-It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json`, `experimental.json`, `forms_3.0.0.json` and `graphics_memory.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.
+It writes `src/forms.h` and `mod.toml` from `mods/play-as-pokemon/pokemon.json`, `experimental.json`, `forms_3.0.0.json` and `graphics_memory.json`, compiles `mod.dll` with zig (Recompia ships one under `tools/build/zig`) and `mod.so` for Linux (with zig if it has Linux headers, else with clang + ld.lld: `--clang PATH`, e.g. llvm-mingw's) `mod.so` for ARM Linux and `mod.dylib` for Mac with a zig that has their headers (`pip install ziglang`, or `--full-zig PATH`) and `mod.so` for Android with the Android NDK (r27 or newer: `--ndk PATH`, else the one in the Android SDK), and packs `dist/recompia_play_as_pokemon-<version>.pkmod` with a `.sha256` file beside it.
