@@ -3,10 +3,12 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 14, 1)
+VERSION = (1, 14, 2)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('1.14.2: Resident Battle Stadium', 'New experimental mod (game 3.0.0): battles with your residents at the Pokémon Center counter (Y) · '
+                                        'install it on the Mods page, then tick it in the game\'s Add-Ons'),
     ('1.14.1: Unlimited Storage Range', 'The crafting mod has a new name and does more: cooking and the 3D printer use all your storage too · '
                                         'press Update on the Mods page, then tick the new name in the game\'s Add-Ons'),
     ('1.14.1: Play as Pokemon 1.9.10', 'Emulator and SD card: ZR now starts your Pokémon\'s ability every time · press Update on the Mods page'),
