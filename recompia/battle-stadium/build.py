@@ -4,7 +4,7 @@ Usage:  py recompia\\battle-stadium\\build.py [--zig PATH] [--test] [--windows-o
 
 Needs build/engine.js (node engine/bundle.mjs) and build/quickjs (the QuickJS source, see README.md). zig: --zig, else the ZIG
 environment variable, else `zig` on PATH. Recompia ships one (tools/build/zig/zig.exe), but without the Linux headers, so the Linux
-library needs a full zig (for example `pip install ziglang`).
+and Mac libraries need a full zig (for example `pip install ziglang`).
 --test: the build with the test commands (src/devtest.h). It is never released.
 """
 import argparse, hashlib, os, shutil, subprocess, sys, zipfile
@@ -57,6 +57,8 @@ def main():
     targets = [('windows-x64', 'x86_64-windows-gnu', 'mod.dll', [])]
     if not a.windows_only and not a.test:
         targets.append(('linux-x64', 'x86_64-linux-gnu.2.28', 'mod.so', ['-fPIC', '-fvisibility=hidden', '-lm', '-lpthread']))
+        # Apple silicon only, like Recompia itself; macOS 13 is Recompia's lowest too
+        targets.append(('macos-arm64', 'aarch64-macos.13.0', 'mod.dylib', ['-fPIC', '-fvisibility=hidden', '-Wl,-install_name,@rpath/mod.dylib']))
     files = ['mod.toml']
     qjs = os.path.join(HERE, 'build', 'quickjs')
     for need in (os.path.join(HERE, 'build', 'engine.js'), os.path.join(HERE, 'build', 'arena_blocks.h'), os.path.join(qjs, 'quickjs.c')):
@@ -69,7 +71,7 @@ def main():
         for src in ('quickjs', 'libregexp', 'libunicode', 'dtoa'):     # built once for each platform
             obj = os.path.join(HERE, 'build', f'{src}-{plat}.o')
             objs.append(obj)
-            if not os.path.isfile(obj) and subprocess.run([zig, 'cc', '-target', triple, '-c', '-O2', '-w', '-fPIC' if plat != 'windows-x64' else '-O2', '-D_GNU_SOURCE',
+            if not os.path.isfile(obj) and subprocess.run([zig, 'cc', '-target', triple, '-c', '-O2', '-w', *([] if plat == 'windows-x64' else ['-fPIC', '-fvisibility=hidden']), '-D_GNU_SOURCE',
                                                            '-fno-sanitize=undefined', '-o', obj, os.path.join(qjs, src + '.c')]).returncode:
                 sys.exit(f'{src}.c failed for {plat}')
         cmd = [zig, 'cc', '-target', triple, '-shared', '-std=gnu2x', '-O2', '-s', '-fno-sanitize=undefined', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-unused-parameter',

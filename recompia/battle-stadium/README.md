@@ -2,7 +2,7 @@
 
 Pokémon battles with the residents you have befriended, for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Press **Y** at the front counter of a Pokémon Center: a stadium appears in the sky above the town and copies of your residents fight there. The real residents stay at home and lose nothing.
 
-**Game 3.0.0 only.** Not released yet.
+**Game 3.0.0 only.** Not released yet. Tested on Windows; the Linux and Mac (Apple silicon) versions are built but untested.
 
 ## How to play
 
@@ -79,7 +79,7 @@ node engine/bundle.mjs --showdown <pokemon-showdown> --esbuild <folder with node
 py build.py --windows-only --zig "<Recompia>\tools\build\zig\zig.exe"
 ```
 
-- Recompia's zig has no Linux headers. For the Linux library too, use a full zig (`pip install ziglang`) and leave out `--windows-only`.
+- Recompia's zig has no Linux headers. For the Linux and Mac libraries too, use a full zig (`pip install ziglang`) and leave out `--windows-only`.
 - `--test` adds the test commands in `src/devtest.h`. Never release that build.
 - New sets: `tools/make_builds.mjs`, then `tools/rate_builds.mjs` (see the top of each).
 
