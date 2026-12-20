@@ -70,7 +70,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once, or lock Pokédex entries and habitats again. Turn on upgrades (including the drone camera) and set your Life Coins |
-| 🧩 | **Mods** | Install game mods: Play as Pokemon, Unlimited Storage Range (game 3.0.0 and 2.0.x) |
+| 🧩 | **Mods** | Install game mods: Play as Pokemon, Resident Battle Stadium, Unlimited Storage Range |
 | 🔧 | **Advanced** | Raw save flags and other values that aren't checked yet. Locked until you unlock it |
 
 Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folders, and help are on the **Settings** page (bottom of the sidebar, `Ctrl+,`).
@@ -114,59 +114,68 @@ Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folder
 
 ## 🧩 Mods
 
-> **The mods work on game 3.0.0 and 2.0.x.** Recompia needs version **0.25.4 or newer**. The emulator versions were tested in Eglantine (an Eden fork) on 3.0.0. Something wrong? [Tell us](https://github.com/cycalo/Pokopia-Editor/issues).
+| Mod | What it does | Game |
+|---|---|---|
+| [**Play as Pokemon**](#play-as-pokemon) <sub>(experimental)</sub> | Turn into any Pokémon and use its abilities: fly, swim, Grow, Burn, Water, Generate | 3.0.0, 2.0.x |
+| [**Resident Battle Stadium**](#resident-battle-stadium) <sub>(experimental)</sub> | Pokémon battles with your residents, for Life Coins | 3.0.0 |
+| [**Unlimited Storage Range**](#unlimited-storage-range) | Craft, cook and 3D print with everything in storage, at any distance | 3.0.0, 2.0.x |
 
-<img src="docs/transform_demo.gif" width="600" alt="Turning into Mewtwo, Lugia, Heracross and Flareon, then back into the player">
+All three work together. Something wrong? [Tell us](https://github.com/cycalo/Pokopia-Editor/issues).
 
-### Play as Pokemon <sub>(experimental)</sub>
+### Install
 
-Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.
+| Where you play | How |
+|---|---|
+| **Emulator** | Editor's **Mods** page → **Install**, restart the game, tick the mod in Properties → Add-Ons.<br>Or unzip `z-<Mod>-emulator-<version>.zip` into the emulator's `load` folder |
+| **Switch** (Atmosphère) | Unzip `z-<Mod>-SD-card-<version>.zip` to the SD card root (untested) |
+| **Recompia** 0.25.4+ | Copy `recompia_<mod>-<version>.pkmod` into Recompia's `mods` folder, then allow its code on the Mods page.<br>On Android, copy it into `Recompia/mods` by hand: the app has no mod browser yet |
 
-1. On the editor's **Mods** page, press **Install**.
-2. Restart the game and tick **Play as Pokemon** in its Properties → Add-Ons.
-3. In the game, press **ZL + L3**. To choose the Pokémon, pick one on the Mods page and press **Transform**, or use ZL + D-pad.
+Every file is in the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Emulator versions are tested in Eglantine on 3.0.0. Recompia versions are tested on Windows, and built for Linux, Mac and Android.
+
+### Play as Pokemon
+
+<img src="docs/transform_demo.gif" width="560" alt="Turning into Mewtwo, Lugia, Heracross and Flareon, then back into the player">
+
+Turn into any Pokémon and play as it. In co-op / Link Play every player needs the mod.
 
 | Press | Does |
 |---|---|
-| **ZL + L3** (left stick click) | Transform; press again to turn back |
-| **ZL + D-pad Left / Right** | Previous / next Pokémon (not while holding an object: they rotate it) |
-| **ZR** as a flying Pokémon | Take off, hold to rise |
+| **ZL + L3** (left stick click) | Transform; again to turn back |
+| **ZL + D-pad Left / Right** | Previous / next Pokémon (or pick one on the editor's Mods page → **Transform**) |
+| **ZR** | Flying Pokémon: take off, hold to rise. Others: use the ability (also **ZL + D-pad Down**) |
 | **ZL** while flying | Descend; hold on the ground to land |
 | **ZL + ZR** while flying | Drop out of the air |
-| **ZR** (Pokémon that can't fly) or **ZL + D-pad Down** | Use the Pokémon's ability: Grow, Burn, Water or Generate |
-| **A** | Open doors, craft, open boxes and the bag, pick things up, build and headbutt fruit trees, as a Pokémon too |
-| **ZL** / **ZR** while swimming | Dive / rise again |
-| **Y** facing a resident with accessories | Remove Accessories, as a Pokémon too (game 3.0.0) |
-| **Left stick click** while moving | Sprint; click again or let the stick go to stop |
+| **ZL** / **ZR** while swimming | Dive / rise |
+| **L3** while moving | Sprint |
+| **A** / **Y** | Doors, crafting, the bag, picking up, headbutting trees / Remove Accessories (3.0.0) |
 
-- For game 3.0.0 and 2.0.x (update 655360). The Pokémon new in 3.0.0 (Delibird, Swirlix, Doduo, Turtwig, Fennekin, Alcremie, ...) need 3.0.0.
-- **Transform** on the Mods page needs the emulator on the same PC. On a console, pick the Pokémon before installing.
-- Slow Pokémon are faster than in the game, and sprinting is 1.4 times as fast, never faster than the game's fastest Pokémon. Recompia: **Walking speed** in the mod's settings (Original, Balanced, Fast).
-- Tilt the left stick all the way to fly or swim fast. A Pokémon doesn't drown, and Dive works while you're transformed.
-- **Experimental forms**, below the Pokémon list, turn you into things like the Master Ball.
+- Pokémon new in 3.0.0 (Delibird, Turtwig, Alcremie, ...) need 3.0.0.
+- Recompia: **F4** transforms, **F3** or **ZL + R3** opens the Pokémon list, **Walking speed** is in the mod's settings.
+- Without the editor you start as Ditto: [change the Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Without the editor:** `z-PlayAsPokemon-emulator-1.9.10.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.10.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
+[More details](mods/play-as-pokemon/)
 
-**Recompia:** copy `recompia_play_as_pokemon-1.9.9.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). The game no longer runs out of graphics memory at 4K. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/play-as-pokemon/README.md).
+### Resident Battle Stadium
 
-More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
+<img src="docs/battle_stadium.gif" width="560" alt="Dragonite knocks out Magnezone with Earthquake, then the You won! screen with +200 Life Coins">
+
+Press **Y** at a Pokémon Center's front counter. A stadium appears in the sky and copies of your residents battle there; the real ones stay home.
+
+- Singles or Doubles, four difficulties, up to 400 Life Coins a win (first win of the day pays double).
+- In battle: **A** move · **X** switch · **Y** info · hold **B** to speed up · **+** give up.
+- Not in Link Play. The game doesn't save while you're in the stadium.
+- Recompia: menus need a Recompia newer than 0.25.9. A real Switch is untested.
+
+[More details](mods/resident-battle-stadium/) · [Rules](recompia/battle-stadium/README.md#rules)
 
 ### Unlimited Storage Range
 
-Craft, cook and 3D print with everything in your storage boxes, chests, crates and Portal Pods, at any distance. Items come from storage first, then your bag. No buttons.
+Craft, cook and 3D print with everything in your storage boxes, chests, crates and Portal Pods, from anywhere. Storage is used first, then your bag. No buttons.
 
-1. On the editor's **Mods** page, press **Install**.
-2. Restart the game and tick **Unlimited Storage Range** in its Properties → Add-Ons.
-
-- For game 3.0.0 and 2.0.x (update 655360). Works together with Play as Pokemon.
-- Was called Unlimited Crafting Storage Range. Never have both on: the editor removes the old one, by hand delete its folder first.
+- Was called Unlimited Crafting Storage Range: never have both on (the editor removes the old one).
 - Not tested in multiplayer.
 
-**Without the editor:** `z-UnlimitedStorageRange-emulator-1.4.0.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) or `z-UnlimitedStorageRange-SD-card-1.4.0.zip` (Atmosphère, untested).
-
-**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.4.0.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/unlimited-crafting-storage-range/README.md).
-
-More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-storage-range/).
+[More details](mods/unlimited-crafting-storage-range/)
 
 ---
 
