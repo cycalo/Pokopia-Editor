@@ -1,5 +1,5 @@
 /* Only in test builds (build.py --test): a script on the PC writes cmd.txt into the mod's data folder, first line a number that is new
- * each time, then one command a line. The answers go to the log. */
+ * each time, then one command a line. The answers go to the log. In the emulator build the script writes into g_dev_mail instead. */
 #pragma once
 #include "stage.h"
 
@@ -163,14 +163,14 @@ static void dev_line(char *l) {
         LOG("dev state %d step %d up %d engine %d events %d/%d say '%s' ask %d arena %d winner %d", g_st, g_step, g_up, atomic_load(&g_eng), g_ev_at, g_ev_n, g_say, g_ask, g_arena, g_winner);
     } else if (!strcmp(w, "shot")) {
         char out[600] = "";
-        LOG("dev shot %d %s", H->screenshot(M, l + 5, out, sizeof out), out);
+        if (H->screenshot) LOG("dev shot %d %s", H->screenshot(M, l + 5, out, sizeof out), out);
     } else LOG("dev: what is %s?", w);
 }
 static void dev_tick(void) {
     sweep_tick();
     if (g_dev_draw && H->draw_rect) {
         int a = H->draw_rect(M, 100, 100, 500, 60, 0x202840E0), b = H->draw_rect(M, 110, 135, 300, 14, 0x40D060FF), c = H->draw_text(M, 112, 104, 28, 0xFFFFFFFF, "Charizard  Pokémon 123/153 ♂ ★ ▶");
-        H->draw_line(M, 0, 0, 1920, 1080, 4, 0xFF5050FF), H->draw_line(M, 1920, 0, 0, 1080, 4, 0x50A0FFFF), H->draw_line(M, 960, 300, 960, 780, 12, 0xFFD040A0);
+        if (H->draw_line) H->draw_line(M, 0, 0, 1920, 1080, 4, 0xFF5050FF), H->draw_line(M, 1920, 0, 0, 1080, 4, 0x50A0FFFF), H->draw_line(M, 960, 300, 960, 780, 12, 0xFFD040A0);
         static int said;
         if (!said) said = 1, LOG("dev draw: %d %d %d", a, b, c);
     }
@@ -183,15 +183,23 @@ static void dev_tick(void) {
     }
     static uint64_t next;
     uint64_t now = ms_now();
-    char path[600], text[4096];
+    char text[4096];
     if (now < next) return;
     next = now + 150;
+#ifdef STADIUM_SWITCH
+    static volatile char g_dev_mail[4096];
+    __asm__ volatile("" : : "r"(g_dev_mail) : "memory");
+    for (size_t i = 0; i < sizeof text; i++) text[i] = g_dev_mail[i];
+    text[sizeof text - 1] = 0;
+#else
+    char path[600];
     snprintf(path, sizeof path, "%s/cmd.txt", H->data_dir(M));
     FILE *f = fopen(path, "rb");
     if (!f) return;
     size_t n = fread(text, 1, sizeof text - 1, f);
     fclose(f);
     text[n] = 0;
+#endif
     char *l = strtok(text, "\r\n");
     if (!l || !strcmp(l, g_cmd_last)) return;
     snprintf(g_cmd_last, sizeof g_cmd_last, "%s", l);

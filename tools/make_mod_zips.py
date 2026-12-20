@@ -27,4 +27,7 @@ for mod in pm.list_mods():
             if not os.path.exists(readme):
                 readme = os.path.join(mod.folder, 'README.md')
             z.write(readme, f'{mod.name} README.md')
+            licenses = os.path.join(mod.folder, 'THIRD_PARTY_LICENSES.txt')
+            if os.path.exists(licenses):
+                z.write(licenses, f'{mod.name} licenses.txt')
         print(out)

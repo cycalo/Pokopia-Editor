@@ -2,7 +2,15 @@
 
 Pokémon battles with the residents you have befriended, for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Press **Y** at the front counter of a Pokémon Center: a stadium appears in the sky above the town and copies of your residents fight there. The real residents stay at home and lose nothing.
 
-**Game 3.0.0 only.** Not released yet. Tested on Windows; the Linux and Mac (Apple silicon) versions are built but untested.
+**Game 3.0.0 only.** Tested on Windows. The Linux (x86-64 and ARM), Mac (Apple silicon) and Android versions are built but untested.
+
+Playing in an emulator or on a Switch? Use the [emulator and SD card version](../../mods/resident-battle-stadium/README.md).
+
+## Install
+
+1. Use a Recompia **newer than 0.25.9**: older ones work too, but show every menu as plain text.
+2. Copy `recompia_battle_stadium-0.1.0.pkmod` into Recompia's `mods` folder.
+3. In the launcher open **Mods** and allow its code, then **Set up again** if it asks (a few minutes, once).
 
 ## How to play
 
@@ -45,7 +53,7 @@ Pokémon battles with the residents you have befriended, for [Recompia](https://
 - The stadium needs empty sky above the town, near the Pokémon Center. Where there is none, the mod says so and nothing happens.
 - Afterwards every block of the stadium is gone and every row of the save the copies used is put back. Only the Life Coins stay.
 - Streak, record and last team are in the mod's own data folder, not in the save.
-- Menus and HP bars need a Recompia that draws for mods (`draw_rect`, `draw_text` of Modtopia). Without it every screen is a text in Recompia's message box.
+- Menus and HP bars need a Recompia newer than 0.25.9 (it draws for mods since [#1373](https://github.com/Dittobyte/Recompia/pull/1373)). Without it every screen is a text in Recompia's message box.
 
 ## How it works
 
@@ -80,6 +88,8 @@ py build.py --windows-only --zig "<Recompia>\tools\build\zig\zig.exe"
 ```
 
 - Recompia's zig has no Linux headers. For the Linux and Mac libraries too, use a full zig (`pip install ziglang`) and leave out `--windows-only`.
+- The Android library is built with the Android NDK (r27 or newer): `--ndk`, else the one in the Android SDK.
+- The emulator and SD card version is built from the same source by `mods/resident-battle-stadium/src/build_emulator.py` (the parts under `STADIUM_SWITCH`).
 - `--test` adds the test commands in `src/devtest.h`. Never release that build.
 - New sets: `tools/make_builds.mjs`, then `tools/rate_builds.mjs` (see the top of each).
 

@@ -21,25 +21,41 @@ static float g_out_yaw;
 static const char *const LEVELS[4] = {"Easy", "Normal", "Hard", "Champion"};
 static const int COINS[4] = {50, 100, 200, 400};
 static struct { int mode, level, team[2][TEAM_MAX], streak, best, won, lost, day; } g_rec;   /* day: of the last double reward */
+#ifdef STADIUM_SWITCH
+static int today(void) { return host_today(); }
+static int rec_read(char *out, int n) { return host_file_read(out, n); }
+static void rec_write(const char *t) { if (!host_file_write(t)) WARN("the record was not written"); }
+#else
 static int today(void) { time_t t = time(NULL); struct tm *l = localtime(&t); return l ? (l->tm_year + 1900) * 10000 + (l->tm_mon + 1) * 100 + l->tm_mday : 0; }
 static const char *rec_path(void) { static char p[600]; snprintf(p, sizeof p, "%s/record.txt", H->data_dir(M)); return p; }
-static void rec_load(void) {
+static int rec_read(char *out, int n) {
     FILE *f = fopen(rec_path(), "rb");
-    memset(&g_rec, 0, sizeof g_rec), g_rec.level = 1;
-    if (!f) return;
-    int *t = g_rec.team[0], *u = g_rec.team[1];
-    if (fscanf(f, "mode %d level %d singles %d %d %d doubles %d %d %d %d streak %d best %d won %d lost %d day %d", &g_rec.mode, &g_rec.level, t, t + 1, t + 2, u, u + 1, u + 2, u + 3,
-               &g_rec.streak, &g_rec.best, &g_rec.won, &g_rec.lost, &g_rec.day) < 2) g_rec.level = 1;
+    if (!f) return -1;
+    size_t got = fread(out, 1, (size_t)n - 1, f);
     fclose(f);
+    out[got] = 0;
+    return (int)got;
+}
+static void rec_write(const char *t) {
+    FILE *f = fopen(rec_path(), "wb");
+    if (f) fputs(t, f), fclose(f);
+}
+#endif
+static void rec_load(void) {
+    char f[500];
+    memset(&g_rec, 0, sizeof g_rec), g_rec.level = 1;
+    if (rec_read(f, sizeof f) < 0) return;
+    int *t = g_rec.team[0], *u = g_rec.team[1];
+    if (sscanf(f, "mode %d level %d singles %d %d %d doubles %d %d %d %d streak %d best %d won %d lost %d day %d", &g_rec.mode, &g_rec.level, t, t + 1, t + 2, u, u + 1, u + 2, u + 3,
+               &g_rec.streak, &g_rec.best, &g_rec.won, &g_rec.lost, &g_rec.day) < 2) g_rec.level = 1;
     g_rec.mode &= 1, g_rec.level &= 3;
 }
 static void rec_save(void) {
-    FILE *f = fopen(rec_path(), "wb");
+    char f[500];
     const int *t = g_rec.team[0], *u = g_rec.team[1];
-    if (!f) return;
-    fprintf(f, "mode %d\nlevel %d\nsingles %d %d %d\ndoubles %d %d %d %d\nstreak %d\nbest %d\nwon %d\nlost %d\nday %d\n", g_rec.mode, g_rec.level, t[0], t[1], t[2], u[0], u[1], u[2], u[3], g_rec.streak,
+    snprintf(f, sizeof f, "mode %d\nlevel %d\nsingles %d %d %d\ndoubles %d %d %d %d\nstreak %d\nbest %d\nwon %d\nlost %d\nday %d\n", g_rec.mode, g_rec.level, t[0], t[1], t[2], u[0], u[1], u[2], u[3], g_rec.streak,
             g_rec.best, g_rec.won, g_rec.lost, g_rec.day);
-    fclose(f);
+    rec_write(f);
 }
 static int team_size(int mode) { return mode ? 4 : 3; }
 static int reward(int *bonus, int *daily) {     /* for a win now: the level's coins, 10 % more for each win before it (up to half), the day's first one double */

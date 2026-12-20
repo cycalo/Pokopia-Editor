@@ -21,7 +21,8 @@ class Mod:
         self.id, self.name, self.title_id = m['id'], m['name'], m['title_id']
         # One set of files per game version, all installed together: the system uses the files named after its game's build.
         self.builds = {b['build_id']: b['game'] for b in m['builds']}  # build ID -> game version
-        self.kinds = m['files']  # kind -> file name with {build} / {short} (its first 16 digits); kinds: exefs, cheats
+        self.kinds = m['files']  # kind -> file name with {build} / {short} (its first 16 digits); kinds: exefs, cheats,
+                                 # module (a program file the system loads beside the game's own, e.g. subsdk1: also in the exefs folder)
         self.files = [(kind, build) for build in self.builds for kind in self.kinds]
         # Optional "replaces": names of older mods this one takes over from. They used the same file names and
         # the same button combos, so installing this mod removes their copies.
@@ -114,11 +115,11 @@ class Mod:
         for file in self.files:
             kind, fn = file[0], self.file_name(file)
             if layout == 'emulator':
-                out[file] = os.path.join(root, self.title_id, self.name, kind, fn)
+                out[file] = os.path.join(root, self.title_id, self.name, _folder(kind), fn)
             elif kind == 'exefs':
                 out[file] = os.path.join(root, 'atmosphere', 'exefs_patches', self.name, fn)
             else:
-                out[file] = os.path.join(root, 'atmosphere', 'contents', self.title_id, kind, fn)
+                out[file] = os.path.join(root, 'atmosphere', 'contents', self.title_id, _folder(kind), fn)
         return out
 
     def old_targets(self, root, layout='emulator'):
@@ -178,11 +179,15 @@ class Mod:
                 os.remove(dst)
                 removed.append(dst)
         mod_root = os.path.join(load_dir, self.title_id, self.name)
-        for d in (os.path.join(mod_root, k) for k in self.kinds):
+        for d in {os.path.join(mod_root, _folder(k)) for k in self.kinds}:
             _rmdir_if_empty(d)
         _rmdir_if_empty(mod_root)
         _rmdir_if_empty(os.path.join(load_dir, self.title_id))
         return removed
+
+
+def _folder(kind):
+    return 'exefs' if kind == 'module' else kind
 
 
 def _rmdir_if_empty(d):

@@ -1,13 +1,15 @@
-"""Build Resident Battle Stadium for Recompia (a Modtopia code mod) into dist/recompia_battle_stadium-<version>.pkmod.
+"""Build Resident Battle Stadium for Recompia (a Modtopia code mod) into dist/recompia_battle_stadium-<version>.pkmod,
+and a .zip of it with its .sha256 and the README.
 
-Usage:  py recompia\\battle-stadium\\build.py [--zig PATH] [--test] [--windows-only]
+Usage:  py recompia\\battle-stadium\\build.py [--zig PATH] [--ndk PATH] [--test] [--windows-only]
 
 Needs build/engine.js (node engine/bundle.mjs) and build/quickjs (the QuickJS source, see README.md). zig: --zig, else the ZIG
 environment variable, else `zig` on PATH. Recompia ships one (tools/build/zig/zig.exe), but without the Linux headers, so the Linux
-and Mac libraries need a full zig (for example `pip install ziglang`).
+and Mac libraries need a full zig (for example `pip install ziglang`). The Android library needs the Android NDK (r27 or
+newer): --ndk, else ANDROID_NDK_HOME / ANDROID_NDK_ROOT, else the newest one in the Android SDK.
 --test: the build with the test commands (src/devtest.h). It is never released.
 """
-import argparse, hashlib, os, shutil, subprocess, sys, zipfile
+import argparse, glob, hashlib, os, re, shutil, subprocess, sys, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -45,9 +47,23 @@ def find_zig(arg):
     sys.exit('zig not found: pass --zig PATH')
 
 
+def find_ndk(arg):
+    sdks = [os.environ.get('ANDROID_HOME'), os.environ.get('ANDROID_SDK_ROOT'),
+            os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Android', 'Sdk'), os.path.expanduser('~/Android/Sdk')]
+    ndks = [arg] if arg else [os.environ.get('ANDROID_NDK_HOME'), os.environ.get('ANDROID_NDK_ROOT')]
+    for sdk in [] if arg else filter(None, sdks):
+        ndks += sorted(glob.glob(os.path.join(sdk, 'ndk', '*')), reverse=True,
+                       key=lambda p: [int(n) for n in re.findall(r'\d+', os.path.basename(p))])
+    for ndk in filter(None, ndks):
+        for clang in glob.glob(os.path.join(ndk, 'toolchains', 'llvm', 'prebuilt', '*', 'bin', 'clang' + ('.exe' if os.name == 'nt' else ''))):
+            return clang
+    sys.exit('Android NDK not found: pass --ndk PATH (r27 or newer)')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--zig')
+    ap.add_argument('--ndk')
     ap.add_argument('--test', action='store_true')
     ap.add_argument('--windows-only', action='store_true')
     a = ap.parse_args()
@@ -57,8 +73,11 @@ def main():
     targets = [('windows-x64', 'x86_64-windows-gnu', 'mod.dll', [])]
     if not a.windows_only and not a.test:
         targets.append(('linux-x64', 'x86_64-linux-gnu.2.28', 'mod.so', ['-fPIC', '-fvisibility=hidden', '-lm', '-lpthread']))
+        targets.append(('linux-arm64', 'aarch64-linux-gnu.2.28', 'mod.so', ['-fPIC', '-fvisibility=hidden', '-lm', '-lpthread']))
         # Apple silicon only, like Recompia itself; macOS 13 is Recompia's lowest too
         targets.append(('macos-arm64', 'aarch64-macos.13.0', 'mod.dylib', ['-fPIC', '-fvisibility=hidden', '-Wl,-install_name,@rpath/mod.dylib']))
+        # Android 11 is the lowest Recompia runs on; 16 KB pages are what newer phones load
+        targets.append(('android-arm64', 'aarch64-linux-android30', 'mod.so', ['-fPIC', '-fvisibility=hidden', '-Wl,-z,max-page-size=16384', '-Wl,--no-undefined', '-lm']))
     files = ['mod.toml']
     qjs = os.path.join(HERE, 'build', 'quickjs')
     for need in (os.path.join(HERE, 'build', 'engine.js'), os.path.join(HERE, 'build', 'arena_blocks.h'), os.path.join(qjs, 'quickjs.c')):
@@ -67,23 +86,25 @@ def main():
     for plat, triple, lib, extra in targets:
         d = os.path.join(stage, 'bin', plat)
         os.makedirs(d)
+        cc = [find_ndk(a.ndk), f'-ffile-prefix-map={HERE}=.'] if plat == 'android-arm64' else [zig, 'cc']     # its assert keeps file names
         objs = []
         for src in ('quickjs', 'libregexp', 'libunicode', 'dtoa'):     # built once for each platform
             obj = os.path.join(HERE, 'build', f'{src}-{plat}.o')
             objs.append(obj)
-            if not os.path.isfile(obj) and subprocess.run([zig, 'cc', '-target', triple, '-c', '-O2', '-w', *([] if plat == 'windows-x64' else ['-fPIC', '-fvisibility=hidden']), '-D_GNU_SOURCE',
+            if not os.path.isfile(obj) and subprocess.run([*cc, '-target', triple, '-c', '-O2', '-w', *([] if plat == 'windows-x64' else ['-fPIC', '-fvisibility=hidden']), '-D_GNU_SOURCE',
                                                            '-fno-sanitize=undefined', '-o', obj, os.path.join(qjs, src + '.c')]).returncode:
                 sys.exit(f'{src}.c failed for {plat}')
-        cmd = [zig, 'cc', '-target', triple, '-shared', '-std=gnu2x', '-O2', '-s', '-fno-sanitize=undefined', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-unused-parameter',
+        cmd = [*cc, '-target', triple, '-shared', '-std=gnu2x', '-O2', '-s', '-fno-sanitize=undefined', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-unused-parameter',
                '-I', os.path.join(HERE, 'include'), '-I', os.path.join(HERE, 'src'), '-I', os.path.join(HERE, 'build'),
-               '-I', qjs, '--embed-dir=' + os.path.join(HERE, 'build'), *(['-DSTADIUM_TEST'] if a.test else []), *extra,
+               '-I', qjs, *(['-Wa,-I' + os.path.join(HERE, 'build')] if plat == 'android-arm64' else ['--embed-dir=' + os.path.join(HERE, 'build')]), *(['-DSTADIUM_TEST'] if a.test else []), *extra,
                '-o', os.path.join(d, lib), os.path.join(HERE, 'src', 'stadium.c'), *objs]
         if subprocess.run(cmd).returncode:
             sys.exit(f'the {plat} build failed')
         files.append(f'bin/{plat}/{lib}')
     with open(os.path.join(stage, 'mod.toml'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(mod_toml([t[0] for t in targets], a.test))
-    shutil.copyfile(os.path.join(HERE, 'THIRD_PARTY_LICENSES.txt'), os.path.join(stage, 'THIRD_PARTY_LICENSES.txt'))
+    with open(os.path.join(HERE, 'THIRD_PARTY_LICENSES.txt'), 'rb') as f, open(os.path.join(stage, 'THIRD_PARTY_LICENSES.txt'), 'wb') as g:
+        g.write(f.read().replace(b'\r\n', b'\n'))   # the same package whatever line ends git checked out
     files.append('THIRD_PARTY_LICENSES.txt')
     out = os.path.join(HERE, 'build', 'test.pkmod') if a.test else os.path.join(DIST, f'recompia_{MOD_ID}-{VERSION}.pkmod')
     os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -95,7 +116,15 @@ def main():
             with open(os.path.join(stage, rel), 'rb') as f:
                 z.writestr(info, f.read())
     with open(out, 'rb') as f:
-        print(out, 'sha256', hashlib.sha256(f.read()).hexdigest())
+        sha = hashlib.sha256(f.read()).hexdigest()
+    print(out, 'sha256', sha)
+    if a.test or a.windows_only:
+        return
+    with open(out + '.sha256', 'w', encoding='ascii', newline='\n') as f:
+        f.write(f'{sha}  {os.path.basename(out)}\n')
+    with zipfile.ZipFile(out[:-len('.pkmod')] + '.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        for src, name in ((out, os.path.basename(out)), (out + '.sha256', os.path.basename(out) + '.sha256'), (os.path.join(HERE, 'README.md'), 'README.md')):
+            z.write(src, name)
 
 
 if __name__ == '__main__':

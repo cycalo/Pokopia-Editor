@@ -10,14 +10,25 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
+#elif defined STADIUM_SWITCH
+#include "host.h"                       /* the emulator / Switch build: mods/resident-battle-stadium */
 #else
 #include <pthread.h>
 #include <time.h>
 #endif
 
+#ifdef __ANDROID__   /* the NDK's clang (r28) has no #embed yet */
+__asm__(".pushsection .rodata\n.hidden stadium_engine_js\n.hidden stadium_engine_js_end\n.globl stadium_engine_js\n.globl stadium_engine_js_end\n"
+        "stadium_engine_js:\n.incbin \"engine.js\"\nstadium_engine_js_end:\n.byte 0\n.popsection");
+extern const char stadium_engine_js[], stadium_engine_js_end[];
+#define ENGINE_JS stadium_engine_js
+#define ENGINE_JS_LEN ((size_t)(stadium_engine_js_end - stadium_engine_js))
+#else
 static const char ENGINE_JS[] = {
 #embed "engine.js"
     , 0};
+#define ENGINE_JS_LEN (sizeof ENGINE_JS - 1)
+#endif
 
 enum { ENG_OFF, ENG_IDLE, ENG_ASKED, ENG_DONE, ENG_FAILED };
 static _Atomic int g_eng;          /* ENG_*. The game's thread writes the question while IDLE, the engine's thread the answer while ASKED */
@@ -26,7 +37,9 @@ static char g_eng_why[512];        /* why it failed */
 static _Atomic int g_eng_load_ms;
 
 static uint64_t eng_us(void) {
-#ifdef _WIN32
+#ifdef STADIUM_SWITCH
+    return host_us();
+#elif defined _WIN32
     LARGE_INTEGER f, c;
     QueryPerformanceFrequency(&f), QueryPerformanceCounter(&c);
     return (uint64_t)(c.QuadPart / f.QuadPart) * 1000000 + (uint64_t)(c.QuadPart % f.QuadPart) * 1000000 / (uint64_t)f.QuadPart;
@@ -37,7 +50,9 @@ static uint64_t eng_us(void) {
 #endif
 }
 static void eng_sleep(int ms) {
-#ifdef _WIN32
+#ifdef STADIUM_SWITCH
+    host_sleep(ms);
+#elif defined _WIN32
     Sleep((DWORD)ms);
 #else
     struct timespec t = {0, ms * 1000000L};
@@ -70,11 +85,16 @@ static void eng_thread(void) {
     JSRuntime *rt = JS_NewRuntime();
     JSContext *c = rt ? JS_NewContext(rt) : NULL;
     if (!c) { atomic_store(&g_eng, ENG_FAILED); return; }
+#ifdef STADIUM_SWITCH
+    JS_SetMaxStackSize(rt, 3u << 20);
+    JS_SetMemoryLimit(rt, 60u << 20);
+#else
     JS_SetMaxStackSize(rt, 12u << 20);
     JS_SetMemoryLimit(rt, 512u << 20);
+#endif
     JSValue g = JS_GetGlobalObject(c);
     JS_SetPropertyStr(c, g, "now", JS_NewCFunction(c, eng_now, "now", 0));
-    JSValue r = JS_Eval(c, ENGINE_JS, sizeof ENGINE_JS - 1, "engine.js", JS_EVAL_TYPE_GLOBAL);
+    JSValue r = JS_Eval(c, ENGINE_JS, ENGINE_JS_LEN, "engine.js", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(r)) { eng_fail(c, "start"); atomic_store(&g_eng, ENG_FAILED); return; }
     JS_FreeValue(c, r);
     JSValue m = JS_GetPropertyStr(c, g, "Stadium");
@@ -109,6 +129,8 @@ static int engine_start(void) {
     CloseHandle(h);
     return 1;
 }
+#elif defined STADIUM_SWITCH
+static int engine_start(void) { return host_thread(eng_thread); }
 #else
 static void *eng_main(void *u) { (void)u; eng_thread(); return NULL; }
 static int engine_start(void) {
