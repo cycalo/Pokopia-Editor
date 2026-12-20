@@ -163,7 +163,7 @@ Crafting stations use the items in every storage box, chest, crate and Portal Po
 
 **Without the editor:** `z-UnlimitedCraftingStorageRange-emulator-1.2.0.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) or `z-UnlimitedCraftingStorageRange-SD-card-1.2.0.zip` (Atmosphère, untested).
 
-**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.2.1.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/unlimited-crafting-storage-range/README.md).
+**Recompia:** there it is called **Unlimited Storage Range** and works for **cooking** and the **3D printer** too. Copy `recompia_unlimited_crafting_storage_range-1.4.0.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/unlimited-crafting-storage-range/README.md).
 
 More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-storage-range/).
 

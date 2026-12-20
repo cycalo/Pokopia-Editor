@@ -1,4 +1,4 @@
-/* Unlimited Crafting Storage Range for Recompia (Modtopia code mod). GPL-3.0-or-later.
+/* Unlimited Storage Range for Recompia (Modtopia code mod), called Unlimited Crafting Storage Range before 1.3.0. GPL-3.0-or-later.
  *
  * The same mod as the emulator version (mods/unlimited-crafting-storage-range: an IPS patch), rebuilt on Modtopia. Every
  * code patch of the IPS is a take_over hook point here (mod.toml). Since 1.2.0 one library runs on game
@@ -32,6 +32,15 @@
  *   cook_open, cook_rows, cook_pages   after the bag screen's reads of the bag's size (w0)
  *   cook_dishes   main+0xE609D4, after counting how many dishes the bag is good for (w0; the ingredients at sp+0x18)
  *   cook_take     main+0x758388, entry: (x0 station, w1 item, w2 count, w3 bag slot, w4 a guest's request): takes an ingredient
+ *
+ * The 3D printer (1.4.0) counts its Pokemetal in the bag at five places and takes it at one, all its own code. After each
+ * count the boxes are added, and the payment comes out of the boxes before the game takes the rest from the bag.
+ *   print_list    main+0xF7C6B4, after the count for a photo in the printer's list (w0): can it be printed
+ *   print_ask     main+0x1024188, after the count for a photo of a thing that is being printed already
+ *   print_open    main+0x10246A0, after the count when the "how many" window opens
+ *   print_confirm main+0x1021E30, after the count when the number is chosen
+ *   print_start   main+0x7FA514, after the last count, when the printer starts
+ *   print_pay     main+0x7FA548, before the payment (x1: the item and the count to take)
  */
 #include <modtopia/modtopia.h>
 
@@ -204,7 +213,7 @@ typedef struct {
 } View;
 static View g_view[2];       /* per local player; written on the game's UI thread */
 static uint64_t g_heap;      /* the memory manager the lists came from */
-static _Atomic int g_cooking = 1;
+static _Atomic int g_cooking = 1, g_printing = 1;
 static _Atomic signed char g_ingredient[8192];   /* per item: 0 not looked up yet, 1 an ingredient, -1 not one */
 static atomic_flag g_lock = ATOMIC_FLAG_INIT;
 static uint32_t g_total[8192];                   /* under g_lock */
@@ -278,7 +287,8 @@ static uint64_t count_all(uint32_t player) {
     each_box(add_slots, NULL);
     return bag;
 }
-static int cooking_on(void) { return atomic_load(&g_cooking) && !(call(F_IS_VISITOR, 0, 0, 0, 0) & 1); }
+static int allowed(_Atomic int *setting) { return atomic_load(setting) && !(call(F_IS_VISITOR, 0, 0, 0, 0) & 1); }
+static int cooking_on(void) { return allowed(&g_cooking); }
 static void lock(void) { while (atomic_flag_test_and_set_explicit(&g_lock, memory_order_acquire)) {} }
 static void unlock(void) { atomic_flag_clear_explicit(&g_lock, memory_order_release); }
 
@@ -427,9 +437,45 @@ static int h_cook_take(MtHookCtx *c, void *u) {   /* boxes first, the game takes
     return MT_CONTINUE;
 }
 
+/* ---------------------------------------------------------------- the 3D printer */
+typedef struct { uint32_t id, n; } Count;
+static int count_slots(uint64_t slots, uint32_t n, void *user) {
+    Count *t = user;
+    SlotData s[CHUNK];
+    for (uint32_t i = 0; i < n; i += CHUNK) {
+        uint32_t m = n - i < CHUNK ? n - i : CHUNK;
+        if (!rd(slots + (uint64_t)SLOT * i, s, m * sizeof *s)) return 1;
+        for (uint32_t j = 0; j < m; j++)
+            if (slot_word(&s[j]) == t->id) t->n += s[j].b[12];
+    }
+    return 1;
+}
+static int add_boxes(MtHookCtx *c, uint64_t item) {   /* w0: how many of the item the bag holds (the game reads 16 bits) */
+    Count t = {(uint32_t)item & 0x1FFF, (uint32_t)H->reg_get(c, 0) & 0xFFFF};
+    if (!t.id || t.id > ITEM_MAX || !allowed(&g_printing)) return MT_CONTINUE;
+    each_box(count_slots, &t);
+    H->reg_set(c, 0, t.n < 0xFFFF ? t.n : 0xFFFF);
+    return MT_CONTINUE;
+}
+static int h_print_list(MtHookCtx *c, void *u) { (void)u; return add_boxes(c, r16(H->reg_get(c, MT_REG_SP) + 0x10)); }
+static int h_print_ask(MtHookCtx *c, void *u) { (void)u; return add_boxes(c, r16(H->reg_get(c, 29) - 8)); }
+static int h_print_open(MtHookCtx *c, void *u) { (void)u; return add_boxes(c, r16(H->reg_get(c, 29) - 0x10)); }
+static int h_print_confirm(MtHookCtx *c, void *u) { (void)u; return add_boxes(c, r16(H->reg_get(c, 19) + 0x40)); }
+static int h_print_start(MtHookCtx *c, void *u) { (void)u; return add_boxes(c, H->reg_get(c, 22)); }
+static int h_print_pay(MtHookCtx *c, void *u) {   /* with 0 left to take the game's function does nothing and reports it all taken */
+    (void)u;
+    uint64_t cost = H->reg_get(c, 1);
+    Take t = {r16(cost + 8) & 0x1FFF, r16(cost + 0xC)};
+    if (!t.id || !t.left || !allowed(&g_printing)) return MT_CONTINUE;
+    each_box(take_slots, &t);
+    w16(cost + 0xC, (uint16_t)t.left);
+    return MT_CONTINUE;
+}
+
 static void read_config(MtMod *m, const char *key, void *u) {
     (void)m, (void)key, (void)u;
     atomic_store(&g_cooking, H->config_bool(M, "cooking") != 0);
+    atomic_store(&g_printing, H->config_bool(M, "printing") != 0);
 }
 
 /* ---------------------------------------------------------------- entry */
@@ -452,6 +498,8 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
         {"cook_state", h_cook_state}, {"cook_guide", h_cook_guide}, {"cook_first", h_cook_slot}, {"cook_filter", h_cook_slot},
         {"cook_pick", h_cook_slot}, {"cook_cell", h_cook_cell}, {"cook_open", h_cook_open}, {"cook_rows", h_cook_rows},
         {"cook_pages", h_cook_pages}, {"cook_dishes", h_cook_dishes}, {"cook_take", h_cook_take},
+        {"print_list", h_print_list}, {"print_ask", h_print_ask}, {"print_open", h_print_open},
+        {"print_confirm", h_print_confirm}, {"print_start", h_print_start}, {"print_pay", h_print_pay},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
         int rc = H->hook(M, hooks[i].point, hooks[i].fn, NULL);
@@ -460,6 +508,6 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
             return MT_ERR;
         }
     }
-    mt_logf(H, M, MT_LOG_INFO, "ready for game %s: crafting and cooking use every storage box, at any distance", H->game_version);
+    mt_logf(H, M, MT_LOG_INFO, "ready for game %s: crafting, cooking and 3D printing use every storage box, at any distance", H->game_version);
     return MT_OK;
 }

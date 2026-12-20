@@ -1,29 +1,32 @@
-# Unlimited Crafting Storage Range for Recompia
+# Unlimited Storage Range for Recompia
 
-The [Unlimited Crafting Storage Range](../../mods/unlimited-crafting-storage-range/README.md) mod for
-[Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Crafting stations use the items in **every**
-storage box, chest and crate you have placed, at any distance, not only the boxes right next to them. Crafting takes the
-materials out of whichever box holds them, and from your bag if the boxes run short.
+Craft, cook and 3D print with everything in your storage, at any distance. For
+[Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia.
 
-**Cooking too (1.3.0):** the ingredient menu at cooking stations lists every ingredient from your bag and from all your
-boxes together, one stack each. Cooking uses the boxes first, then the bag.
+- **Crafting:** stations use every storage box, chest, crate and Portal Pod you have placed, not only the ones right
+  next to them.
+- **Cooking (new):** the ingredient menu lists your bag and all your storage together, one stack each.
+- **3D printer (new):** Pokémetal and rare Pokémetal come from your storage too.
+- Items come from storage first, then your bag.
+- No buttons. Cooking and 3D printing can each be switched off in the mod's settings.
 
-No buttons: install it, then craft and cook as usual. To cook from your bag only, switch off **Cook with ingredients from
-storage** in the mod's settings.
+Up to 1.2.1 this mod was called **Unlimited Crafting Storage Range**. The file name and the mod's id keep the old name, so
+updates and settings carry over. The [emulator version](../../mods/unlimited-crafting-storage-range/README.md) is for crafting only and
+keeps the old name too.
 
 **Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64, glibc 2.17 or newer);
 since 1.2.1 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android, which are untested in game so far.
 
 ## Install
 
-1. Copy `recompia_unlimited_crafting_storage_range-1.3.0.pkmod` into Recompia's `mods` folder (on Windows, next to
+1. Remove the old version, if you have one, and copy `recompia_unlimited_crafting_storage_range-1.4.0.pkmod` into Recompia's `mods` folder (on Windows, next to
    `pkp.exe`).
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
 3. The mod adds new hook points, so the launcher rebuilds the game once before the next start (a few minutes). Then
    press **Play**.
 
 The game log (`pkp.log`) should show
-`[unlimited_crafting_storage_range] ready for game 3.0.0: crafting and cooking use every storage box, at any distance`.
+`[unlimited_crafting_storage_range] ready for game 3.0.0: crafting, cooking and 3D printing use every storage box, at any distance`.
 
 It works together with Play as Pokemon.
 
@@ -41,8 +44,8 @@ Needs Recompia 0.25.8 or newer. Untested on a phone so far.
 - Game 3.0.0 adds no storage for crafting materials: things on iron racks, industrial shelves, wall-mounted shelves and
   partition shelves are placed objects, and accessory cases only hold accessories, which no recipe uses.
 - Cooking: a stack in the menu shows at most 99 (more with a mod that makes stacks bigger), but all of it can be used.
-- Cooking in Link Play: a guest cooks from their bag only, because the host checks what the guest's bag holds.
-- Cooking was tested in game on 3.0.0 at a cooking pot. On 2.0.1 it passed the offline tests only.
+- Link Play: a guest cooks and prints from their bag only, because the host checks what the guest's bag holds.
+- Cooking and the 3D printer were tested in game on 3.0.0, on Windows. On 2.0.1 they passed the offline tests only.
 - While you use a crafting station, a box far away may show as in use.
 - Not tested in Link Play. The mod changes gameplay, so every player in a session should have it.
 
@@ -64,6 +67,9 @@ Cooking has no box list in the game, only the bag, so it works another way (the 
   touched, and no other bag screen sees the list.
 - The number of dishes you can make counts the boxes too, and each ingredient is taken from the boxes before the game
   takes the rest from the bag.
+
+The 3D printer also knows only the bag (the `print_` points): the boxes are added to each of its five counts, and the
+payment is taken from the boxes before the game takes the rest from the bag.
 
 One library runs on both game versions: `mod.toml` lists the hook points for each, and `src/layout.h` holds the other
 places that differ, chosen by the game version the host reports.

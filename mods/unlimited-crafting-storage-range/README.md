@@ -14,9 +14,9 @@ No buttons: install it and craft as usual.
   (right-click the game → Open Mod Data Location), then tick **Unlimited Crafting Storage Range** in the game's
   Properties → Add-Ons.
 - **Switch with Atmosphère:** copy the `atmosphere` folder to the root of the SD card.
-- **Recompia (PC port):** use `recompia_unlimited_crafting_storage_range-1.2.1.pkmod` instead
-  ([install steps](../../recompia/unlimited-crafting-storage-range/README.md)). From 1.3.0 it
-  also lets cooking use your boxes; this emulator version is for crafting only.
+- **Recompia (PC port):** use `recompia_unlimited_crafting_storage_range-1.4.0.pkmod` instead
+  ([install steps](../../recompia/unlimited-crafting-storage-range/README.md)). There the mod is called
+  **Unlimited Storage Range**, because cooking and the 3D printer use your storage too; this emulator version is for crafting only.
 
 It works together with Play as Pokemon.
 
