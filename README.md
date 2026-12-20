@@ -147,7 +147,7 @@ Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly,
 
 **Without the editor:** `z-PlayAsPokemon-emulator-1.9.8.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) (unzip into the emulator's `load` folder) or `z-PlayAsPokemon-SD-card-1.9.8.zip` (Atmosphère, untested). You start as Ditto; [how to start as another Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
-**Recompia:** copy `recompia_play_as_pokemon-1.9.8.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). The game no longer runs out of graphics memory at 4K. [Install steps](recompia/play-as-pokemon/README.md).
+**Recompia:** copy `recompia_play_as_pokemon-1.9.9.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. F4 or ZL + L3 transforms and turns back; F3 or ZL + R3 opens the Pokémon list; ZR or ZL + D-pad Down uses the Pokémon's ability (Grow, Burn, Water, Generate). The game no longer runs out of graphics memory at 4K. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/play-as-pokemon/README.md).
 
 More details: [mods/play-as-pokemon](mods/play-as-pokemon/).
 
@@ -163,7 +163,7 @@ Crafting stations use the items in every storage box, chest, crate and Portal Po
 
 **Without the editor:** `z-UnlimitedCraftingStorageRange-emulator-1.2.0.zip` from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest) or `z-UnlimitedCraftingStorageRange-SD-card-1.2.0.zip` (Atmosphère, untested).
 
-**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.2.0.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows and Linux. [Install steps](recompia/unlimited-crafting-storage-range/README.md).
+**Recompia:** copy `recompia_unlimited_crafting_storage_range-1.2.1.pkmod` (from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest)) into Recompia's `mods` folder. Windows, Linux, Mac and Android (Mac, Android and ARM Linux untested). [Install steps](recompia/unlimited-crafting-storage-range/README.md).
 
 More details: [mods/unlimited-crafting-storage-range](mods/unlimited-crafting-storage-range/).
 
