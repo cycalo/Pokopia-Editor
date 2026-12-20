@@ -392,7 +392,8 @@ LINUX_SHIM = {
                'int snprintf(char *restrict s, size_t n, const char *restrict fmt, ...);\n'
                'int vsnprintf(char *restrict s, size_t n, const char *restrict fmt, va_list ap);\n',
     'string.h': '#pragma once\n#include <stddef.h>\n'
-                'void *memset(void *s, int c, size_t n);\nint strcmp(const char *a, const char *b);\n',
+                'void *memset(void *s, int c, size_t n);\nvoid *memcpy(void *restrict d, const void *restrict s, size_t n);\n'
+                'int strcmp(const char *a, const char *b);\n',
     'time.h': '#pragma once\ntypedef long time_t;\ntypedef int clockid_t;\n'
               'struct timespec { time_t tv_sec; long tv_nsec; };\n#define CLOCK_MONOTONIC 1\n'
               'int clock_gettime(clockid_t clk, struct timespec *tp);\n',
@@ -401,9 +402,10 @@ LIBC_STUB = ('#include <stdarg.h>\n#include <stddef.h>\n'
              'int snprintf(char *s, size_t n, const char *f, ...) { return 0; }\n'
              'int vsnprintf(char *s, size_t n, const char *f, va_list ap) { return 0; }\n'
              'void *memset(void *s, int c, size_t n) { return s; }\n'
+             'void *memcpy(void *d, const void *s, size_t n) { return d; }\n'
              'int strcmp(const char *a, const char *b) { return 0; }\n'
              'int clock_gettime(int c, void *t) { return 0; }\n')
-LIBC_VERSIONS = ('GLIBC_2.2.5 { global: snprintf; vsnprintf; memset; strcmp; local: *; };\n'
+LIBC_VERSIONS = ('GLIBC_2.2.5 { global: snprintf; vsnprintf; memset; memcpy; strcmp; local: *; };\n'
                  'GLIBC_2.17 { global: clock_gettime; } GLIBC_2.2.5;\n')
 
 

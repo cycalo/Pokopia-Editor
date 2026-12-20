@@ -19,7 +19,21 @@
     X(SCRATCH,         0x3D14E00, 0x3E9DE00)  /* past the end of bss, in its last page: the original range functions write here */ \
     X(F_IS_GUEST,      0x207D4,   0x20F34) \
     X(F_PLAYER_BY_IDX, 0x2815C4,  0x2A85E0) \
-    X(F_ADD_BOX,       0x7526C0,  0x7DA360)   /* (station, gimmick, w2 flag, w3 player): adds one storage gimmick to the list */
+    X(F_ADD_BOX,       0x7526C0,  0x7DA360)   /* (station, gimmick, w2 flag, w3 player): adds one storage gimmick to the list */ \
+    /* 1.3.0, cooking */ \
+    X(POOL,            0x13D4920, 0x1401DF0)  /* save + this: the holder of the bags and the storage slots */ \
+    X(G_TABLES,        0x35618F0, 0x36E3E38)  /* u64: the data table manager */ \
+    X(TABLE_N,         0x2B70,    0x2E50)     /* manager + this: how many tables */ \
+    X(TABLE_ITEM,      0x648,     0x708)      /* manager + this: the item table */ \
+    X(ITEM_FLAGS,      0x41,      0x35)       /* item record + this: u16 flags, bit 2 = a cooking ingredient */ \
+    X(ITEM_MAX,        0x11F7,    0x176F)     /* the last item ID */ \
+    X(G_HEAP,          0x3483D58, 0x35FA780)  /* GOT: pointer to the game's memory manager */ \
+    X(F_ALLOC,         0x1121EE8, 0x1267D68)  /* (manager, pool, size, align, tag) */ \
+    X(F_SLOT_RANGE,    0x5B1C84,  0x61A9C4)   /* range_count's function: (holder, kind, index, w3, *start, *count) -> slot array */ \
+    X(F_BAG,           0x2ECC04,  0x31B964)   /* (player 0 or 1, 0, 0, 0) -> its bag, 130 slots */ \
+    X(F_IS_VISITOR,    0x376C4,   0x39F44)    /* 1: a guest in Link Play */ \
+    X(USE_SLOT,        0x13E0990, 0x140DE60)  /* save + this: u16 bag slot in use, + 2 the second local player's */ \
+    X(F_INGREDIENT_OK, 0xE607FC,  0xF54EBC)   /* the cooking menu's own filter for the bag screen */
 
 #define UCSR_X(name, v201, v300) static uint32_t name = v201;
 UCSR_LAYOUT(UCSR_X)

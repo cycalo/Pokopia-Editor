@@ -15,7 +15,8 @@ No buttons: install it and craft as usual.
   Properties → Add-Ons.
 - **Switch with Atmosphère:** copy the `atmosphere` folder to the root of the SD card.
 - **Recompia (PC port):** use `recompia_unlimited_crafting_storage_range-1.2.1.pkmod` instead
-  ([install steps](../../recompia/unlimited-crafting-storage-range/README.md)).
+  ([install steps](../../recompia/unlimited-crafting-storage-range/README.md)). From 1.3.0 it
+  also lets cooking use your boxes; this emulator version is for crafting only.
 
 It works together with Play as Pokemon.
 

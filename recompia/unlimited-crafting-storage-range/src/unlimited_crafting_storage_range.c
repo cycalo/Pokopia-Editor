@@ -20,6 +20,18 @@
  *   scan_shared   main+0x7505E8, right after the scan for a station in use by a player (station x20, flag w21, player w19)
  *   range_count   main+0x5B1C84, entry: (x0 pool, w1 kind, w2 index, w3, x4 *start, x5 *count) -> slot array
  *   range_take    main+0x2EE4BC, entry: (w0 kind, w1 index, x2 *start, x3 *count) -> 1 for a known kind
+ *
+ * Cooking (1.3.0) knows no boxes at all: its ingredient menu is the bag screen in a "pick one" mode, and it takes what was
+ * picked out of the bag. While that menu is open this mod shows it a list of its own instead of the bag: every cooking
+ * ingredient in the bag and in the placed boxes, one slot each. Only the cooking menu sees the list, the bag itself is
+ * never changed by it. Picks are kept by the game as item + slot, so the list uses slots 0, 1, 2... like a bag.
+ *   cook_state    main+0xE5F340, entry: (x0 cooking menu, w1 new state): 2 = the ingredient menu opens
+ *   cook_guide    main+0xE606C0, entry: (x0 cooking menu): runs after every change of state
+ *   cook_first, cook_filter, cook_pick   after the menu's three bag slot reads (x0 slot, w20 number, x19 cooking menu)
+ *   cook_cell     main+0xFE4AD4, after the bag screen's slot read for a cell (x0 slot, w26 number)
+ *   cook_open, cook_rows, cook_pages   after the bag screen's reads of the bag's size (w0)
+ *   cook_dishes   main+0xE609D4, after counting how many dishes the bag is good for (w0; the ingredients at sp+0x18)
+ *   cook_take     main+0x758388, entry: (x0 station, w1 item, w2 count, w3 bag slot, w4 a guest's request): takes an ingredient
  */
 #include <modtopia/modtopia.h>
 
@@ -178,6 +190,248 @@ static int h_range_take(MtHookCtx *c, void *u) {
     return MT_CONTINUE;
 }
 
+/* ---------------------------------------------------------------- cooking */
+#define SLOT       16        /* a bag or storage slot: +0 vtable, +8 u32 item word (ID in bits 0..12, colours above), +0xC u8 count */
+#define BAG_SLOTS  130
+#define VIEW_MAX   120       /* the bag screen's grid: 4 pages of 30 */
+#define PICKING    2         /* the cooking menu's state while the ingredient menu is open */
+
+typedef struct {
+    uint64_t ctx;            /* the cooking menu this list is for, 0: none */
+    uint64_t slots;          /* game memory: VIEW_MAX slots */
+    uint32_t n;
+    uint16_t use_slot;       /* the bag slot in use before: the menu's cursor writes over it */
+} View;
+static View g_view[2];       /* per local player; written on the game's UI thread */
+static uint64_t g_heap;      /* the memory manager the lists came from */
+static _Atomic int g_cooking = 1;
+static _Atomic signed char g_ingredient[8192];   /* per item: 0 not looked up yet, 1 an ingredient, -1 not one */
+static atomic_flag g_lock = ATOMIC_FLAG_INIT;
+static uint32_t g_total[8192];                   /* under g_lock */
+static uint8_t g_top[8192];                      /* under g_lock: the largest single stack */
+
+static uint64_t save_root(void) { return r64(r64(MAIN + G_SAVE)); }
+
+static int is_ingredient(uint32_t id) {
+    if (!id || id > ITEM_MAX) return 0;
+    signed char known = atomic_load(&g_ingredient[id]);
+    if (known) return known > 0;
+    uint64_t mgr = r64(MAIN + G_TABLES), t = mgr && (uint32_t)r64(mgr + TABLE_N) > (TABLE_ITEM - 0x10) / 8 ? r64(mgr + TABLE_ITEM) : 0;
+    if (!t) return 0;
+    uint64_t rows = call_abs(r64(r64(t) + 0x38), t, 0, 0, 0);
+    uint64_t row = rows ? call_abs(r64(r64(rows) + 0x30), rows, id, 0, 0) : 0;
+    uint64_t rec = row ? r64(row + 8) : 0;
+    int yes = rec && (r16(rec + ITEM_FLAGS) >> 2 & 1);
+    if (rec) atomic_store(&g_ingredient[id], (signed char)(yes ? 1 : -1));
+    return yes;
+}
+
+/* Every placed box (the kinds crafting uses), one run of slots at a time. fn returns 0 to stop. */
+typedef int (*SlotsFn)(uint64_t slots, uint32_t n, void *user);
+static void each_box(SlotsFn fn, void *user) {
+    static const uint8_t kinds[] = {1, 2, 27, 28};
+    uint64_t root = save_root();
+    if (!root) return;
+    uint64_t reg = root + REGISTRY;
+    for (size_t k = 0; k < sizeof kinds; k++) {
+        uint32_t kind = kinds[k], size = r16(MAIN + T_SIZE + 2 * kind);
+        uint32_t first = r16(MAIN + T_REGBASE + 2 * kind), n = r16(MAIN + T_NINST + 2 * kind);
+        uint64_t store = 0, at = MAIN + SCRATCH + 0x10;
+        for (uint32_t i = 0; i < n; i++) {
+            if (!(r8(reg + 16ull * (first + i) + 0xE) & 1)) continue;
+            if (!store) {   /* where the kind's slots are: the game's own answer for its first box */
+                MtCall c = {{root + POOL, kind, 0, 0, at, at + 4}, {{0}}};
+                if (H->call_guest(MAIN + F_SLOT_RANGE, &c) != MT_OK || !c.x[0]) break;
+                store = c.x[0] + (uint64_t)SLOT * (uint32_t)r64(at);
+            }
+            if (!fn(store + (kind >= 27 ? 0 : (uint64_t)SLOT * size * i), size, user)) return;
+            if (kind >= 27) break;   /* every pod holds the same slots */
+        }
+    }
+}
+
+typedef struct { uint8_t b[SLOT]; } SlotData;
+static uint32_t slot_word(const SlotData *s) { uint32_t w; memcpy(&w, s->b + 8, 4); return w & 0x7FFFFFFF; }
+#define CHUNK 32
+static int add_slots(uint64_t slots, uint32_t n, void *user) {   /* adds plain (not coloured) items to g_total */
+    (void)user;
+    SlotData s[CHUNK];
+    for (uint32_t i = 0; i < n; i += CHUNK) {
+        uint32_t m = n - i < CHUNK ? n - i : CHUNK;
+        if (!rd(slots + (uint64_t)SLOT * i, s, m * sizeof *s)) return 1;
+        for (uint32_t j = 0; j < m; j++) {
+            uint32_t id = slot_word(&s[j]), c = s[j].b[12];
+            if (!id || id > ITEM_MAX || !c) continue;
+            g_total[id] += c;
+            if (c > g_top[id]) g_top[id] = (uint8_t)c;
+        }
+    }
+    return 1;
+}
+static uint64_t bag_of(uint32_t player) { return call(F_BAG, player, 0, 0, 0); }
+/* Counts the bag and every box into g_total: hold g_lock. */
+static uint64_t count_all(uint32_t player) {
+    memset(g_total, 0, sizeof g_total);
+    memset(g_top, 0, sizeof g_top);
+    uint64_t bag = bag_of(player);
+    if (bag) add_slots(bag, BAG_SLOTS, NULL);
+    each_box(add_slots, NULL);
+    return bag;
+}
+static int cooking_on(void) { return atomic_load(&g_cooking) && !(call(F_IS_VISITOR, 0, 0, 0, 0) & 1); }
+static void lock(void) { while (atomic_flag_test_and_set_explicit(&g_lock, memory_order_acquire)) {} }
+static void unlock(void) { atomic_flag_clear_explicit(&g_lock, memory_order_release); }
+
+static uint32_t ctx_player(uint64_t ctx) { return r8(ctx + 0xF4) ? 1 : 0; }
+static View *view_of(uint64_t ctx) {
+    if (!ctx) return NULL;
+    View *v = &g_view[ctx_player(ctx)];
+    return v->ctx == ctx ? v : NULL;
+}
+
+static int view_memory(void) {
+    uint64_t heap = r64(r64(MAIN + G_HEAP));
+    if (!heap) return 0;
+    if (g_heap == heap) return 1;
+    uint64_t tag = MAIN + SCRATCH + 0x20, none = 0, kind = 0x35;   /* as the cooking menu's own lists */
+    H->mem_write(tag, &kind, 8);
+    H->mem_write(tag + 8, &none, 8);
+    MtCall c = {{heap, 3, 2 * VIEW_MAX * SLOT, 16, tag}, {{0}}};
+    if (H->call_guest(MAIN + F_ALLOC, &c) != MT_OK || !c.x[0]) return 0;
+    for (int i = 0; i < 2; i++) g_view[i].slots = c.x[0] + (uint64_t)i * VIEW_MAX * SLOT;
+    g_heap = heap;
+    return 1;
+}
+
+static void view_open(uint64_t ctx) {
+    uint32_t p = ctx_player(ctx);
+    View *v = &g_view[p];
+    v->ctx = 0;
+    if (!cooking_on() || !view_memory()) return;
+    lock();
+    uint64_t bag = count_all(p), vtable = bag ? r64(bag) : 0;
+    if (vtable) {
+        static SlotData s[VIEW_MAX];
+        memset(s, 0, sizeof s);
+        uint32_t n = 0;
+        for (uint32_t id = 1; id <= ITEM_MAX && n < VIEW_MAX; id++) {
+            if (!g_total[id] || !is_ingredient(id)) continue;
+            uint32_t most = g_top[id] > 99 ? g_top[id] : 99;
+            memcpy(s[n].b + 8, &id, 4);
+            s[n++].b[12] = (uint8_t)(g_total[id] < most ? g_total[id] : most);
+        }
+        for (uint32_t i = 0; i < VIEW_MAX; i++) memcpy(s[i].b, &vtable, 8);
+        if (H->mem_write(v->slots, s, sizeof s) == MT_OK) {
+            v->n = n;
+            v->use_slot = r16(save_root() + USE_SLOT + 2 * p);
+            v->ctx = ctx;
+        }
+    }
+    unlock();
+}
+
+static int h_cook_state(MtHookCtx *c, void *u) {
+    (void)u;
+    if ((uint32_t)H->reg_get(c, 1) == PICKING) view_open(H->reg_get(c, 0));
+    return MT_CONTINUE;
+}
+static int h_cook_guide(MtHookCtx *c, void *u) {
+    (void)u;
+    uint64_t ctx = H->reg_get(c, 0);
+    View *v = view_of(ctx);
+    if (!v || (uint32_t)r64(ctx + 8) == PICKING) return MT_CONTINUE;
+    v->ctx = 0;   /* the ingredient menu has closed */
+    uint64_t root = save_root();
+    if (root) w16(root + USE_SLOT + 2 * (uint32_t)(v - g_view), v->use_slot);
+    return MT_CONTINUE;
+}
+
+static uint64_t view_slot(const View *v, uint32_t i) { return i < v->n ? v->slots + (uint64_t)SLOT * i : 0; }
+static int h_cook_slot(MtHookCtx *c, void *u) {
+    (void)u;
+    View *v = view_of(H->reg_get(c, 19));
+    uint32_t i = (uint32_t)H->reg_get(c, 20) & 0xFFFF;
+    if (v && i < VIEW_MAX) H->reg_set(c, 0, view_slot(v, i));   /* 120 to 129, the row below the grid, is the bag's own */
+    return MT_CONTINUE;
+}
+
+/* The list a bag screen shows: only when the cooking menu's filter was given to it (screen +0xE8, its argument +0xF0). */
+static View *view_of_screen(uint64_t screen) {
+    if (!screen || r8(screen + 0x168) || r64(screen + 0xE8) != MAIN + F_INGREDIENT_OK) return NULL;
+    return view_of(r64(screen + 0xF0));
+}
+static View *view_of_panel(uint64_t panel) { return panel && !r8(panel + 0xC0) ? view_of_screen(r64(panel + 0xB0)) : NULL; }
+static int panel_reg(void) { return !strcmp(H->game_version, "3.0.0") ? 19 : 20; }
+static int h_cook_cell(MtHookCtx *c, void *u) {
+    (void)u;
+    View *v = view_of_panel(H->reg_get(c, panel_reg()));
+    if (v) H->reg_set(c, 0, view_slot(v, (uint32_t)H->reg_get(c, 26) & 0xFFFF));
+    return MT_CONTINUE;
+}
+static int size_hook(MtHookCtx *c, View *v) {   /* as many pages of 30 as the list needs */
+    if (v) H->reg_set(c, 0, v->n <= 30 ? 30 : (v->n + 29) / 30 * 30);
+    return MT_CONTINUE;
+}
+static int h_cook_open(MtHookCtx *c, void *u) { (void)u; return size_hook(c, view_of_screen(H->reg_get(c, 19))); }
+static int h_cook_rows(MtHookCtx *c, void *u) { (void)u; return size_hook(c, view_of_panel(H->reg_get(c, 20))); }
+static int h_cook_pages(MtHookCtx *c, void *u) { (void)u; return size_hook(c, view_of_panel(H->reg_get(c, 19))); }
+
+static int h_cook_dishes(MtHookCtx *c, void *u) {
+    (void)u;
+    uint64_t sp = H->reg_get(c, MT_REG_SP), list = r64(sp + 0x18), n = r64(sp + 0x20);
+    if (!list || !n || n > 16 || !cooking_on()) return MT_CONTINUE;
+    uint32_t ids[16], most = 0xFFFF;
+    for (uint64_t i = 0; i < n; i++) ids[i] = (uint32_t)r64(list + SLOT * i + 8) & 0x1FFF;
+    lock();
+    count_all((H->reg_get(c, 19) & 0xFF) ? 1 : 0);
+    for (uint64_t i = 0; i < n; i++) {
+        uint32_t each = 0;
+        for (uint64_t j = 0; j < n; j++) each += ids[j] == ids[i];
+        if (ids[i] && g_total[ids[i]] / each < most) most = g_total[ids[i]] / each;
+    }
+    unlock();
+    H->reg_set(c, 0, most);
+    return MT_CONTINUE;
+}
+
+typedef struct { uint32_t id, left; } Take;
+static int take_slots(uint64_t slots, uint32_t n, void *user) {
+    Take *t = user;
+    SlotData s[CHUNK];
+    for (uint32_t i = 0; i < n && t->left; i += CHUNK) {
+        uint32_t m = n - i < CHUNK ? n - i : CHUNK;
+        if (!rd(slots + (uint64_t)SLOT * i, s, m * sizeof *s)) return 1;
+        for (uint32_t j = 0; j < m && t->left; j++) {
+            if (slot_word(&s[j]) != t->id || !s[j].b[12]) continue;
+            uint32_t have = s[j].b[12], k = have < t->left ? have : t->left;
+            uint64_t at = slots + (uint64_t)SLOT * (i + j);
+            uint8_t rest = (uint8_t)(have - k);
+            if (!rest) {   /* as the game empties a slot: no item, bit 31 stays */
+                uint32_t w;
+                memcpy(&w, s[j].b + 8, 4);
+                w32(at + 8, w & 0x80000000u);
+            }
+            H->mem_write(at + 0xC, &rest, 1);
+            t->left -= k;
+        }
+    }
+    return t->left != 0;
+}
+static int h_cook_take(MtHookCtx *c, void *u) {   /* boxes first, the game takes the rest from the bag */
+    (void)u;
+    Take t = {(uint32_t)H->reg_get(c, 1) & 0x1FFF, (uint32_t)H->reg_get(c, 2)};
+    if ((H->reg_get(c, 4) & 1) || !t.id || !t.left || t.left > 0xFFFF || !cooking_on()) return MT_CONTINUE;
+    each_box(take_slots, &t);
+    if (!t.left) return MT_HANDLED;
+    H->reg_set(c, 2, t.left);
+    return MT_CONTINUE;
+}
+
+static void read_config(MtMod *m, const char *key, void *u) {
+    (void)m, (void)key, (void)u;
+    atomic_store(&g_cooking, H->config_bool(M, "cooking") != 0);
+}
+
 /* ---------------------------------------------------------------- entry */
 MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
     H = host, M = mod;
@@ -190,9 +444,14 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
         H->log(M, MT_LOG_ERROR, "no main module");
         return MT_ERR;
     }
+    read_config(M, NULL, NULL);
+    H->on_config_changed(M, read_config, NULL);
     static const struct { const char *point; MtHookFn fn; } hooks[] = {
         {"scan_local", h_scan_local}, {"scan_shared", h_scan_shared},
         {"range_count", h_range_count}, {"range_take", h_range_take},
+        {"cook_state", h_cook_state}, {"cook_guide", h_cook_guide}, {"cook_first", h_cook_slot}, {"cook_filter", h_cook_slot},
+        {"cook_pick", h_cook_slot}, {"cook_cell", h_cook_cell}, {"cook_open", h_cook_open}, {"cook_rows", h_cook_rows},
+        {"cook_pages", h_cook_pages}, {"cook_dishes", h_cook_dishes}, {"cook_take", h_cook_take},
     };
     for (size_t i = 0; i < sizeof hooks / sizeof hooks[0]; i++) {
         int rc = H->hook(M, hooks[i].point, hooks[i].fn, NULL);
@@ -201,6 +460,6 @@ MT_EXPORT int mod_init(const MtHost *host, MtMod *mod) {
             return MT_ERR;
         }
     }
-    mt_logf(H, M, MT_LOG_INFO, "ready for game %s: crafting stations use every storage box, at any distance", H->game_version);
+    mt_logf(H, M, MT_LOG_INFO, "ready for game %s: crafting and cooking use every storage box, at any distance", H->game_version);
     return MT_OK;
 }

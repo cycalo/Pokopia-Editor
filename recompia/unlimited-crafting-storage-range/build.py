@@ -16,7 +16,7 @@ DIST = os.path.join(REPO, 'dist')
 PAP = os.path.join(REPO, 'recompia', 'play-as-pokemon')
 
 MOD_ID = 'unlimited_crafting_storage_range'
-VERSION = '1.2.1'
+VERSION = '1.3.0'
 OUT_NAME = f'recompia_{MOD_ID}-{VERSION}'
 
 HOOKS = [
@@ -24,6 +24,18 @@ HOOKS = [
     ('scan_shared', 0x7505E8, 0xAA1403E0, 'mov x0, x20 right after the scan for a station in use: station x20, flag w21, player w19'),
     ('range_count', 0x5B1C84, 0xD503237F, 'slot range for counting (entry): w1 kind, w2 index, x4 *start, x5 *count'),
     ('range_take', 0x2EE4BC, 0xD503237F, 'slot range for checking and taking (entry): w0 kind, w1 index, x2 *start, x3 *count'),
+    # 1.3.0, cooking
+    ('cook_state', 0xE5F340, 0xD503237F, 'the cooking menu changes state (entry): x0 menu, w1 state, 2 = the ingredient menu opens'),
+    ('cook_guide', 0xE606C0, 0xD503237F, 'after a change of state (entry): x0 menu'),
+    ('cook_first', 0xE5F464, 0xB4FFFF40, 'after a bag slot read, looking for the first ingredient: x0 slot, w20 number, x19 menu'),
+    ('cook_filter', 0xE6247C, 0xB4000300, 'after a bag slot read, can it be picked: x0 slot, w20 number, x19 menu'),
+    ('cook_pick', 0xE6292C, 0xB40002C0, 'after a bag slot read, when one is picked: x0 slot, w20 number, x19 menu'),
+    ('cook_cell', 0xFE4AD4, 0xAA0003FB, 'after the slot read of a bag screen cell: x0 slot, w26 number, the panel in x20 (2.0.1) or x19'),
+    ('cook_open', 0xFEDD48, 0xB941A269, 'the bag screen opens, after reading the bag size: w0 size, x19 screen'),
+    ('cook_rows', 0xFEB410, 0x14000009, 'the cells of a bag page, after reading the bag size: w0 size, x20 panel'),
+    ('cook_pages', 0xFEB55C, 0x14000009, 'the number of bag pages, after reading the bag size: w0 size, x19 panel'),
+    ('cook_dishes', 0xE609D4, 0x52800028, 'after counting the dishes the bag is good for: w0 count, w19 player, sp+0x18 the ingredients'),
+    ('cook_take', 0x758388, 0xD503237F, 'cooking takes an ingredient (entry): x0 station, w1 item, w2 count, w3 bag slot, w4 a guest asked'),
 ]
 # 1.2.0: the same points in game 3.0.0 (main build 24b7f2793553d9d2); the other places that differ are in src/layout.h
 HOOKS_300 = {
@@ -31,12 +43,23 @@ HOOKS_300 = {
     'scan_shared': (0x7D8288, 0xAA1403E0),
     'range_count': (0x61A9C4, 0xD503237F),
     'range_take': (0x31D290, 0xD503237F),
+    'cook_state': (0xF53A00, 0xD503237F),
+    'cook_guide': (0xF54D80, 0xD503237F),
+    'cook_first': (0xF53B24, 0xB4FFFF40),
+    'cook_filter': (0xF56D3C, 0xB4000300),
+    'cook_pick': (0xF571EC, 0xB40002C0),
+    'cook_cell': (0x10FDE8C, 0xAA0003FB),
+    'cook_open': (0x11070B0, 0xB941A269),
+    'cook_rows': (0x1104530, 0x14000009),
+    'cook_pages': (0x110467C, 0x14000009),
+    'cook_dishes': (0xF55094, 0x52800028),
+    'cook_take': (0x7E0188, 0xD503237F),
 }
 
 DESCRIPTION = (
     "Crafting stations use the items in every storage box, chest, crate and Portal Pod you have placed, at any distance, not only "
     "the boxes right next to them. Crafting takes the materials from whichever box holds them, and from your bag if "
-    "the boxes run short. No buttons. The Pokopia Editor's Unlimited Crafting Storage Range mod, made for Recompia.")
+    "the boxes run short. Cooking can use them too: its ingredient menu then lists everything from your bag and your boxes. No buttons. The Pokopia Editor's Unlimited Crafting Storage Range mod, made for Recompia.")
 
 
 def load_pap_build():
@@ -60,6 +83,13 @@ def write_mod_toml(pap, launcher_2_0_1=False):
         'game = ["2.0.1", "3.0.0"]',
         'platforms = ["windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "android-arm64"]   # the libraries in bin/',
         'affects = "gameplay"',
+        '',
+        '[[settings]]',
+        'key = "cooking"',
+        'type = "bool"',
+        'default = true',
+        'label = "Cook with ingredients from storage"',
+        'description = "The ingredient menu lists the ingredients from your bag and from every storage box together. Cooking uses the boxes first. Off: cooking uses your bag only, as in the unmodded game."',
         '',
         '# Every code patch of the emulator version (an IPS for main build 76a489f3bd3642fa), as a take_over point.',
     ]
