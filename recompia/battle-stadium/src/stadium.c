@@ -121,7 +121,7 @@ static void intro_tick(void) {
     if (!g_asked) {
         /* "Battle! (Gym Leader Battle)", "Battle! (Gym Leader) 1" and "2". The game has every disc track three times: as a small player sounds
          * (300 and up: thin, no bass), a better one (398 and up) and in full (496 and up): these are the full ones */
-        static const uint16_t BATTLE[] = {534, 535, 568, 576};       /* 533, 569 and 577 are the same songs, quieter and with less bass */
+        static const uint16_t BATTLE[] = {534, 568, 576};       /* 535 is 534 again; 533, 569 and 577 are the same songs, quieter and with less bass */
         if (!g_music) music_play(BATTLE[H->time_ns() / 1000 % (sizeof BATTLE / sizeof BATTLE[0])]);
         if (atomic_load(&g_eng) == ENG_DONE) free(engine_answer());
         if (atomic_load(&g_eng) == ENG_IDLE) ask_start(), g_asked = 1;
