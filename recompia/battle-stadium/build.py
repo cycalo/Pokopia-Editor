@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 DIST = os.path.join(REPO, 'dist')
 MOD_ID = 'battle_stadium'
-VERSION = '0.1.0'
+VERSION = '0.1.1'
 
 # name, main offset, the instruction there (game 3.0.0), what
 HOOKS = [
@@ -34,7 +34,9 @@ def mod_toml(platforms, test):
          'authors = ["cycalo"]',
          'description = "Pokémon battles with your residents: singles or doubles, four difficulties, Life Coins for wins. Start them at the Pokémon Center\'s front counter."',
          'license = "GPL-3.0-or-later"', 'homepage = "https://github.com/cycalo/Pokopia-Editor"', 'loader = ">=0.11.0 <1.0.0"', 'game = ["3.0.0"]',
-         'platforms = [' + ', '.join(f'"{p}"' for p in platforms) + ']', 'affects = "gameplay"']
+         'platforms = [' + ', '.join(f'"{p}"' for p in platforms) + ']',
+         # client: the stadium refuses Link Play, so the other players never need it (0.1.0 had affects = "gameplay" = scope "all")
+         'scope = "client"', 'tags = ["gameplay", "economy"]']
     for name, off, word, what in HOOKS:
         L += ['', '[[hooks."3.0.0"]]', f'name = "{name}"   # {what}', f'target = "main+{off:#x}"', f'word = {word:#010x}', 'kind = "take_over"']
     return '\n'.join(L) + '\n'

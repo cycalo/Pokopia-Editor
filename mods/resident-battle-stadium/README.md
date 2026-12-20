@@ -8,7 +8,7 @@ Pokémon battles with the residents you have befriended. Press **Y** at the fron
 
 - **Emulator (Eden, Yuzu and forks):** copy the `0400A3A01EE4C000` folder into the emulator's `load` folder (right-click the game → Open Mod Data Location), then tick **Resident Battle Stadium** in the game's Properties → Add-Ons.
 - **Switch with Atmosphère:** copy the `atmosphere` folder to the root of the SD card.
-- **Recompia (PC port):** use `recompia_battle_stadium-0.1.0.pkmod` instead ([install steps](../../recompia/battle-stadium/README.md)).
+- **Recompia (PC port):** use `recompia_battle_stadium-0.1.1.pkmod` instead ([install steps](../../recompia/battle-stadium/README.md)).
 
 It works together with Play as Pokemon and Unlimited Storage Range.
 

@@ -9,7 +9,7 @@ Playing in an emulator or on a Switch? Use the [emulator and SD card version](..
 ## Install
 
 1. Use a Recompia **newer than 0.25.9**: older ones work too, but show every menu as plain text.
-2. Copy `recompia_battle_stadium-0.1.0.pkmod` into Recompia's `mods` folder.
+2. Copy `recompia_battle_stadium-0.1.1.pkmod` into Recompia's `mods` folder.
 3. In the launcher open **Mods** and allow its code, then **Set up again** if it asks (a few minutes, once).
 
 ## How to play
