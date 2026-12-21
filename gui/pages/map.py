@@ -1,7 +1,8 @@
 """Island map editor: textured terrain, placed objects, habitats, homes and the separate areas of each island file.
 
-Tools: select / move / copy objects, place objects, make habitats, paint ground blocks (brushes, boxes, bucket fill),
-ground height, blueprints (paste copies and saved builds), pick. The height bar above the map hides everything above
+Tools: select / move / copy objects (and exact areas: gui/boxsel.py), Items (place or repaint them, with a 3D preview:
+gui/preview3d.py), make habitats, Blocks (build, dig, paint: brushes, boxes, bucket fill), ground height, blueprints
+(paste copies and saved builds), pick. The height bar above the map hides everything above
 a height (look inside) or shows one layer at a time, where painting puts blocks at exactly that height (caves,
 floating islands). Residents' home pins can be dragged onto another habitat. The 3D button (or the 3 key) shows the
 island in 3D (gui/view3d.py), where the same tools work: blocks go on the face clicked and come off the block
@@ -13,6 +14,7 @@ areas, the Find box (gui/mapfind.py) and the View and Island panels (gui/mapbar.
 Edits go into the island's own undo journal and the app's shared history; Save writes the island file
 (after the usual automatic backup of the whole save folder).
 """
+import html
 import math
 import os
 import sys
@@ -32,6 +34,7 @@ import pokopia_extras as px
 import pokopia_island as pi
 import pokopia_items as pit
 import pokopia_save as ps
+from gui import boxsel
 from gui import mapbar as mb
 from gui import mapfind as mf
 from gui import mesh3d as m3
@@ -46,10 +49,12 @@ LABEL_ZOOM = 9.0      # habitat names from here
 ARROW_ZOOM = 10.0     # facing arrows on objects from here
 EDGE_ZOOM = 6.0       # outlines between full and empty cells in the one-layer view from here
 MIN_ZOOM, MAX_ZOOM = 0.2, 64.0
-TOOLS = [('select', 'Select and move', 'V'), ('place', 'Place objects', 'P'), ('paint', 'Paint ground', 'B'),
+TOOLS = [('select', 'Select and move', 'V'), ('place', 'Items', 'P'), ('paint', 'Blocks', 'B'),
          ('habitat', 'Make a habitat', 'T'), ('height', 'Ground height', 'H'), ('stamp', 'Blueprints', 'S'),
          ('pick', 'Pick', 'I')]
-SHORT_NAMES = dict(select='Select', place='Place', paint='Paint', habitat='Habitat', height='Height', stamp='Blueprints',
+TOOL_TIPS = dict(place='Items: place them, or change their colours', paint='Blocks: build, remove and paint walls, floors, paths '
+                                                                          'and ground')
+SHORT_NAMES = dict(select='Select', place='Items', paint='Blocks', habitat='Habitat', height='Height', stamp='Blueprints',
                    pick='Pick')
 HEIGHT_MODES = [('raise', 'Raise', 'Each click or stroke adds one layer of ground'),
                 ('lower', 'Lower', 'Each click or stroke takes one layer away'),
@@ -498,7 +503,7 @@ class ObjectsItem(QGraphicsItem):
             if arrows and st not in ('fence', 'plant', 'flat') and min(rect.width(), rect.height()) * s >= 9 \
                     and self.faces(o):
                 draw_arrow(p, rect, o.dir)
-            paint = o.extra & 0xFF
+            paint = o.paint[0]
             if paint and o.item and s >= ICON_ZOOM * 2 and pi.dyeable(o.item):
                 # painted: a dot in the corner (patterns show as a ring)
                 pc = paint_qcolor(paint)
@@ -702,6 +707,15 @@ class OverlayItem(QGraphicsItem):
             p.setPen(pen)
             p.setBrush(QColor(acc.red(), acc.green(), acc.blue(), 22))
             p.drawRect(QRectF(bx0 - X0, bz0 - Z0, bx1 - bx0 + 1, bz1 - bz0 + 1))
+            # a grip on each side: drag it to move that side
+            for key, pt in page.edge_grips().items():
+                k = 5.5 / s
+                pen = QPen(QColor(255, 255, 255, 235), 1.2)
+                pen.setCosmetic(True)
+                p.setPen(pen)
+                c = QColor(*boxsel.COLORS[key[0]])
+                p.setBrush(c.lighter(125) if key == page.hover_handle else c)
+                p.drawRoundedRect(QRectF(pt.x() - k, pt.y() - k, 2 * k, 2 * k), k * 0.35, k * 0.35)
         # selection
         for hnd in page.selection:
             o = isl.by_handle.get(hnd)
@@ -722,14 +736,16 @@ class OverlayItem(QGraphicsItem):
             if page.opts['arrows'] and s >= 3 and min(rect.width(), rect.height()) * s >= 7:
                 draw_arrow(p, rect, o.dir, fill=QColor(255, 255, 255, 245), edge=c.darker(160))
         # hover
-        if page.hover_obj is not None and page.tool in ('select', 'pick') and not page.drag:
+        dyeing = page.dyeing()
+        if page.hover_obj is not None and (page.tool in ('select', 'pick') and not page.drag or dyeing):
             o = isl.by_handle.get(page.hover_obj)
-            if o and o.handle not in page.selection:
+            if o and (dyeing or o.handle not in page.selection):
                 x0, z0, x1, z1 = o.box
-                pen = QPen(QColor(255, 255, 255, 200), 1.4)
+                c = page.dye_color(o) if dyeing else QColor(255, 255, 255)
+                pen = QPen(QColor(c.red(), c.green(), c.blue(), 230 if dyeing else 200), 2.2 if dyeing else 1.4)
                 pen.setCosmetic(True)
                 p.setPen(pen)
-                p.setBrush(QColor(255, 255, 255, 28))
+                p.setBrush(QColor(c.red(), c.green(), c.blue(), 90 if dyeing else 28))
                 rect = QRectF(x0 - X0, z0 - Z0, x1 - x0 + 1, z1 - z0 + 1)
                 p.drawRoundedRect(rect, 0.15, 0.15)
                 if page.opts['arrows'] and min(rect.width(), rect.height()) * s >= 7:
@@ -1671,6 +1687,7 @@ class MapPage(Page):
         self.pointer = None                 # last pointer position over the 2D map
         self.tool = 'select'
         self.selection = []
+        self.sel_ys = None                  # heights of the selected area (lowest, highest), None: all
         self.sel_box = None                 # world rectangle of the last box selection (copies take its blocks too)
         self.view_mode, self.view_y = 'all', None
         self.brush_shapes = {'paint': 'square', 'height': 'square'}
@@ -1680,7 +1697,11 @@ class MapPage(Page):
         self.paste_bp, self.paste_rot, self.paste_lift, self.paste_level = None, 0, 0, True
         self.paste_plan, self._paste_img = None, None
         self.home_drag = None
-        self.paint_part = 0
+        self.paint_part = None              # the paint part the Select panel's colours go to (None: all of them)
+        # Items: the colours an item is placed or repainted in (one per paint part, 0 = its own), the part the picker
+        # sets (None: all), Repaint only, and the other variations of an item that has true copies (trophies)
+        self.item_paint, self.item_part, self.dye_only, self.place_copies = [0, 0, 0], None, False, ()
+        self.hover_handle = None            # the grip of the selected area under the pointer (gui/boxsel.py)
         self.sel_habitat = None
         self.hover_habitat = None
         self.hover_obj = None
@@ -1830,7 +1851,7 @@ class MapPage(Page):
             ic = QIcon()
             ic.addPixmap(tool_icon(key, T.P['text'], 24), QIcon.Normal, QIcon.Off)
             ic.addPixmap(tool_icon(key, T.P['onaccent'], 24), QIcon.Normal, QIcon.On)
-            b = mb.StripButton(ic, SHORT_NAMES[key], sc, f'{name}  ({sc})')
+            b = mb.StripButton(ic, SHORT_NAMES[key], sc, f'{TOOL_TIPS.get(key, name)}  ({sc})')
             b.setStyleSheet(mb.strip_style())
             b.clicked.connect(lambda _=False, k=key: self.strip_clicked(k))
             self.tool_group.addButton(b)
@@ -2046,7 +2067,7 @@ class MapPage(Page):
         from gui.modelbuild import GameModels
         self.game_models = GameModels(self.app.settings, self)
         self.game_models.changed.connect(self.models_state3d)
-        self.game_models.ready.connect(lambda: self.view3d and self.view3d.models_changed())
+        self.game_models.ready.connect(self.models_ready)
         for key, text, note in (('models_on', 'Game models', ''),
                                 ('shadows', 'Sun shadows', ''), ('animate', 'Moving water', ''),
                                 ('turntable', 'Turn slowly', 'For screenshots and showing off')):
@@ -2097,6 +2118,14 @@ class MapPage(Page):
         r.set_note(note)
         self.models_btn.setEnabled(not gm.busy())
         self.show_models_progress()
+
+    def models_ready(self):
+        """The game models were loaded or built again."""
+        if self.view3d:
+            self.view3d.models_changed()
+        if hasattr(self, 'item_preview'):
+            self.item_preview.refresh()
+            self.thumbs_todo()
 
     def _shine_models(self):
         self._shine = (self._shine + 0.025) % 1.4
@@ -2163,7 +2192,9 @@ class MapPage(Page):
 
     def shutdown(self):
         """The window is closing: stop timers, the 3D mesher and a game-model build before Qt tears down."""
-        for t in (getattr(self, n, None) for n in ('view_timer', 'fill_timer', 'models_shine')):
+        from gui import preview3d
+        preview3d.close()
+        for t in (getattr(self, n, None) for n in ('view_timer', 'fill_timer', 'models_shine', 'thumb_timer')):
             if t is not None:
                 t.stop()
         if getattr(self, 'game_models', None) is not None:
@@ -2332,10 +2363,30 @@ class MapPage(Page):
 
     # ---------- the 3D view's editing hooks (gui/view3d.py calls these) ----------
     def press3d(self, hit, e):
+        if e.button() == Qt.LeftButton and self.area_shown() and not e.modifiers() & Qt.ControlModifier:
+            # a grip of the selected area, also in front of the sky
+            v, box = self.view3d, self.area_full()
+            ray, size = v._unit_ray(v._mouse), boxsel.handle_size(v.cam.goal_values()[3])
+            key = boxsel.pick_handle(ray, boxsel.handles(box, size)) if ray else None
+            if key:
+                self.drag = dict(kind='edge', grip=boxsel.Drag(box, key, ray, size, self.area_limits()))
+                self.hover_handle = key
+                return True
         return self.press(hit, e)
 
     def move3d(self, hit, e):
-        self.move(hit, e)
+        v = self.view3d
+        if self.drag and self.drag['kind'] == 'edge':
+            box = self.drag['grip'].moved(v._unit_ray(v._mouse) if v._mouse is not None else None)
+            if box:
+                self.drag_area(box, self.drag['grip'].key[0] == 1)
+            return
+        key = None
+        if self.area_shown() and not self.drag and v._mouse is not None:
+            ray = v._unit_ray(v._mouse)
+            key = boxsel.pick_handle(ray, boxsel.handles(self.area_full(), boxsel.handle_size(v.cam.goal_values()[3]))) if ray else None
+        self.hover_grip(key)
+        self.move(None if key else hit, e)
 
     def release3d(self, hit, e):
         self.release(hit, e)
@@ -2347,7 +2398,7 @@ class MapPage(Page):
     def pick_mode(self):
         """(objects, liquids): what the pointer stops at in 3D. The building tools look through objects and water
         to the blocks behind (the seabed can be built on); Select and Pick stop at both."""
-        if self.tool in ('select', 'pick') or self.pick_cut:
+        if self.tool in ('select', 'pick') or self.pick_cut or self.dyeing():
             return self.opts['objects'], True
         return False, False
 
@@ -2429,10 +2480,13 @@ class MapPage(Page):
             top = hh.obj.y if hh.obj else hh.y
             tag = (f'Hide everything from Y {top} up', '#ffffff')
         # the box selection and its area
-        if self.sel_box and tool == 'select' and kind != 'box':
-            x0, z0, x1, z1 = self.sel_box
-            lo, hi = self.area_heights(x0, z0, x1, z1)
-            add(x0, lo, z0, x1 + 1, hi, z1 + 1, acc, 24, 220, 0.02)
+        if self.area_shown() and kind != 'box':
+            x0, y0, z0, x1, y1, z1 = full = self.area_full()
+            add(x0, y0, z0, x1 + 1, y1 + 1, z1 + 1, acc, 24, 220, 0.02)
+            if self.view3d and (not d or kind == 'edge'):
+                boxsel.handle_previews(full, boxsel.handle_size(self.view3d.cam.goal_values()[3]), self.hover_handle, add)
+            if kind == 'edge':
+                tag = (f'{x1 - x0 + 1} × {z1 - z0 + 1}, {y1 - y0 + 1} high  ·  Y {y0} to {y1}', '#ffffff')
         if kind == 'box':
             (ax, az), (bx, bz) = d['a'], d['b']
             y = d.get('plane')
@@ -2441,6 +2495,14 @@ class MapPage(Page):
             z0, z1 = math.floor(min(az, bz)), math.floor(max(az, bz)) + 1
             add(x0, y - 0.5, z0, x1, y + 2.5, z1, acc, 45, 240)
             tag = (f'{x1 - x0} × {z1 - z0}', '#ffffff')
+        # an item to repaint
+        if self.dyeing():
+            o = isl.by_handle.get(self.hover_obj) if self.hover_obj is not None else None
+            if o is not None:
+                x0, z0, x1, z1 = o.box
+                c = self.dye_color(o)
+                add(x0, o.y, z0, x1 + 1, o.y + o.h, z1 + 1, (c.red(), c.green(), c.blue()), 70, 245, 0.04)
+                tag = None if d else (self.dye_text(o), '#ffffff' if pi.dyeable(o.item) else T.P['danger'])
         # an object to place
         if tool == 'place' and self.ghost:
             var, x, y, z, r, ok = self.ghost
@@ -2692,10 +2754,28 @@ class MapPage(Page):
             grid.addWidget(b, n // 2, n % 2)
             self.sel_btns[key] = b
         v.addLayout(grid)
+        # the selected area: exact ends on each axis
+        self.area_box = QWidget()
+        av = QVBoxLayout(self.area_box)
+        av.setContentsMargins(0, 6, 0, 0)
+        av.setSpacing(6)
+        self.all_heights = W.chip('All heights')
+        self.all_heights.setToolTip('Take every height, from the cellar to the roof')
+        self.all_heights.clicked.connect(lambda on: self.set_area_heights(None if on else self.area_full()[1::3]))
+        av.addLayout(W.hbox(W.label('AREA', 'caps'), None, self.all_heights))
+        self.area_range = boxsel.RangePanel()
+        self.area_range.changed.connect(self.area_typed)
+        av.addWidget(self.area_range)
+        self.whole_check = QCheckBox('Only items fully inside')
+        self.whole_check.setToolTip('Leave out items that reach out of the area')
+        self.whole_check.setChecked(bool(self.app.settings.get('select_whole')))
+        self.whole_check.toggled.connect(self.set_whole)
+        av.addWidget(self.whole_check)
         self.sel_blocks = QCheckBox('Also copy walls, floors and paths')
         self.sel_blocks.setChecked(True)
-        self.sel_blocks.setToolTip('Also copy walls, floors and paths you built in the box')
-        v.addWidget(self.sel_blocks)
+        self.sel_blocks.setToolTip('Also copy walls, floors and paths you built in the area')
+        av.addWidget(self.sel_blocks)
+        v.addWidget(self.area_box)
         # paint
         self.paint_box = QWidget()
         pv = QVBoxLayout(self.paint_box)
@@ -2706,15 +2786,7 @@ class MapPage(Page):
         prow.addStretch(1)
         self.paint_parts = QButtonGroup(self)
         self.paint_parts.setExclusive(True)
-        for k, text, tip in ((0, 'Part 1', 'First paint part (the only one on one-colour items)'),
-                             (1, 'Part 2', 'Second paint part'),
-                             (2, 'Part 3', 'Third paint part')):
-            b = W.chip(text)
-            b.setToolTip(tip)
-            b.clicked.connect(lambda _=False, k=k: self.set_paint_part(k))
-            self.paint_parts.addButton(b, k)
-            prow.addWidget(b)
-        self.paint_parts.button(0).setChecked(True)
+        self.part_chips(self.paint_parts, prow, self.set_paint_part)
         pv.addLayout(prow)
         self.paint_picker = PaintPicker()
         self.paint_picker.changed.connect(self.paint_selection)
@@ -2738,6 +2810,18 @@ class MapPage(Page):
         self.tool_stack.addWidget(w)
         self.select_panel = w
 
+    @staticmethod
+    def part_chips(group, row, slot):
+        """Chips All, 1, 2, 3 for an item's paint parts, as buttons 3, 0, 1, 2 of the group."""
+        for k, text, tip in ((3, 'All', 'Every part'), (0, '1', 'First part'), (1, '2', 'Second part'),
+                             (2, '3', 'Third part')):
+            b = W.chip(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, k=k: slot(None if k == 3 else k))
+            group.addButton(b, k)
+            row.addWidget(b)
+        group.button(3).setChecked(True)
+
     def build_place_panel(self):
         w = QWidget()
         v = QVBoxLayout(w)
@@ -2753,21 +2837,49 @@ class MapPage(Page):
         self.place_cat_lbl = W.label('', 'small')
         v.addWidget(self.place_cat_lbl)
         self.place_grid = IconGrid(40)
-        self.place_grid.setMinimumHeight(300)
+        self.place_grid.setMinimumHeight(236)
         self.place_grid.currentItemChanged.connect(self.place_chosen)
         v.addWidget(self.place_grid)
+        # the item in 3D, in the colours it will have
+        from gui.preview3d import ItemPreview
+        self.item_preview = ItemPreview(self.app.assets)
+        v.addWidget(self.item_preview)
         self.place_info = W.label('', 'small', wrap=True)
         v.addWidget(self.place_info)
+        self.item_paint_box = QWidget()
+        iv = QVBoxLayout(self.item_paint_box)
+        iv.setContentsMargins(0, 0, 0, 0)
+        iv.setSpacing(5)
+        prow = QHBoxLayout()
+        prow.addWidget(W.label('Colour', 'small'))
+        prow.addStretch(1)
+        self.item_parts = QButtonGroup(self)
+        self.item_parts.setExclusive(True)
+        self.part_chips(self.item_parts, prow, self.set_item_part)
+        iv.addLayout(prow)
+        self.item_picker = PaintPicker()
+        self.item_picker.changed.connect(self.set_item_color)
+        iv.addWidget(self.item_picker)
+        v.addWidget(self.item_paint_box)
+        self.dye_check = QCheckBox('Repaint only')
+        self.dye_check.setToolTip('Click items on the map to give them the colour above · right-click: back to their own '
+                                  'colour')
+        self.dye_check.toggled.connect(self.set_dye_only)
+        v.addWidget(self.dye_check)
         self.quest_box = QCheckBox('Show quest-only items')
         self.quest_box.setToolTip('Kits and markers a quest uses once (Pokémon Center kits, relocation and demolition '
                                   'kits, position markers)')
         self.quest_box.setChecked(bool(self.app.settings.get('place_quest_items')))
         self.quest_box.toggled.connect(self.set_quest_items)
         v.addWidget(self.quest_box)
-        v.addWidget(W.bullets(['Click: place  ·  Drag: a row', 'R: turn  ·  Right-click or Esc: stop']))
+        self.place_hint = W.label('', 'muted', wrap=True)
+        v.addWidget(self.place_hint)
         self.tool_stack.addWidget(w)
         self.place_panel = w
         self._place_filled = False
+        self.thumb_timer = QTimer(self, interval=0, timeout=self.make_thumbs)
+        self.thumbs, self._thumb_rows = {}, []
+        self.update_item_panel()
 
     def build_block_panel(self):
         w = QWidget()
@@ -3241,27 +3353,81 @@ class MapPage(Page):
         self.place_grid.blockSignals(True)
         self.place_grid.clear()
         quest = self.quest_box.isChecked()
-        items = [t for t in self.placeable() if self.knows('variation', t[1]) and (quest or not pit.quest_only(t[0]))]
+        items = [t for t in self.placeable() if self.knows('variation', t[1]) and (quest or not pit.quest_only(t[0]))
+                 and not pit.copy_of(t[0])]
         self.place_tabs.set_items([t[0] for t in items])
         cat = self.place_tabs.value
         sel, n = None, 0
         for item, var, (w, h, d) in items:
-            name = ps.item_name(item)
-            if q and q not in name.lower() or cat and pit.catalogue_category(item) != cat:
+            name, note = ps.item_name(item), pit.note(item)
+            if q and not all(t in f'{name} {note}'.lower() for t in q.split()) \
+                    or cat and pit.catalogue_category(item) != cat:
                 continue
             n += 1
-            it = QListWidgetItem(QIcon(self.app.assets.item(item, 40)), '')
+            it = QListWidgetItem(self.item_icon(item, var), '')
             it.setData(Qt.UserRole, (item, var))
-            it.setToolTip(f'{name}\n{CATALOGUE_NAMES.get(pit.catalogue_category(item), "")}  ·  '
-                          f'{w} × {d} blocks, {h} high' + ('\nOnly used by a quest' if pit.quest_only(item) else ''))
+            parts = pi.paint_parts(item)
+            it.setToolTip('\n'.join(filter(None, (
+                name, note, f'{CATALOGUE_NAMES.get(pit.catalogue_category(item), "")}  ·  {w} × {d} blocks, {h} high',
+                f'{parts} colour{"s" if parts > 1 else ""} to paint' if parts else '',
+                'Only used by a quest' if pit.quest_only(item) else '', f'Item ID {item}'))))
             self.place_grid.addItem(it)
-            if var == self.place_var:
+            if var == self.place_var or self.place_var in self.copy_vars(item):
                 sel = it
         self.place_cat_lbl.setText(f'{"Search" if q else self.place_tabs.name()[0]}  ·  {n:,} item{"s" if n != 1 else ""}')
         if sel:
             self.place_grid.setCurrentItem(sel)
         self.place_grid.blockSignals(False)
         self._place_filled = True
+        self.thumbs_todo()
+
+    def copy_vars(self, item):
+        """Variations of the true copies of an item (the 99 other jump rope trophies)."""
+        ids = pit.copies(item)
+        if not ids:
+            return ()
+        by = {t[0]: t[1] for t in self.placeable()}
+        return tuple(by[i] for i in ids if i in by)
+
+    def item_icon(self, item, var):
+        """An item's icon for the list; one the game has no icon for shows its model, once that is drawn."""
+        pm = None if pit.has_icon(item) else self.thumbs.get((var, T.NAME))
+        return QIcon(pm or self.app.assets.item(item, 40))
+
+    def thumbs_todo(self):
+        """Draw the listed items that have no icon of their own from their game models, a few at a time."""
+        from gui import models3d as md
+        lib = md.loaded()
+        if lib is None or not self._place_filled:
+            return
+        rows = []
+        for r in range(self.place_grid.count()):
+            item, var = self.place_grid.item(r).data(Qt.UserRole)
+            if not pit.has_icon(item) and item in lib.items and (var, T.NAME) not in self.thumbs:
+                rows.append((r, item, var))
+        self._thumb_rows = rows
+        if rows:
+            self.thumb_timer.start()
+
+    def make_thumbs(self):
+        from gui import models3d as md
+        from gui import preview3d as p3
+        lib, ren = md.loaded(), p3.renderer()
+        if not self._thumb_rows or lib is None or ren is None or not self.isVisible():
+            return self.thumb_timer.stop()
+        r, item, var = self._thumb_rows.pop(0)
+        dpr = self.devicePixelRatioF()
+        size = round(40 * dpr)
+        img = ren.render(lib, var, 0, 0.42, 0.36, size, size, plate=False)
+        if img is None:
+            self._thumb_rows = []
+            return
+        pm = QPixmap.fromImage(img)
+        pm.setDevicePixelRatio(dpr)
+        self.thumbs[var, T.NAME] = pm
+        it = self.place_grid.item(r)
+        if it is not None and it.data(Qt.UserRole) == (item, var):
+            it.setIcon(QIcon(pm))
 
     def knows(self, kind, i):
         """False for something game 3.0.0 added when the open save is older."""
@@ -3289,11 +3455,133 @@ class MapPage(Page):
         if not it:
             return
         item, var = it.data(Qt.UserRole)
-        self.place_var = var
-        _, w, h, d = pi.part_size(var)
-        self.place_info.setText(f'{ps.item_name(item)}  ·  {w} × {d}, {h} high  ·  turned {ROT_NAMES[self.place_dir]}')
+        self.place_var, self.place_copies = var, self.copy_vars(item)
+        self.update_item_panel()
         if self.tool != 'place':
             self.set_tool('place')
+
+    # ---------- Items: colours, preview, repaint ----------
+    def paint_for(self, var):
+        """The colours (part 1, 2, 3) an item of this variation is placed in, None if it takes no paint."""
+        n = pi.paint_parts(pi.part_size(var)[0]) if var else 0
+        return tuple(c if k < n else 0 for k, c in enumerate(self.item_paint)) if n else None
+
+    def paint_words(self, paint, n=3):
+        """'rose', or 'rose, own colour, blue' for parts in different colours."""
+        ps_ = paint[:max(1, n)]
+        return ', '.join(pi.paint_label(c) for c in (ps_[:1] if len(set(ps_)) == 1 else ps_))
+
+    def update_item_panel(self):
+        """Preview, name and colour controls of the item picked (or of Repaint)."""
+        var = self.place_var
+        item = pi.part_size(var)[0] if var else 0
+        parts = pi.paint_parts(item) if item else 0
+        dye = self.dye_only
+        self.show_preview()
+        from gui import models3d as md
+        self.item_preview.note = '' if md.loaded() is not None else 'Loading the game models…' \
+            if self.game_models.busy() else '' if md.built() else 'In 3D: open 3D > View > Game files'
+        if var:
+            _, w, h, d = pi.part_size(var)
+            self.place_info.setText('  ·  '.join(filter(None, (
+                ps.item_name(item) if item else 'Object', pit.note(item), f'{w} × {d}, {h} high',
+                f'turned {ROT_NAMES[self.place_dir]}', '' if parts or dye else 'takes no paint'))))
+        else:
+            self.place_info.setText('Pick an item')
+        self.item_paint_box.setVisible(bool(parts) or dye)
+        shown = 3 if dye else parts or 0
+        for k, b in ((k, self.item_parts.button(k)) for k in (3, 0, 1, 2)):
+            b.setVisible(shown > 1 and (k == 3 or k < shown))
+            c = self.item_paint[k] if k < 3 else 0
+            b.setIcon(swatch_icon(c, 12) if c else QIcon())
+        if self.item_part is not None and self.item_part >= shown:
+            self.item_part = None
+        self.item_parts.button(3 if self.item_part is None else self.item_part).setChecked(True)
+        cur = self.item_paint[:max(1, shown)] if self.item_part is None else [self.item_paint[self.item_part]]
+        self.item_picker.set_value(cur[0] if cur[0] in pi.PAINT_COLORS or not cur[0] else -1, mixed=len(set(cur)) > 1)
+        for x in (self.place_grid, self.place_search, self.place_tabs):
+            x.setEnabled(not dye)               # Repaint keeps the items: the list does not matter then
+        self.place_hint.setText(W.bullet_text(
+            ['Click or drag over items: repaint them', 'Right-click: back to their own colour'] if dye else
+            ['Click: place  ·  Drag: a row', 'R: turn  ·  Right-click or Esc: stop']))
+        if self.tool == 'place':
+            self.tool_card.title_lbl.setText('Items: repaint' if dye else 'Items: place')
+        if self.tool_stack.currentWidget() is self.place_panel:
+            self._fit_stack()
+
+    def show_preview(self):
+        """The preview: the item picked in its colours, or with Repaint the one under the pointer as it would become."""
+        o = self.isl().by_handle.get(self.hover_obj) if self.dyeing() and self.view_data and self.hover_obj is not None \
+            else None
+        if o is not None and pi.dyeable(o.item):
+            self.item_preview.set_object(o.var, pi.pack_paint(*self.dye_paint(o)))
+        elif not (self.dyeing() and self.item_preview.var):
+            paint = self.paint_for(self.place_var)
+            self.item_preview.set_object(self.place_var, pi.pack_paint(*paint) if paint else 0)
+
+    def set_item_part(self, k):
+        self.item_part = k
+        self.update_item_panel()
+
+    def set_item_color(self, n):
+        for k in range(3) if self.item_part is None else (self.item_part,):
+            self.item_paint[k] = n
+        self.update_item_panel()
+        self.overlay and self.overlay.update()
+
+    def set_dye_only(self, on):
+        self.dye_only = bool(on)
+        if self.dye_check.isChecked() != self.dye_only:
+            self.dye_check.setChecked(self.dye_only)
+        self.ghost = self.hover_obj = None
+        self.update_item_panel()
+        self.update_hint()
+        self.overlay and self.overlay.update()
+        if self.mode3d and self.view3d:
+            self.view3d.rehover()
+
+    def dyeing(self):
+        """True while Items repaints what is there instead of placing."""
+        return self.tool == 'place' and self.dye_only
+
+    def dye_paint(self, o, own=False):
+        """The colours Repaint gives an object: the ones picked, for the part picked (or all)."""
+        n = pi.paint_parts(o.item) or 1
+        return [(0 if own else self.item_paint[k]) if k < n and self.item_part in (None, k) else c
+                for k, c in enumerate(o.paint)]
+
+    def dye_color(self, o):
+        c = self.dye_paint(o)[self.item_part or 0] if pi.dyeable(o.item) else None
+        return QColor(T.P['danger']) if c is None else paint_qcolor(c) if c in pi.PAINT_COLORS else QColor(255, 255, 255)
+
+    def dye_text(self, o):
+        if not pi.dyeable(o.item):
+            return f'{o.name}: takes no paint'
+        n = pi.paint_parts(o.item) or 1
+        if self.item_part is not None and self.item_part >= n:
+            return f'{o.name}: has no part {self.item_part + 1}'
+        return f'Repaint {o.name}: {self.paint_words(self.dye_paint(o), n)}'
+
+    def dye_here(self, o):
+        """Give one object the colours of the stroke (self.drag)."""
+        d, isl = self.drag, self.isl()
+        if o.handle in d['done']:
+            return
+        d['done'].add(o.handle)
+        want = self.dye_paint(o, d['own'])
+        if not pi.dyeable(o.item) or tuple(want) == o.paint:
+            if len(d['done']) == 1 and not pi.dyeable(o.item):
+                self.app.toast(f'{o.name[:1].upper()}{o.name[1:]} takes no paint.', 'info')
+            return
+        name, n = o.name, pi.paint_parts(o.item) or 1
+        try:
+            isl.set_paint([o.handle], None, want)
+        except pi.EditError as ex:
+            self.drag = None
+            return self.fail(ex)
+        d['count'] += 1
+        d['what'] = (name, self.paint_words(want, n)) if d['what'] in (None, (name, self.paint_words(want, n))) else ()
+        self.after_edit_light()
 
     def fill_block_grid(self):
         q = self.block_search.text().strip().lower()
@@ -3489,14 +3777,14 @@ class MapPage(Page):
         hint = W.bullet_text(hint)
         self.block_hint.setText(hint)
         if self.tool == 'paint' and rp:
-            self.tool_card.title_lbl.setText('Repaint blocks')
+            self.tool_card.title_lbl.setText('Blocks: repaint')
         elif self.tool == 'paint':
             if in3d:
-                self.tool_card.title_lbl.setText({'put': 'Build blocks', 'erase': 'Remove blocks',
-                                                  'paint': 'Paint blocks'}[self.op3d])
+                self.tool_card.title_lbl.setText({'put': 'Blocks: build', 'erase': 'Blocks: remove',
+                                                  'paint': 'Blocks: paint'}[self.op3d])
             else:
-                self.tool_card.title_lbl.setText(f'Build blocks at Y {self.view_y}' if self.view_mode == 'layer'
-                                                 else 'Paint ground')
+                self.tool_card.title_lbl.setText(f'Blocks: build at Y {self.view_y}' if self.view_mode == 'layer'
+                                                 else 'Blocks: paint the ground')
         self._fit_stack()
 
     # ---------- tools ----------
@@ -3521,7 +3809,14 @@ class MapPage(Page):
         elif key == 'place':
             if not self._place_filled:
                 self.fill_place_grid()
+            if self.place_var is None and self.place_grid.count():
+                self.place_grid.setCurrentRow(0)
             self.tool_stack.setCurrentWidget(self.place_panel)
+            self.update_item_panel()
+            from gui import models3d as md
+            if md.loaded() is None and self.game_models.state in ('idle', 'missing'):
+                # the preview shows game models: load them (or build them, if the game files are known)
+                QTimer.singleShot(0, lambda: self.game_models.start(self))
         elif key == 'stamp':
             self.fill_blueprints()
             self.tool_stack.setCurrentWidget(self.stamp_panel)
@@ -3550,6 +3845,9 @@ class MapPage(Page):
             QTimer.singleShot(0, self.view3d.rehover)
 
     def cursor_for_tool(self):
+        if self.hover_handle and self.tool == 'select':
+            return {0: Qt.SizeHorCursor, 1: Qt.SizeVerCursor, 2: Qt.SizeVerCursor}[self.hover_handle[0]] \
+                if not self.mode3d else Qt.PointingHandCursor
         return Qt.ArrowCursor if self.tool == 'select' else Qt.CrossCursor
 
     def set_busy(self, on):
@@ -3587,7 +3885,8 @@ class MapPage(Page):
                 sh, 'Click or drag: paint  ·  Shift-click: line') + size
         text = self.carry_hint() or {
             'select': 'Click: select  ·  Shift-drag: box  ·  Right-click: more  ·  Drag a home pin: move in',
-            'place': ('Click: place' if self.view_mode != 'layer' else f'Click: place at Y {self.view_y}')
+            'place': 'Click an item: repaint it  ·  Right-click: own colour' if self.dye_only else
+                     ('Click: place' if self.view_mode != 'layer' else f'Click: place at Y {self.view_y}')
                      + '  ·  R: turn  ·  Right-click: stop',
             'paint': paint,
             'height': self.height_line() + (size if sh != 'box' else '  ·  Drag: a box'),
@@ -3625,7 +3924,8 @@ class MapPage(Page):
             paint = ''
         text = self.carry_hint() or {
             'select': 'Click: select  ·  Drag: move  ·  Right-click: more  ·  Shift-drag: box' + turn,
-            'place': 'Click: place  ·  R: turn  ·  Right-click: stop' + turn,
+            'place': ('Click an item: repaint it  ·  Right-click: own colour' if self.dye_only else
+                      'Click: place  ·  R: turn  ·  Right-click: stop') + turn,
             'paint': paint + turn,
             'height': self.height_line() + (size if sh != 'box' else '  ·  Drag: a box') + turn,
             'habitat': 'Click: build here  ·  R: turn' + turn,
@@ -4194,7 +4494,10 @@ class MapPage(Page):
         area = self.sel_box is not None and isl is not None
         for k, b in self.sel_btns.items():
             b.setVisible(bool(sel) or (area and k in ('copy', 'blueprint')))
-        self.sel_blocks.setVisible(area)
+        self.area_box.setVisible(area)
+        if area:
+            self.area_range.set(self.area_full(), self.area_limits())
+            self.all_heights.setChecked(self.sel_ys is None)
         self.sel_hint.setVisible(bool(sel) or area)
         self.hab_box.setVisible(False)
         self._menu_habitat = None
@@ -4204,7 +4507,9 @@ class MapPage(Page):
                 o = sel[0]
                 self.sel_icon.setPixmap(self.app.assets.item(o.item, 44) if o.item else T.glyph_pixmap(T.G['grid'], 26, T.P['muted']))
                 self.sel_name.setText(o.name)
-                self.sel_sub.setText((f'Item ID {o.item}  ·  ' if o.item else '') + f'{o.w} × {o.dp} blocks, {o.h} high')
+                note = pit.note(o.item)
+                self.sel_sub.setText((f'{note}\n' if note else '') + (f'Item ID {o.item}  ·  ' if o.item else '')
+                                     + f'{o.w} × {o.dp} blocks, {o.h} high')
                 col = isl.column(o.x, o.z)
                 above = o.y - (col[2] + 1) if col else 0
                 hab = next((h for h in isl.habitats if h.min[0] <= o.x <= h.max[0] and h.min[2] <= o.z <= h.max[2]), None)
@@ -4266,13 +4571,126 @@ class MapPage(Page):
         isl = self.isl()
         if not isl or not self.sel_box:
             return ''
-        key = (self.area, self.sel_box, isl.objects_version, len(isl.history))
+        key = (self.area, self.sel_box, self.sel_ys, isl.objects_version, len(isl.history))
         if getattr(self, '_sel_cells', None) is None or self._sel_cells[0] != key:
-            n = len(isl.built_cells(*self.sel_box))
-            self._sel_cells = (key, n)
-        n = self._sel_cells[1]
-        return (f'{n:,} built block{"s" if n != 1 else ""} in the box, copied with it'
-                if n else 'Only objects in the box')
+            cells = isl.built_cells(*self.sel_box, *(self.sel_ys or ()))
+            low = self.area_heights(*self.sel_box)[0] - 4          # a few below the lowest ground: ponds, paths
+            deep = sum(c[1] < low for c in cells) + sum(isl.by_handle[h].y < low for h in self.selection
+                                                        if h in isl.by_handle) if self.sel_ys is None else 0
+            self._sel_cells = (key, len(cells), deep)
+        _, n, deep = self._sel_cells
+        text = (f'{n:,} built block{"s" if n != 1 else ""} in the area, copied with it'
+                if n else 'Only objects in the area')
+        return text + (f'\n{deep:,} of all this is deep underground: set Y to leave it out' if deep else '')
+
+    # ---------- the selected area: exact ends on each axis (gui/boxsel.py) ----------
+    @property
+    def sel_box(self):
+        return self._sel_box
+
+    @sel_box.setter
+    def sel_box(self, box):
+        self._sel_box = box
+        if box is None:
+            self.sel_ys = None
+
+    def area_shown(self):
+        return self.sel_box is not None and self.tool == 'select' and self.view_data is not None
+
+    def area_full(self):
+        """The area as (x0, y0, z0, x1, y1, z1); with all heights taken, y runs over what stands there."""
+        x0, z0, x1, z1 = self.sel_box
+        if self.sel_ys is None:
+            key = (self.area, self.sel_box, self.isl().objects_version, len(self.isl().history), self.isl().cut)
+            if getattr(self, '_area_ys', None) is None or self._area_ys[0] != key:
+                lo, hi = self.area_heights(x0, z0, x1, z1)
+                self._area_ys = (key, (max(1, min(lo, 127)), max(1, min(hi - 1, 127))))
+            y0, y1 = self._area_ys[1]
+        else:
+            y0, y1 = self.sel_ys
+        return x0, y0, z0, x1, y1, z1
+
+    def area_limits(self):
+        isl = self.isl()
+        return isl.x0, 1, isl.z0, isl.x0 + isl.width - 1, 127, isl.z0 + isl.height - 1
+
+    def area_objects(self):
+        """Handles of the objects in the area. An object belongs to the height it stands at: a bookcase on the ground
+        floor is not part of the floor above that it reaches into."""
+        isl, (x0, z0, x1, z1) = self.isl(), self.sel_box
+        y0, y1 = self.sel_ys or (0, 127)
+        whole = self.whole_check.isChecked()
+        out = []
+        for o in isl.objects_in(x0, z0, x1, z1):
+            if o.y > isl.cut or not y0 <= o.y <= y1:
+                continue
+            bx0, bz0, bx1, bz1 = o.box
+            if whole and not (x0 <= bx0 and z0 <= bz0 and bx1 <= x1 and bz1 <= z1 and
+                              (self.sel_ys is None or o.y + o.h - 1 <= y1)):
+                continue
+            out.append(o.handle)
+        return out
+
+    def set_area(self, box, ys, live=False):
+        """Select an exact area: its objects, and its blocks for a copy. live: a grip is moving, leave the slow parts
+        of the panel for when it stops."""
+        self.sel_box = tuple(box)
+        self.sel_ys = tuple(ys) if ys else None
+        self._sel_cells = None
+        self.selection = self.area_objects()
+        if live:
+            self.area_range.set(self.area_full(), self.area_limits())
+            self.all_heights.setChecked(self.sel_ys is None)
+        else:
+            self.update_inspector()
+        self.overlay.update()
+
+    def drag_area(self, box, height=False):
+        x0, y0, z0, x1, y1, z1 = box
+        ys = (y0, y1) if height or self.sel_ys else None
+        if (x0, z0, x1, z1) != self.sel_box or ys != self.sel_ys:
+            self.set_area((x0, z0, x1, z1), ys, live=True)
+
+    def area_typed(self, box):
+        if self.sel_box is None or not self.view_data:
+            return
+        x0, y0, z0, x1, y1, z1 = box
+        ys = (y0, y1) if self.sel_ys or (y0, y1) != self.area_full()[1::3] else None
+        self.set_area((x0, z0, x1, z1), ys)
+
+    def set_area_heights(self, ys):
+        if self.sel_box is not None and self.view_data:
+            self.set_area(self.sel_box, ys)
+
+    def set_whole(self, on):
+        self.app.settings['select_whole'] = bool(on)
+        if self.sel_box is not None and self.view_data:
+            self.set_area(self.sel_box, self.sel_ys)
+
+    def edge_grips(self):
+        """{(axis, end): scene point} of the grips on the area's sides on the 2D map; none when it is small on screen."""
+        if not self.area_shown() or self.mode3d:
+            return {}
+        isl, (x0, z0, x1, z1) = self.isl(), self.sel_box
+        x0, x1, z0, z1 = x0 - isl.x0, x1 + 1 - isl.x0, z0 - isl.z0, z1 + 1 - isl.z0
+        if min(x1 - x0, z1 - z0) * self.view.zoom() < 24:
+            return {}
+        cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+        return {(0, 0): QPointF(x0, cz), (0, 1): QPointF(x1, cz), (2, 0): QPointF(cx, z0), (2, 1): QPointF(cx, z1)}
+
+    def grip_at(self, hit):
+        """The grip of the 2D map a hit is on, or None."""
+        isl, r = self.isl(), 9 / max(0.01, self.view.zoom())
+        x, z = hit.pt[0] - isl.x0, hit.pt[1] - isl.z0
+        return next((k for k, p in self.edge_grips().items() if abs(p.x() - x) <= r and abs(p.y() - z) <= r), None)
+
+    def hover_grip(self, key):
+        if key != self.hover_handle:
+            self.hover_handle = key
+            self.set_cursor()
+            if key:
+                self.hide_tip()
+            self.overlay.update()
 
     # ---------- paint on objects ----------
     def update_paint_box(self, sel):
@@ -4280,14 +4698,14 @@ class MapPage(Page):
         self.paint_box.setVisible(bool(dye))
         if not dye:
             return
-        # only the first colour: on placed objects the next fields of the extra word are not paint colours (in game
-        # 2026-12-10: a chair's "part 2 = 3" showed light grey, not blue), so Part 2 / Part 3 are hidden
-        self.paint_part = 0
-        self.paint_parts.button(0).setChecked(True)
-        for k in range(3):
-            self.paint_parts.button(k).setVisible(False)
+        n = max(pi.paint_parts(o.item) or 1 for o in dye)
+        if self.paint_part is not None and self.paint_part >= n:
+            self.paint_part = None
         part = self.paint_part
-        vals = {o.paint[part] for o in dye}
+        self.paint_parts.button(3 if part is None else part).setChecked(True)
+        for k in (3, 0, 1, 2):
+            self.paint_parts.button(k).setVisible(n > 1 and (k == 3 or k < n))
+        vals = {c for o in dye for c in (o.paint[:pi.paint_parts(o.item) or 1] if part is None else (o.paint[part],))}
         cur = next(iter(vals)) if len(vals) == 1 else 0
         self.paint_picker.set_value(cur if cur in pi.PAINT_COLORS or cur == 0 else -1, mixed=len(vals) > 1)
         for k in range(3):
@@ -4313,7 +4731,7 @@ class MapPage(Page):
         if not isl:
             return
         dye = [h for h in self.selection if h in isl.by_handle and pi.dyeable(isl.by_handle[h].item)
-               and self.paint_part < (pi.paint_parts(isl.by_handle[h].item) or 3)]    # only items with that part
+               and (self.paint_part or 0) < (pi.paint_parts(isl.by_handle[h].item) or 1)]    # only items with that part
         if not dye:
             return
         try:
@@ -4323,7 +4741,7 @@ class MapPage(Page):
         if not n:
             return
         what = isl.by_handle[dye[0]].name if len(dye) == 1 else f'{n} objects'
-        part = ('', ' (part 2)', ' (part 3)')[self.paint_part]
+        part = '' if self.paint_part is None else f' (part {self.paint_part + 1})'
         self.commit(f'Painted {what} {pi.paint_label(value)}{part}' if value else f'Removed the paint{part} from {what}')
 
     # ---------- residents' homes ----------
@@ -4543,6 +4961,10 @@ class MapPage(Page):
                 return False                    # 2D: a pan, or a click (MapView then asks for ground_menu)
             if btn != Qt.LeftButton:
                 return False
+            grip = self.grip_at(hit) if not in3d and self.area_shown() else None
+            if grip:
+                self.drag = dict(kind='edge', key=grip, box=self.sel_box)
+                return True
             if mods & Qt.ShiftModifier:
                 # corners in world coordinates; in 3D the box follows the height it was started at
                 self.drag = dict(kind='box', a=hit.pt, b=hit.pt, add=bool(mods & Qt.ControlModifier),
@@ -4586,10 +5008,13 @@ class MapPage(Page):
                 return False
             o = self.obj_at(hit)
             if o:
-                self.place_var, self.place_dir = o.var, o.dir
+                self.place_var, self.place_dir, self.place_copies = o.var, o.dir, ()
+                if pi.dyeable(o.item):
+                    self.item_paint, self.item_part = list(o.paint), None       # its colours come along
                 self._place_filled = False
+                if self.dye_only:
+                    self.set_dye_only(False)        # a picked item is one to place
                 self.set_tool('place')
-                self.place_info.setText(f'{o.name}  ·  turned {ROT_NAMES[o.dir]}')
                 return True
             col = isl.column(wx, wz)
             # in 3D the block clicked (a wall too), on the 2D map the ground of the column; its paint comes along
@@ -4612,6 +5037,18 @@ class MapPage(Page):
                     self.overlay.update()
                 return True
             return False
+        if self.dyeing():
+            o = self.obj_at(hit)
+            if o is None or btn == Qt.RightButton and not pi.dyeable(o.item):
+                if btn == Qt.RightButton:
+                    self.set_tool('select')
+                    return True
+                return False                    # the ground: the camera (3D) or the map (2D) moves
+            if btn not in (Qt.LeftButton, Qt.RightButton):
+                return False
+            self.drag = dict(kind='dye', own=btn == Qt.RightButton, done=set(), count=0, what=None)
+            self.dye_here(o)
+            return True
         if self.tool == 'place':
             if btn == Qt.RightButton:
                 self.set_tool('select')
@@ -4736,6 +5173,28 @@ class MapPage(Page):
         if self.pick_cut:
             self.overlay_changed()          # 3D: the height a click would hide from
         d = self.drag
+        if d and d['kind'] == 'edge':
+            # a side of the selected area, on the 2D map
+            (axis, end), box = d['key'], list(d['box'])
+            i = (0 if axis == 0 else 1) + 2 * end
+            v_ = round(hit.pt[0] if axis == 0 else hit.pt[1])
+            box[i] = min(v_, box[i + 2]) if end == 0 else max(v_ - 1, box[i - 2])
+            x0, _, z0, x1, _, z1 = self.area_limits()
+            box = (max(x0, box[0]), max(z0, box[1]), min(x1, box[2]), min(z1, box[3]))
+            if box != self.sel_box:
+                self.set_area(box, self.sel_ys, live=True)
+            return
+        if not self.mode3d:
+            self.hover_grip(self.grip_at(hit) if self.area_shown() and not d else None)
+        if self.dyeing():
+            o = self.obj_at(hit)
+            if (o.handle if o else None) != self.hover_obj:
+                self.hover_obj = o.handle if o else None
+                self.show_preview()
+                self.overlay.update()
+            if d and d['kind'] == 'dye' and o:
+                self.dye_here(o)
+            return
         if self.tool == 'habitat':
             self.brush_at = (wx, wz)
             if self.recipe:
@@ -4824,19 +5283,38 @@ class MapPage(Page):
         if not d or not v:
             return
         isl = v.isl
-        if d['kind'] == 'box':
+        if d['kind'] == 'edge':
+            self.update_inspector()
+            self.overlay.update()
+        elif d['kind'] == 'dye':
+            if d['count']:
+                if d['what']:
+                    name, words = d['what']
+                    self.commit(f'Painted {name if d["count"] == 1 else f"{d["count"]} × {name}"} {words}'
+                                if not d['own'] else f'Removed the paint from {name if d["count"] == 1 else f"{d["count"]} × {name}"}')
+                else:
+                    self.commit(f'{"Removed the paint from" if d["own"] else "Painted"} {d["count"]} items')
+        elif d['kind'] == 'box':
             (ax, az), (bx, bz) = d['a'], d['b']
             x0, x1 = sorted((ax, bx))
             z0, z1 = sorted((az, bz))
-            hits = [o.handle for o in isl.objects_in(x0, z0, x1, z1) if o.y <= isl.cut]
-            self.selection = list(dict.fromkeys((self.selection if d['add'] else []) + hits))
             box = (math.floor(x0), math.floor(z0), math.floor(x1), math.floor(z1))
+            before = self.selection if d['add'] else []
             if box[2] - box[0] >= 1 or box[3] - box[1] >= 1:
+                # what the map shows is what is taken: one layer, or nothing above the look-inside height
+                ys = {'layer': (self.view_y, self.view_y), 'below': (1, isl.cut)}.get(self.view_mode)
                 if d['add'] and self.sel_box:
                     o = self.sel_box
                     box = (min(o[0], box[0]), min(o[1], box[1]), max(o[2], box[2]), max(o[3], box[3]))
-                self.sel_box = box
+                    ys = ys and self.sel_ys and (min(ys[0], self.sel_ys[0]), max(ys[1], self.sel_ys[1]))
+                self.sel_box, self.sel_ys = box, ys
                 self._sel_cells = None
+                hits = self.area_objects()
+            else:
+                hits = [o.handle for o in isl.objects_in(x0, z0, x1, z1) if o.y <= isl.cut]
+                if not d['add']:
+                    self.sel_box = None
+            self.selection = list(dict.fromkeys(before + hits))
             self.sel_habitat = None
             self.update_inspector()
             self.overlay.update()
@@ -4869,7 +5347,10 @@ class MapPage(Page):
             self.overlay.update()
         elif d['kind'] == 'place':
             if d['count']:
-                name = ps.item_name(pi.part_size(self.place_var)[0])
+                item = pi.part_size(self.place_var)[0]
+                paint = self.paint_for(self.place_var)
+                name = ps.item_name(item) + (f' ({self.paint_words(paint, pi.paint_parts(item))})'
+                                             if paint and any(paint) else '')
                 self.commit(f'Placed {d["count"]} × {name}' if d['count'] > 1 else f'Placed {name}')
         elif d['kind'] == 'brush':
             if d['count']:
@@ -4962,8 +5443,7 @@ class MapPage(Page):
                 y = self.stand_y(var, x, z, self.place_dir) or 0
                 self.ghost = (var, x, y, z, self.place_dir, isl.blocked(var, x, y, z, self.place_dir) is None)
                 self.overlay.update()
-            if self.place_var is not None:
-                self.place_info.setText(f'{ps.item_name(pi.part_size(self.place_var)[0])}  ·  turned {ROT_NAMES[self.place_dir]}')
+            self.update_item_panel()
             return True
         if self.tool == 'select' and self.selection:
             if k == Qt.Key_Delete or k == Qt.Key_Backspace:
@@ -5255,8 +5735,8 @@ class MapPage(Page):
         box = self.sel_box if self.sel_box and self.sel_blocks.isChecked() else None
         handles = list(self.selection)
         if self.sel_box and not self.sel_blocks.isChecked() and not handles:
-            raise pi.EditError('No objects in the box. Tick "Also copy walls, floors and paths" for blocks.')
-        return pbp.capture(isl, handles, box=box, blocks=box is not None, name=name)
+            raise pi.EditError('No objects in the area. Tick "Also copy walls, floors and paths" for blocks.')
+        return pbp.capture(isl, handles, box=box, blocks=box is not None, name=name, ys=self.sel_ys)
 
     def copy_selection(self, cut=False):
         if not self.view_data or not (self.selection or self.sel_box):
@@ -5341,7 +5821,7 @@ class MapPage(Page):
         for o in sorted(bp.objects, key=lambda o: o['y']):
             _, w, h, dp = pi.part_size(o['var'])
             x0, z0, x1, z1 = pi.box_of(o['x'], o['z'], o['dir'], w, dp)
-            c = (paint_rgb(o['extra'] & 0xFF) if pi.dyeable(o['item']) else None) or \
+            c = paint_rgb(pi.unpack_paint(o['extra'])[0]) or \
                 (L.item_color(o['item']) if o['item'] else (176, 166, 150))
             p.setPen(edge if cell >= 2.5 else Qt.NoPen)
             p.setBrush(QColor(*c))
@@ -5505,6 +5985,7 @@ class MapPage(Page):
         dlg = BlueprintCleaner(self, bp, is_clip)
         dlg.exec()
         res = dlg.saved
+        dlg.deleteLater()                    # its 3D view holds graphics memory
         if res is None:
             return
         if is_clip and not res.path:
@@ -5586,8 +6067,12 @@ class MapPage(Page):
             if d['count'] == 0 and len(d['done']) == 1:
                 self.app.toast(f'Cannot place here: {isl.blocked(var, wx, y or 0, wz, dr) or "outside the island"}', 'err')
             return
+        if self.place_copies:
+            # numbered copies (trophies): one this island does not have yet
+            used = {o.var for o in isl.objects}
+            var = next((c for c in (var,) + self.place_copies if c not in used), var)
         try:
-            isl.add_object(var, wx, y, wz, dr)
+            isl.add_object(var, wx, y, wz, dr, paint=self.paint_for(self.place_var))
         except pi.EditError as ex:
             return self.app.toast(str(ex), 'err')
         d['count'] += 1
@@ -5981,11 +6466,15 @@ class MapPage(Page):
             var, x, y, z, _, _ = self.ghost          # where it would go
             return mb.tip_html(ps.item_name(pi.part_size(var)[0]), (x, y, z), None)
         o = self.obj_at(hit) if self.opts['objects'] else None
+        if self.dyeing():
+            return html.escape(self.dye_text(o)) if o else None
         if o:
             n, colour = o.paint[0], None
             if pi.dyeable(o.item) or n in pi.PAINT_COLORS:
-                colour = (pi.paint_label(n), pi.PAINT_COLORS[n][1] if n in pi.PAINT_COLORS else None)
-            return mb.tip_html(o.name, (o.x, o.y, o.z), colour)
+                colour = (self.paint_words(o.paint, pi.paint_parts(o.item) or 1),
+                          pi.PAINT_COLORS[n][1] if n in pi.PAINT_COLORS else None)
+            note = pit.note(o.item)
+            return mb.tip_html(f'{o.name}  ·  {note}' if note else o.name, (o.x, o.y, o.z), colour)
         b = self.block_under(hit)
         if not b:
             return None

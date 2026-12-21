@@ -12,9 +12,10 @@ two: the game rewrites only the island it saves.
             state    = kind (4 bits) | handle << 4 (20 bits) | flags << 24
                        kind bit 1 (2) = solid: the game copies it from the object's shape when it places one
                        (main+0x211DE0 in 2.0.1); without it the player walks through the object. Bits 2-3: 4 or 8.
-            extra    = paint (8 bits) | part 2 colour (5 bits) << 8 | part 3 colour (5 bits) << 13 | other flags above.
-                       The same fields as a bag item's paint (bits 13-30 of a bag slot), shifted down: values seen in
-                       real saves fit them (pattern 127 on a chest, part 2 colour 24 on roofs). Untested in game.
+            extra    = paint (9 bits) | part 2 colour (5 bits) << 9 | part 3 colour (5 bits) << 14 | other flags above.
+                       The game reads them there (2.0.1 main+0x1AC730), and real saves agree (2026-12-21): an arched
+                       barrier painted all over holds 0x18c06 = 6, 6, 6; a protruding wall 0x804 = 4, 4. (Up to 1.14.2
+                       the editor took parts 2 and 3 one bit too low.) A bag item's paint has 8 bits before part 2.
             link     = index of the previous record in the same chunk, 0xFFFFFFFF for the first one.
             The game loads handles 1 to count - 1, each from record points[h] >> 12 (any index) into the chunk in the
             low 12 bits, and crashes when that chunk does not exist (its loader: main+0x2021xx in 2.0.x, main+0x219320
@@ -84,7 +85,7 @@ FRONT = ((0, 1), (1, 0), (0, -1), (-1, 0))   # (dx, dz) an object facing each di
 DIR_NAMES = ('south', 'east', 'north', 'west')
 
 # paint on placed objects (the "extra" word), same numbering as bag items
-PAINT_MASK = 0xFF | 0x1F << 8 | 0x1F << 13
+PAINT_MASK = 0x1FF | 0x1F << 9 | 0x1F << 14
 PAINT_COLORS = getattr(ps, 'PAINT_COLORS', None) or {   # number: (name on the paint balloon, swatch)
     1: ('white', '#f2f2ee'), 2: ('red', '#e0302c'), 3: ('blue', '#2f5fe0'), 4: ('yellow', '#f2c81e'),
     5: ('green', '#3aa83c'), 6: ('aquamarine', '#2fc4a2'), 7: ('orange', '#f2802a'), 8: ('purple', '#8a4ad8'),
@@ -96,13 +97,13 @@ PAINT_COLORS = getattr(ps, 'PAINT_COLORS', None) or {   # number: (name on the p
 
 def unpack_paint(extra):
     """(paint, part 2, part 3) of a placed object's extra word; 0 = the item's own colour."""
-    return extra & 0xFF, extra >> 8 & 0x1F, extra >> 13 & 0x1F
+    return extra & 0x1FF, extra >> 9 & 0x1F, extra >> 14 & 0x1F
 
 
 def pack_paint(paint, part2, part3):
     if not (0 <= paint <= 181 and 0 <= part2 <= 29 and 0 <= part3 <= 29):
         raise EditError(f'Paint out of range: {paint}, {part2}, {part3}')
-    return paint | part2 << 8 | part3 << 13
+    return paint | part2 << 9 | part3 << 14
 
 
 def paint_label(v):
@@ -137,8 +138,16 @@ def paint_parts(item):
     """How many paint parts a dyeable item has (1-3, from its game model), None if not known, 0 if it can't be dyed."""
     if not dyeable(item):
         return 0
-    n = _DYEABLE[item] if item < len(_DYEABLE) else 0
+    n = _DYEABLE[item] & 15 if item < len(_DYEABLE) else 0
     return n if 1 <= n <= 3 else None
+
+
+def paint_areas(item, paint):
+    """The colours of the three areas of an item's paint mask (gui/models3d.py) for its paint (part 1, 2, 3): part 1 has
+    an area of its own per item, the other parts follow in order (tools/extract_item_paint.py)."""
+    main = _DYEABLE[item] >> 4 if item and dyeable(item) and item < len(_DYEABLE) else 0
+    rest = list(paint[1:])
+    return tuple(paint[0] if k == main else rest.pop(0) for k in range(3))
 
 # block kinds (data/blocks.bin)
 K_NONE, K_TERRAIN, K_BUILD, K_LIQUID = 0, 1, 2, 3
@@ -1467,8 +1476,8 @@ class Island:
                     out.append((cz * 64 + cx, s))
         return out
 
-    def built_cells(self, x0, z0, x1, z1):
-        """[(x, y, z, cell)] for everything built in a world rectangle (all heights): building blocks (walls,
+    def built_cells(self, x0, z0, x1, z1, y0=1, y1=127):
+        """[(x, y, z, cell)] for everything built in a world rectangle, from height y0 to y1: building blocks (walls,
         floors, roads, also those a house kit or a quest put there, which carry no player flag) and any block or
         liquid with the player flag (paths painted into the ground, dug ponds). The island's own ground and water
         are left out, and so are cells taken by placed objects, which bring their own."""
@@ -1478,7 +1487,7 @@ class Island:
             base = GRID + slot * CHUNK_BYTES
             ox, oz = (ci & 63) * 32, (ci >> 6) * 32
             ks = [k for k in range(1024) if x0 <= ox + (k & 31) <= x1 and z0 <= oz + (k >> 5) <= z1]
-            for y in range(1, 128):
+            for y in range(max(1, y0), min(127, y1) + 1):
                 o = base + y * PLANE
                 pl = d[o:o + PLANE]
                 if pl == ZERO_PLANE:
@@ -1679,10 +1688,11 @@ class Island:
         pts = struct.unpack_from(f'<{max(0, self.count())}I', self.d, self.L.points)
         return [h for h in range(1, len(pts)) if self.cmap[pts[h] & 0xFFF] == 0xFFFF]
 
-    def add_object(self, var, x, y, z, d, like=None, exact=False, state=None, tpl=None):
+    def add_object(self, var, x, y, z, d, like=None, exact=False, state=None, tpl=None, paint=None):
         """Place a new object at the end of the pool. Kind and extra state come from `state` (kind, flags, extra),
         else from `like` (an existing object of the same kind, found automatically if not given); its flags too when
         `exact` (duplicates). `tpl` gives the object's own cells {(u, v, t): cell} (copies from another island).
+        `paint` (part 1, 2, 3; 0 = the item's own colour) replaces the paint that state would bring.
         Returns the handle."""
         if var <= 0 or var >= 4096:
             raise EditError('Unknown object.')
@@ -1699,6 +1709,8 @@ class Island:
                 like = next((o for o in self.objects if o.var == var), None)
             kind, flags, extra = (like.kind, like.flags if exact else like.flags & 0x0F, like.extra) if like else (4, 0, 0)
         kind = kind & ~2 | (2 if solid(var) else 0)
+        if paint is not None:
+            extra = extra & ~PAINT_MASK & 0xFFFFFFFF | pack_paint(*paint)
         if tpl is not None:
             self._learn_template(var, tpl)
         mark = len(self._op)
@@ -1807,8 +1819,9 @@ class Island:
         return out
 
     def set_paint(self, handles, part, value):
-        """Set one colour of objects: part 0 = paint (colour 1-18 or a pattern), 1 = part 2, 2 = part 3; 0 = the
-        item's own colour. Returns how many objects changed."""
+        """Set one colour of objects: part 0 = paint (colour 1-18 or a pattern), 1 = part 2, 2 = part 3, None = every
+        part the item has (value may then be a list, one per part); 0 = the item's own colour. Returns how many
+        objects changed."""
         n = 0
         for h in handles:
             o = self.by_handle.get(h)
@@ -1816,7 +1829,8 @@ class Island:
                 continue
             link, loc, st, ex = self._rec(o.index)
             p = list(unpack_paint(ex))
-            p[part] = value
+            for k in (part,) if part is not None else range(paint_parts(o.item) or 1):
+                p[k] = value[k] if isinstance(value, (list, tuple)) else value
             new = (ex & ~PAINT_MASK & 0xFFFFFFFF) | pack_paint(*p)
             if new != ex:
                 self._set_rec(o.index, (link, loc, st, new))

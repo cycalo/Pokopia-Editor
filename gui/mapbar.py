@@ -238,7 +238,10 @@ class ReplaceDialog(Dialog):
         self.where.addItem('Only on the surface', dict(surface=True))
         if page.sel_box:
             x0, z0, x1, z1 = page.sel_box
-            self.where.addItem(f'Only in the selected area ({x1 - x0 + 1} × {z1 - z0 + 1})', dict(box=page.sel_box))
+            ys = page.sel_ys
+            self.where.addItem(f'Only in the selected area ({x1 - x0 + 1} × {z1 - z0 + 1}'
+                               + (f', Y {ys[0]} to {ys[1]})' if ys else ')'),
+                               dict(box=page.sel_box, **(dict(y0=ys[0], y1=ys[1]) if ys else {})))
         if page.view_mode == 'layer':
             self.where.addItem(f'Only at Y {page.view_y}', dict(y0=page.view_y, y1=page.view_y))
             self.where.setCurrentIndex(self.where.count() - 1)

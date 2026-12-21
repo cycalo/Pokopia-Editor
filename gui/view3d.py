@@ -18,6 +18,9 @@ in Select), right drag (or Shift + drag) pans, a
 right click is the tool's second action, wheel to zoom towards the pointer, double-click to look at a spot (Select
 tool). Keys: W A S D move, Q E down / up, Shift faster, Home shows the whole area.
 Rendering stops while nothing moves (except the water, when its animation is on).
+
+The item preview and the blueprint window (gui/preview3d.py, gui/bpclean.py) use the same view on a small island of
+their own: a plain background instead of the sky (studio), only the models they need (lib_source), a smaller shadow map.
 """
 import math
 import os
@@ -44,7 +47,7 @@ SHADERS = os.path.join(HERE, 'data', 'shaders')
 
 DONE, PART = 1, 2           # a full build finished, an update of some chunks finished
 LAYERS = 3 * 256            # texture array: top, side, bottom for up to 255 block kinds (slot 0 = plain grey)
-SHADOW = 4096               # shadow map size
+SHADOW = 4096               # shadow map size (View3D.shadow_size, less for a small scene)
 FRAME_SIZE = 3 * 64 + 8 * 16
 GHOST = struct.Struct('<6f8B')   # edit preview box: lower corner, size, fill rgba, edge rgba
 MAX_GHOSTS = 60000
@@ -91,6 +94,7 @@ class Camera:
         self.goal = None
         self.fov = 45.0
         self.speed = 14.0
+        self.closest = 4.0          # smallest distance to the target
 
     def set_goal(self, target=None, yaw=None, pitch=None, dist=None, now=False):
         g = list(self.goal or (list(self.target), self.yaw, self.pitch, self.dist))
@@ -101,7 +105,7 @@ class Camera:
         if pitch is not None:
             g[2] = max(-0.2, min(1.53, pitch))
         if dist is not None:
-            g[3] = max(4.0, min(3000.0, dist))
+            g[3] = max(self.closest, min(3000.0, dist))
         self.goal = g
         if now:
             self.target, self.yaw, self.pitch, self.dist = list(g[0]), g[1], g[2], g[3]
@@ -279,6 +283,10 @@ class View3D(QRhiWidget):
         self._obj_dirty = False
         self.show_objects = True
         self.models_on = True                  # placed objects as game models (when built), else icons and boxes
+        self.lib_source = md.loaded            # where the models come from (a function returning a Library or None)
+        self.studio = None                     # a QColor: this plain background instead of the sky
+        self.shadow_size = SHADOW
+        self.intro = True                      # the first island shown: the camera comes down from high above
         self._lib = None                       # the model library on the GPU
         self._tex_job = None                   # [library, next layer] while its textures go up (_model_layers)
         self._lib_check = True                 # look for a newly loaded library (gui/models3d.loaded()) next frame
@@ -354,13 +362,23 @@ class View3D(QRhiWidget):
         self._geo_dirty = self._heights_dirty = self._shadow_dirty = self._cap_dirty = True
         self._light = None
         self.fit(now=True)
-        if first:
+        if first and self.intro:
             # the first time: come down from high above while the island builds itself
             t, yaw, pitch, dist = self.cam.goal_values()
             self.cam.set_goal(yaw=yaw - 0.9, pitch=1.35, dist=dist * 2.4, now=True)
             self.cam.set_goal(target=t, yaw=yaw, pitch=pitch, dist=dist)
             self.cam.speed = 2.2
         self._start_meshing()
+
+    def set_island_now(self, isl, objects):
+        """Show a small island whose object meshes (m3.object_meshes) are made already and that has no blocks: no
+        worker, the next frame has it all (gui/preview3d.py)."""
+        self._gen += 1
+        self.isl, self.zone = isl, isl.zones[0]
+        self.origin, self.cut, self.ocean = isl.zones[0].box[:2], isl.cut, False
+        self.labels.items, self.meshes, self.objects = [], {}, objects
+        self._obj_dirty = self._geo_dirty = self._heights_dirty = self._shadow_dirty = True
+        self._light, self.loading = None, False
 
     def _start_meshing(self, chunks=None, objects=True):
         """Mesh the whole zone (a new generation: older results are dropped) or just some chunks of it."""
@@ -604,6 +622,17 @@ class View3D(QRhiWidget):
     def fit(self, now=False):
         """Frame the whole area from above at an angle."""
         if not self.isl:
+            return
+        fb = getattr(self.isl, 'fit_box', None)
+        if fb:
+            # a small scene (a blueprint, an item): all of it, seen from its front (south) side
+            x0, y0, z0, x1, y1, z1 = fb
+            r = math.dist((x0, y0, z0), (x1, y1, z1)) / 2
+            aspect = max(0.2, min(1.0, self.width() / max(1, self.height())))
+            self.cam.set_goal(target=((x0 + x1) / 2 - self.origin[0], (y0 + y1) / 2, (z0 + z1) / 2 - self.origin[1]),
+                              yaw=0.45, pitch=0.5, dist=r * 1.12 / math.sin(math.radians(self.cam.fov / 2)) / aspect,
+                              now=now)
+            self.update()
             return
         x0, z0, x1, z1 = self.zone.box
         w, d = x1 - x0 + 1, z1 - z0 + 1
@@ -935,7 +964,8 @@ class View3D(QRhiWidget):
         r['clamp'] = rhi.newSampler(S.Filter.Linear, S.Filter.Linear, S.Filter.Linear, S.AddressMode.ClampToEdge,
                                     S.AddressMode.ClampToEdge)
         r['clamp'].create()
-        r['shadow_tex'] = rhi.newTexture(T.Format.D32F, QSize(SHADOW, SHADOW), 1, T.Flag.RenderTarget)
+        sh = self.shadow_size
+        r['shadow_tex'] = rhi.newTexture(T.Format.D32F, QSize(sh, sh), 1, T.Flag.RenderTarget)
         r['shadow_tex'].create()
         r['mtex'] = self._model_texture(rhi, None)     # the real one arrives with the models (_install_models)
         srb = rhi.newShaderResourceBindings()
@@ -1152,7 +1182,7 @@ class View3D(QRhiWidget):
         r = self._res
         if self._lib_check:
             self._lib_check = False
-            lib = md.loaded()
+            lib = self.lib_source()
             if lib is not (self._tex_job[0] if self._tex_job else self._lib):
                 self._tex_job = None
                 try:
@@ -1278,7 +1308,7 @@ class View3D(QRhiWidget):
             hor + (0.00045,),
             ground + (self.cut + 1.0,),
             (float(self.origin[0]), float(self.origin[1]), self.sea_y, 1.0 if self.animate else 0.0),
-            (1.0 / SHADOW, float(flags), float(x1 - x0 + 1), float(z1 - z0 + 1)),
+            (1.0 / self.shadow_size, float(flags), float(x1 - x0 + 1), float(z1 - z0 + 1)),
         ]
         data = struct.pack('<48f', *vp.data(), *inv.data(), *self._light.data())
         data += struct.pack('<32f', *(v for t in vec for v in t))
@@ -1316,14 +1346,15 @@ class View3D(QRhiWidget):
         self._uploads(rhi, rub)
         rub.updateDynamicBuffer(r['ubuf'], 0, self._frame(rhi, w / h, now))
         n, nw = self._counts
-        if self._shadow_dirty and n and self.shadows and not self.loading:
+        if self._shadow_dirty and (n or self.studio is not None) and self.shadows and not self.loading:
             self._shadow_dirty = False
             cb.beginPass(r['shadow_rt'], QColor(0, 0, 0, 0), QRhiDepthStencilClearValue(1.0, 0), rub)
             cb.setGraphicsPipeline(r['shadow'])
-            cb.setViewport(QRhiViewport(0, 0, SHADOW, SHADOW))
+            cb.setViewport(QRhiViewport(0, 0, self.shadow_size, self.shadow_size))
             cb.setShaderResources(r['shadow_srb'])
-            cb.setVertexInput(0, [(r['vbuf'], 0)])
-            cb.draw(6, n)
+            if n:
+                cb.setVertexInput(0, [(r['vbuf'], 0)])
+                cb.draw(6, n)
             nb = self._obj_counts[0] if self.show_objects else 0
             if nb:
                 cb.setGraphicsPipeline(r['boxshadow'])
@@ -1336,11 +1367,12 @@ class View3D(QRhiWidget):
                 self._draw_models(cb, -1)
             cb.endPass()
             rub = None
-        cb.beginPass(self.renderTarget(), QColor(140, 170, 210), QRhiDepthStencilClearValue(1.0, 0), rub)
+        cb.beginPass(self.renderTarget(), self.studio or QColor(140, 170, 210), QRhiDepthStencilClearValue(1.0, 0), rub)
         cb.setViewport(QRhiViewport(0, 0, w, h))
-        cb.setGraphicsPipeline(r['sky'])
-        cb.setShaderResources(r['srb'])
-        cb.draw(3)
+        if self.studio is None:
+            cb.setGraphicsPipeline(r['sky'])
+            cb.setShaderResources(r['srb'])
+            cb.draw(3)
         if n and r['vbuf'] is not None:
             cb.setGraphicsPipeline(r['terrain'])
             cb.setShaderResources(r['srb'])

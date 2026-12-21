@@ -27,8 +27,11 @@ def item_tooltip(i, catalog=None, extra=''):
     tag = ps.item_tag(i)
     if tag:
         lines.append(f'<span style="color:{ps.TAG_COLOR[tag]}"><b>{ps.TAG_LABEL[tag]}</b></span>  {ps.TAG_LONG[tag]}')
+    note = pi.note(i)
+    if note:
+        lines.append(html.escape(note))
     d = pi.duplicate_count(i)
-    if d > 1:
+    if d > 1 and not note:
         lines.append(f'{d} items share this name')
     if catalog is not None:
         lines.append('In your item catalog' if i in catalog else

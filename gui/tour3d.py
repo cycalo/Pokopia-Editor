@@ -453,7 +453,7 @@ class Tour3D(QObject):
                  check=lambda: bool(pg.selection), targets=lambda: [pg.tool_btns['select'], pg.views],
                  setup=lambda: pg.tool != 'select' and pg.set_tool('select')),
             dict(title='Build with blocks',
-                 rows=[dict(keys=['B'], text='Open Paint, or click it on the left'),
+                 rows=[dict(keys=['B'], text='Open Blocks, or click it on the left'),
                        dict(act='Then', text='Pick a block from the list'),
                        dict(mouse='L', act='Left click', text='Put a block on the face you click'),
                        dict(mouse='R', act='Right click', text='Remove a block'),
@@ -564,7 +564,7 @@ class Tour3D(QObject):
                 self.done = True
                 self.card.set_status('✓  Done', True)
                 self.spot.calling = False
-                self.spot.targets = st['targets']()      # what to use next (the block list once Paint is open)
+                self.spot.targets = st['targets']()      # what to use next (the block list once Blocks is open)
         self.place()
         self.spot.tick()
 

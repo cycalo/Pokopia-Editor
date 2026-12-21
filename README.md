@@ -66,7 +66,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |
 | ✨ | **Moves & Emotes** | Learn or unlearn with a click, then set up your move and emote wheels |
-| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Paint blocks in any of the 18 colours. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Find any object, block, habitat or resident on the map, replace every block of one kind with another (in one sub area or all), and show water sources and where you can walk. Clean up blueprints before you save them, and hide the items only a quest uses. Houses, machines, power poles and transmitters you move, copy or place work in the game, and **Repair** fixes ones that earlier versions broke. Export as PNG |
+| 🗺️ | **Island Map** | Edit your islands in 2D or **3D**: move, place, grab, copy and paste objects, paint paths with brushes, boxes or a bucket fill, raise or flatten the ground, and build any of 277 habitats in one click, including the Dazzling Decorations ones. Place items in any of the 18 colours, part by part, with a 3D preview, or repaint the ones already there, and paint blocks too. In 3D, put blocks on any face for walls, bridges and overhangs, dig tunnels and drag objects onto platforms, with the game's own 3D models, sun shadows and moving water. Work one layer at a time for caves and floating islands, save builds as blueprints and whole islands as layouts, and see which way everything faces. Dye furniture and move residents between habitats <sub>(experimental)</sub>. Find any object, block, habitat or resident on the map, replace every block of one kind with another (in one sub area or all), and show water sources and where you can walk. Select an exact area by its X, Y and Z, clean up blueprints in 3D before you save them, and hide the items only a quest uses. Houses, machines, power poles and transmitters you move, copy or place work in the game, and **Repair** fixes ones that earlier versions broke. Export as PNG |
 | 💛 | **Residents** | Set friendship, change the accessories they wear (game 3.0.0), see when you met each resident, and find their home on the map |
 | 📜 | **Quests** <sub>(experimental)</sub> | See where every quest stands and finish one that is stuck, for example after Link Play. Wasteland quest names mapped by MrGrangerplays |
 | ⭐ | **Collection** | Complete the Pokédex, Habitat Dex, recipes, item list, Human Records, Ancient Artifacts, Highlight Reel, and photo frames and filters, one at a time or all at once, or lock Pokédex entries and habitats again. Turn on upgrades (including the drone camera) and set your Life Coins |
@@ -130,7 +130,7 @@ All three work together. Something wrong? [Tell us](https://github.com/cycalo/Po
 | **Switch** (Atmosphère) | Unzip `z-<Mod>-SD-card-<version>.zip` to the SD card root (untested) |
 | **Recompia** 0.25.4+ | Copy `recompia_<mod>-<version>.pkmod` into Recompia's `mods` folder, then allow its code on the Mods page.<br>On Android, copy it into `Recompia/mods` by hand: the app has no mod browser yet |
 
-Every file is in the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Emulator versions are tested in Eglantine on 3.0.0. Recompia versions are tested on Windows, and built for Linux, Mac and Android.
+Every file is in the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Emulator versions are tested in Eglantine on 3.0.0. Recompia versions are tested on Windows and Android, and built for Linux and Mac.
 
 ### Play as Pokemon
 
@@ -151,6 +151,7 @@ Turn into any Pokémon and play as it. In co-op / Link Play every player needs t
 
 - Pokémon new in 3.0.0 (Delibird, Turtwig, Alcremie, ...) need 3.0.0.
 - Recompia: **F4** transforms, **F3** or **ZL + R3** opens the Pokémon list, **Walking speed** is in the mod's settings.
+- Android: **ZL** is **L2** on most controllers. No reaction to it? Switch on **Be the Pokémon now** in the mod's settings instead.
 - Without the editor you start as Ditto: [change the Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
 [More details](mods/play-as-pokemon/)
@@ -202,7 +203,7 @@ On the Island Map:
 
 | Keys | Action | | Keys | Action |
 |---|---|---|---|---|
-| `V` `P` `T` `B` `H` `S` `I` | Select, Place, Habitat, Paint, Height, Blueprints (paste), Pick | | `L` | One layer at a time on or off |
+| `V` `P` `T` `B` `H` `S` `I` | Select, Items, Habitat, Blocks, Height, Blueprints (paste), Pick | | `L` | One layer at a time on or off |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy, cut, paste (works across islands) | | `Page Up` / `Page Down` | Layer up or down (raise or lower a paste) |
 | `Shift`-drag | Box-select a build (with its walls and floors) | | `Alt` + wheel | Layer up or down |
 | `Shift`-click | Paint a straight line | | `[` `]` | Brush size |
@@ -221,7 +222,18 @@ blocks, the PNG export and, when objects need it, Repair.
 - **Water sources** (under View): every water, mud or lava block in the save except the open sea. The save only holds the
   blocks water comes from; the game works out where it flows.
 
-In the 3D view every tool works as on the map. Paint offers **Put blocks** (on the face you click: on top to
+**Items.** Pick one and the box under the list shows it in 3D: drag to turn it. Its colours go on part by part (**1**,
+**2**, **3**) or on **All** parts. **Repaint only** gives the colours to items already on the map instead: click or drag
+over them, right-click for their own colour back. The tip of each entry says what tells it from others with the same
+name (its colour, what it grows into); true copies, like the 100 numbered trophies, are one entry.
+
+**An exact area.** `Shift`-drag a box in Select, then set where it starts and ends on each axis: type the numbers, or drag
+the grips on its sides (in 3D also the top and bottom). Leave **All heights** off to take only some floors; the panel says
+when a box would also take something deep underground. **Only items fully inside** leaves out what reaches over the edge.
+**Clean up…** (Blueprints) shows the copy in 3D with the same camera: click or drag over parts to take them away,
+right-click to put one back, or use the same exact area to take away or keep what is in it.
+
+In the 3D view every tool works as on the map. Blocks offers **Put blocks** (on the face you click: on top to
 build up, on a side to build out), **Remove blocks** (the block you click) and **Paint blocks** (on a wall or cliff
 side the brush lies flat on that side); a stroke or box stays at the height it started at, and right-click does the
 opposite. Objects are placed where you point (also in caves and on platforms) and dragged along the height they stand
@@ -241,9 +253,9 @@ game files are only read), and again by itself after a game update.
 
 The **Game models** switch turns them off (icons and boxes, as before). The models are kept in
 `%APPDATA%\Pokopia Editor\models` (`models_cache` when running from source). Which model goes
-with which item was worked out by comparing renders of every model with the item icons (`data/object_models.json`):
-the most placed items were checked by eye; the rest are right about half the time. Items without a model
-(grass, flowers, loose materials and some building parts) keep their icons and boxes.
+with which item was worked out from the order the game stores them in and by comparing renders of every model with the
+item icons (`data/object_models.json`): 1,459 of the 1,466 items you can place have one. The few without keep their icons
+and boxes.
 
 ---
 

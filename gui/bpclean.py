@@ -1,26 +1,34 @@
 """Clean up a blueprint: drop the parts a copy took by mistake (a neighbour's fence, stray grass, buried blocks).
 
-The blueprint is drawn from the top, the front or the side, with the items' own pictures on the objects. A click takes
-away the nearest thing under the pointer, a drag takes away everything in the box, and Shift + drag keeps only what is
-in it. Parts taken away stay faintly in view, and a right click puts one back. The lists on the right turn whole kinds
-and whole heights on and off (hovering a row shows where those parts are). The wheel zooms, a middle or right drag
-pans. The result is cut down to what is left: the dashed outline shows the size it will have.
+In 3D (Scene) it is the Island Map's own 3D view on a small island holding only the blueprint, with the same camera.
+A click takes away the part under the pointer, a drag everything it passes over, Shift + drag draws the area, whose
+sides can be dragged by their handles. The flat views (Canvas) show it from the top, the front or the side with the
+items' own pictures: a drag there takes away everything in the box, Shift + drag keeps only what is in it. In both,
+parts taken away stay faintly in view, and a right click puts one back. On the right, lists turn whole kinds and whole
+heights on and off (hovering a row shows where those parts are), and the area takes away or keeps exactly what lies
+between two ends on each axis. The result is cut down to what is left: the outline shows the size it will have.
 """
 from collections import Counter
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 import pokopia_blueprint as pbp
 import pokopia_island as pi
 import pokopia_save as ps
+from gui import boxsel
 from gui import theme as T
 from gui import widgets as W
 from gui.dialogs import Dialog
 
-VIEWS = (('top', 'Top'), ('front', 'Front'), ('side', 'Side'))
+VIEWS = (('3d', '3D', 'Look around it, as on the Island Map'), ('top', 'Top', 'Look down on it'),
+         ('front', 'Front', 'Look at it from the front: heights show'), ('side', 'Side', 'Look at it from the side'))
+HELP = {'3d': ('Click: take away  ·  Drag over parts: take them away  ·  Shift-drag: draw the area  ·  Right-click: put back  ·  '
+               'Middle drag: turn  ·  Right drag: move  ·  Wheel: zoom  ·  W A S D: fly  ·  Ctrl+Z: undo'),
+        '2d': ('Click: take away  ·  Drag: take away a box  ·  Shift-drag: keep only the box  ·  Right-click: put back  ·  '
+               'Wheel: zoom  ·  Right or middle drag: move  ·  Ctrl+Z: undo')}
 
 
 def obj_key(o):
@@ -68,6 +76,19 @@ class _State:
     def kept_parts(self):
         return [p for p in self.parts if self.kept(p)]
 
+    def in_box(self, box, whole):
+        """The kept parts in a box: all of them inside (whole), or touching it."""
+        return [p for p in self.parts if self.kept(p) and boxsel.inside(p[2], box, whole)]
+
+    def take(self, parts):
+        """Take parts away, as one step to undo. False if there are none."""
+        if not parts:
+            return False
+        self.snapshot()
+        self.gone.update((p[0], p[1]) for p in parts)
+        self.changed()
+        return True
+
     def bounds(self, parts=None):
         """(x0, y0, z0, x1, y1, z1) around the parts (default: all of them), or None."""
         parts = self.parts if parts is None else parts
@@ -94,6 +115,11 @@ class _State:
             return ps.item_name(o['item']) if o['item'] else 'Object'
         return pi.block_name(self.bp.blocks[p[1]][3] & pi.ID_MASK)
 
+    def describe(self, q, gone):
+        _, y0, _, _, y1, _ = q[2]
+        where = f'Y {y0}' if y0 == y1 else f'Y {y0} to {y1}'
+        return f'{self.name(q)}  ·  {where}  ·  ' + ('right-click: put it back' if gone else 'click: take it away')
+
 
 class Canvas(QWidget):
     """The view of the blueprint. Emits changed after an edit, hovered with text for the line under it."""
@@ -105,7 +131,7 @@ class Canvas(QWidget):
         self.st, self.assets = st, assets
         self.view, self.zoom, self.pan = 'top', 1.0, QPointF(0, 0)
         self.hover, self.drag, self.pan_from, self.highlight = None, None, None, None
-        self.show_gone = True
+        self.show_gone, self.area = True, None      # area: the box of the Area rows, when it is not everything
         self._cache, self._cache_key = None, None
         self.all = st.bounds() or (0, 0, 0, 0, 0, 0)
         # front and side views: one row per height in use, a run of empty heights folded into one gap row
@@ -178,7 +204,7 @@ class Canvas(QWidget):
         if p[0] == 'block':
             return QColor(*L.color(self.st.bp.blocks[p[1]][3] & pi.ID_MASK))
         o = self.st.bp.objects[p[1]]
-        c = (paint_rgb(o['extra'] & 0xFF) if pi.dyeable(o['item']) else None) or \
+        c = paint_rgb(pi.unpack_paint(o['extra'])[0]) or \
             (L.item_color(o['item']) if o['item'] else (176, 166, 150))
         return QColor(*c)
 
@@ -268,6 +294,16 @@ class Canvas(QWidget):
             p.setPen(QPen(QColor(T.P['accent']), 1.6, Qt.DashLine))
             p.setBrush(Qt.NoBrush)
             p.drawRect(self.screen_rect(r, cell, ox, oy).adjusted(-2, -2, 2, 2))
+        if self.area:
+            r = self.rect_of(tuple(self.area))
+            if self.view != 'top':
+                rows = [n for y, n in self.row_of.items() if self.area[1] <= y <= self.area[4]] or [0]
+                r = (r[0], min(rows), r[2], max(rows) + 1, 0)
+            p.setPen(QPen(QColor(T.P['sky']), 2))
+            c = QColor(T.P['sky'])
+            c.setAlpha(36)
+            p.setBrush(c)
+            p.drawRect(self.screen_rect(r, cell, ox, oy))
         # the parts of a hovered row of the lists
         if self.highlight:
             p.setPen(QPen(QColor(T.P['gold']), 2))
@@ -293,11 +329,6 @@ class Canvas(QWidget):
         p.end()
 
     # ---------- hover ----------
-    def describe(self, q, gone):
-        x0, y0, z0, x1, y1, z1 = q[2]
-        where = f'Y {y0}' if y0 == y1 else f'Y {y0} to {y1}'
-        return f'{self.st.name(q)}  ·  {where}  ·  ' + ('right-click: put it back' if gone else 'click: take it away')
-
     def set_hover(self, pos):
         q = self.part_at(pos) if pos is not None else None
         h = (q, False) if q else None
@@ -306,7 +337,7 @@ class Canvas(QWidget):
             h = (g, True) if g else None
         if h != self.hover:
             self.hover = h
-            self.hovered.emit(self.describe(*h) if h else '')
+            self.hovered.emit(self.st.describe(*h) if h else '')
             self.update()
 
     # ---------- mouse ----------
@@ -407,13 +438,238 @@ class Canvas(QWidget):
         super().keyPressEvent(e)
 
 
+class Scene:
+    """The blueprint in 3D: a Sandbox island (gui/preview3d.py) in the Island Map's 3D view, whose editor hooks this is."""
+
+    def __init__(self, dlg):
+        from gui.preview3d import SEA, Sandbox, grid_plate, shade
+        from gui.view3d import View3D
+        self.dlg, self.st = dlg, dlg.st
+        bp = self.st.bp
+        x0, y0, z0, x1, y1, z1 = self.all = self.st.bounds() or (0, 0, 0, bp.w - 1, 0, bp.d - 1)
+        m = 2                                   # free columns around it
+        tall = y1 - y0
+        self.off = (m - x0, (SEA if tall <= 126 - SEA else max(1, 126 - tall)) - y0, m - z0)
+        ox, oy, oz = self.off
+        w, d = x1 - x0 + 1, z1 - z0 + 1
+        self.isl = isl = Sandbox(w + 2 * m, d + 2 * m, bp.name)
+        isl.plate = grid_plate(m, m, w, d, y0 + oy, (29, 79, 134), (96, 142, 196))
+        isl.fit_box = (m, y0 + oy, m, m + w, y1 + 1 + oy, m + d)
+        self.objs = [isl.make_object(i + 1, o['var'], o['x'] + ox, o['y'] + oy, o['z'] + oz, o['dir'], o['extra'], o['cells'])
+                     for i, o in enumerate(bp.objects)]
+        self.at = {(x, y, z): i for i, (x, y, z, _) in enumerate(bp.blocks)}
+        self.part = {(p[0], p[1]): p for p in self.st.parts}
+        self.shown = {}                         # block index -> True while its block is in the scene
+        self.hover, self.drag, self.hot = None, None, None
+        v = self.view = View3D()
+        v.intro, v.studio, v.shadow_size, v.animate = False, QColor(T.P['tile']), 2048, False
+        v.lib_source, self._full, self._lib = self.library, None, None
+        v.editor, v.on_key = self, dlg.key3d
+        v.cam.closest = 1.5
+        self.sync(first=True)
+        v.set_island(isl)
+
+    def library(self):
+        """Only the models this blueprint needs, once the game models are loaded."""
+        from gui import models3d as md
+        full = md.loaded()
+        if full is not self._full:
+            self._full = full
+            self._lib = full.subset({o['item'] for o in self.st.bp.objects}) if full else None
+        return self._lib
+
+    def sync(self, first=False):
+        """Show what is kept now."""
+        st, isl, cols = self.st, self.isl, set()
+        ox, oy, oz = self.off
+        for p in st.parts:
+            if p[0] == 'block':
+                on = st.kept(p)
+                if self.shown.get(p[1], False) != on:
+                    self.shown[p[1]] = on
+                    x, y, z, c = st.bp.blocks[p[1]]
+                    isl.put_cell(x + ox, y + oy, z + oz, c if on else 0)
+                    cols.add((x + ox, z + oz))
+        isl.set_objects(self.objs[p[1]] for p in st.parts if p[0] == 'obj' and st.kept(p))
+        isl._rescan(cols)
+        if not first:
+            self.view.edited(cols, objects=True)
+        self.redraw()
+
+    # ---------- what the pointer is on ----------
+    def part_of(self, hit):
+        if hit is None or hit.y is None:
+            return None
+        if hit.obj is not None:
+            return self.part.get(('obj', hit.obj.handle - 1))
+        i = self.at.get((hit.x - self.off[0], hit.y - self.off[1], hit.z - self.off[2]))
+        return self.part.get(('block', i))
+
+    def box3(self, b):
+        """A part's box in the scene: lower corner and size."""
+        ox, oy, oz = self.off
+        return b[0] + ox, b[1] + oy, b[2] + oz, b[3] + 1 + ox, b[4] + 1 + oy, b[5] + 1 + oz
+
+    def ghost_at(self, hit):
+        """The nearest part taken away one by one that the pointer is on, in front of what is still there."""
+        from gui.mesh3d import _ray_box
+        if not self.dlg.show_gone or self.view._mouse is None or not self.st.gone:
+            return None
+        ray = self.view._unit_ray(self.view._mouse)
+        if not ray:
+            return None
+        far = sum((a - b) ** 2 for a, b in zip(hit.p, ray[0])) ** 0.5 if hit is not None and hit.p else 1e9
+        best = None
+        for k in self.st.gone:
+            b = self.box3(self.part[k][2])
+            t = _ray_box(ray[0], ray[1], b[:3], b[3:])
+            if t is not None and t < far - 1e-3 and (best is None or t < best[0]):
+                best = (t, self.part[k])
+        return best[1] if best else None
+
+    def area3(self):
+        ox, oy, oz = self.off
+        a = self.dlg.area_box()
+        return a[0] + ox, a[1] + oy, a[2] + oz, a[3] + ox, a[4] + oy, a[5] + oz
+
+    def from3(self, b):
+        ox, oy, oz = self.off
+        return b[0] - ox, b[1] - oy, b[2] - oz, b[3] - ox, b[4] - oy, b[5] - oz
+
+    def handle_at(self):
+        v = self.view
+        ray = v._unit_ray(v._mouse) if v._mouse is not None else None
+        size = boxsel.handle_size(v.cam.goal_values()[3])
+        return (boxsel.pick_handle(ray, boxsel.handles(self.area3(), size)) if ray else None), ray, size
+
+    # ---------- the 3D view's hooks ----------
+    def pick_mode(self):
+        return True, True
+
+    def focus_on_double(self):
+        return False
+
+    def plane3d(self):
+        return self.drag.get('plane') if self.drag else None
+
+    def press3d(self, hit, e):
+        if e.button() == Qt.LeftButton:
+            key, ray, size = self.handle_at()
+            if key and not e.modifiers() & Qt.ShiftModifier:
+                full = tuple(a + b for a, b in zip(self.all, self.off * 2))
+                self.drag = dict(kind='grip', grip=boxsel.Drag(self.area3(), key, ray, size, full))
+                return True
+            if hit is None:
+                return False
+            if e.modifiers() & Qt.ShiftModifier:
+                self.drag = dict(kind='box', a=hit.pt, plane=hit.p[1] if hit.p else self.isl.fit_box[1])
+                return True
+            q = self.part_of(hit)
+            if q is None:
+                return False                    # the plate, the background: the camera turns
+            self.drag = dict(kind='take', take={(q[0], q[1]): q})
+            self.redraw()
+            return True
+        if e.button() == Qt.RightButton:
+            g = self.ghost_at(hit)
+            if g:
+                self.st.snapshot()
+                self.st.gone.discard((g[0], g[1]))
+                self.st.changed()
+                self.dlg.refresh()
+            return True
+        return False
+
+    def move3d(self, hit, e):
+        d = self.drag
+        if d and d['kind'] == 'grip':
+            v = self.view
+            b = d['grip'].moved(v._unit_ray(v._mouse) if v._mouse is not None else None)
+            if b:
+                self.dlg.set_area(self.from3(b))
+            return
+        if d and d['kind'] == 'box':
+            if hit is not None:
+                ox, _, oz = self.off
+                xs, zs = sorted((d['a'][0] - ox, hit.pt[0] - ox)), sorted((d['a'][1] - oz, hit.pt[1] - oz))
+                a, c = self.all, self.dlg.area_box()
+                b = (max(a[0], int(xs[0] // 1)), c[1], max(a[2], int(zs[0] // 1)),
+                     min(a[3], int(xs[1] // 1)), c[4], min(a[5], int(zs[1] // 1)))
+                if b[0] <= b[3] and b[2] <= b[5]:
+                    self.dlg.set_area(b)
+            return
+        q = self.part_of(hit)
+        if d and d['kind'] == 'take':
+            # what goes is only taken out when the button comes up, so a stroke does not dig into what is behind
+            if q and (q[0], q[1]) not in d['take']:
+                d['take'][q[0], q[1]] = q
+                self.redraw()
+            return
+        hot = self.handle_at()[0]
+        g = self.ghost_at(hit) if not hot else None
+        h = None if hot else (g, True) if g else (q, False) if q else None
+        if h != self.hover or hot != self.hot:
+            self.hover, self.hot = h, hot
+            self.dlg.show_hover(self.st.describe(*h) if h else 'Drag: move this side of the area' if hot else '')
+            self.view.setCursor(Qt.PointingHandCursor if hot else Qt.ArrowCursor)
+            self.redraw()
+
+    def release3d(self, hit, e):
+        d, self.drag = self.drag, None
+        if d and d['kind'] == 'take':
+            self.hover = None
+            self.st.take(list(d['take'].values()))
+            self.dlg.refresh()
+        self.redraw()
+
+    # ---------- previews ----------
+    def redraw(self):
+        st, out = self.st, []
+
+        def add(x0, y0, z0, x1, y1, z1, c, fill, edge, grow=0.0):
+            e = tuple(min(255, int(v + (255 - v) * 0.55)) for v in c)
+            out.append((x0 - grow, y0 - grow, z0 - grow, x1 - x0 + 2 * grow, y1 - y0 + 2 * grow, z1 - z0 + 2 * grow,
+                        c + (fill,), e + (edge,)))
+
+        def rgb(name):
+            q = QColor(T.P[name])
+            return q.red(), q.green(), q.blue()
+        acc, bad, gold, sky = rgb('accent'), rgb('danger'), rgb('gold'), rgb('sky')
+        if self.dlg.show_gone:
+            for k in list(st.gone)[:12000]:
+                add(*self.box3(self.part[k][2]), (190, 205, 225), 10, 60)
+        if self.dlg.highlight:
+            for q in st.parts:
+                if self.dlg.highlight(q) and st.kept(q):
+                    add(*self.box3(q[2]), gold, 90, 240, 0.03)
+        d = self.drag
+        if d and d['kind'] == 'take':
+            for q in d['take'].values():
+                add(*self.box3(q[2]), bad, 120, 250, 0.04)
+        elif self.hover:
+            q, gone = self.hover
+            add(*self.box3(q[2]), acc if gone else bad, 70, 245, 0.04)
+        area = self.area3()
+        x0, y0, z0, x1, y1, z1 = area
+        if self.dlg.area:
+            add(x0, y0, z0, x1 + 1, y1 + 1, z1 + 1, sky, 34, 235, 0.03)
+        kept = st.kept_parts()
+        if kept and len(kept) < len(st.parts):
+            add(*self.box3(st.bounds(kept)), acc, 0, 150, 0.06)
+        if not d or d['kind'] != 'take':
+            boxsel.handle_previews(area, boxsel.handle_size(self.view.cam.goal_values()[3]), self.hot, add)
+        self.view.set_previews(out)
+
+
 class BlueprintCleaner(Dialog):
     """The cleanup window. After exec(), self.saved is the Blueprint written (or kept as the copy), else None."""
 
     def __init__(self, page, bp, is_clip):
-        super().__init__(page.app, 'Clean up blueprint', 1080, 760)
+        super().__init__(page.app, 'Clean up blueprint', 1180, 820)
         self.page, self.bp, self.is_clip, self.saved = page, bp, is_clip, None
         self.st = _State(bp)
+        self.area, self.show_gone, self.highlight, self.mode, self.scene = None, True, None, 'top', None
+        self.all = self.st.bounds() or (0, 0, 0, bp.w - 1, 0, bp.d - 1)
         self.lay.addWidget(W.label(f'Clean up: {bp.name}', 'h2'))
         body = QHBoxLayout()
         body.setSpacing(16)
@@ -424,31 +680,30 @@ class BlueprintCleaner(Dialog):
         grp = QButtonGroup(self)
         grp.setExclusive(True)
         row = []
-        for k, text in VIEWS:
+        for k, text, tip in VIEWS:
             b = W.chip(text)
-            b.setToolTip({'top': 'Look down on it', 'front': 'Look at it from the front: heights show',
-                          'side': 'Look at it from the side'}[k])
+            b.setToolTip(tip)
             b.clicked.connect(lambda _=False, k=k: self.set_view(k))
             grp.addButton(b)
             self.view_btns[k] = b
             row.append(b)
-        self.view_btns['top'].setChecked(True)
         self.gone_check = QCheckBox('Show what is taken away')
         self.gone_check.setChecked(True)
         self.gone_check.setToolTip('Parts taken away one by one show as dashed outlines; right-click one to put it back')
         self.gone_check.toggled.connect(self.set_show_gone)
         left.addLayout(W.hbox(*row, None, self.gone_check,
-                              W.button('Fit', slot=lambda: self.canvas.fit(), small=True, tip='Whole blueprint (Home)')))
+                              W.button('Fit', slot=self.fit, small=True, tip='Whole blueprint (Home)')))
         self.canvas = Canvas(self.st, self.app.assets)
         self.canvas.changed.connect(self.refresh)
         self.canvas.hovered.connect(self.show_hover)
-        left.addWidget(self.canvas, 1)
+        self.views = QStackedWidget()
+        self.views.addWidget(self.canvas)
+        left.addWidget(self.views, 1)
         self.hover_lbl = W.label('', 'small')
         self.hover_lbl.setMinimumHeight(18)
         left.addWidget(self.hover_lbl)
-        left.addWidget(W.label('Click: take away  ·  Drag: take away a box  ·  Shift-drag: keep only the box  ·  '
-                               'Right-click: put back  ·  Wheel: zoom  ·  Right or middle drag: move  ·  Ctrl+Z: undo',
-                               'muted', wrap=True))
+        self.help = W.label('', 'muted', wrap=True)
+        left.addWidget(self.help)
         body.addLayout(left, 3)
         side = QVBoxLayout()
         side.setSpacing(6)
@@ -460,8 +715,25 @@ class BlueprintCleaner(Dialog):
         self.heights = self._list()
         self.heights.itemChanged.connect(self.height_toggled)
         side.addWidget(self.heights, 2)
-        side.addWidget(W.label('Untick a row to leave all of it out. Hover a row to see where it is.', 'small',
-                               wrap=True))
+        side.addWidget(W.label('Untick: leave all of it out  ·  Hover: see where it is', 'small', wrap=True))
+        # an exact area: from / to on each axis
+        side.addSpacing(6)
+        self.b_all = W.button('Whole build', slot=lambda: self.set_area(None), small=True, flat=True,
+                              tip='The area covers everything again')
+        side.addLayout(W.hbox(W.label('AREA', 'caps'), None, self.b_all))
+        self.range = boxsel.RangePanel(sliders=True, offset=(1, 0, 1))
+        self.range.changed.connect(self.set_area)
+        side.addWidget(self.range)
+        self.whole = QCheckBox('Only items fully inside')
+        self.whole.setChecked(True)
+        self.whole.setToolTip('Off: items that reach into the area count too')
+        self.whole.toggled.connect(lambda _: self.count_area())
+        side.addWidget(self.whole)
+        self.b_take = W.button('Take away', T.G['delete'], lambda: self.use_area(False), small=True, danger=True,
+                               tip='Take away what is in the area (Delete)')
+        self.b_keep = W.button('Keep only this', T.G['check'], lambda: self.use_area(True), small=True,
+                               tip='Take away everything outside the area')
+        side.addLayout(W.hbox(self.b_take, self.b_keep, None))
         body.addLayout(side, 2)
         self.lay.addLayout(body, 1)
         self.info = W.label('', 'muted')
@@ -477,8 +749,86 @@ class BlueprintCleaner(Dialog):
             self.b_use = W.button('Use as copy', slot=self.use_copy, tip='Keep the cleaned build as the copy to paste')
             btns.append(self.b_use)
         self.lay.addLayout(W.hbox(*btns))
+        self.start_3d()
+        self.set_area(None)
         self.fill_lists()
         self.refresh()
+
+    # ---------- 3D ----------
+    def start_3d(self):
+        """The 3D view first; without 3D graphics the flat views do the job."""
+        try:
+            self.scene = Scene(self)
+        except Exception as ex:
+            self.app.toast(f'The 3D view could not start: {ex}', 'err')
+            self.view_btns['3d'].setEnabled(False)
+            return self.set_view('top')
+        self.views.addWidget(self.scene.view)
+        self.set_view('3d')
+        gm = self.page.game_models
+        gm.ready.connect(self.models_ready)
+        from gui import models3d as md
+        if md.loaded() is None and not gm.busy():
+            QTimer.singleShot(0, lambda: gm.start(self))
+        QTimer.singleShot(1200, self.check_3d)
+
+    def check_3d(self):
+        if self.scene and self.scene.view.error:
+            self.view_btns['3d'].setEnabled(False)
+            self.set_view('top')
+
+    def models_ready(self):
+        if self.scene:
+            self.scene.view.models_changed()
+
+    def done(self, r):
+        if self.scene:
+            self.page.game_models.ready.disconnect(self.models_ready)
+            v = self.scene.view
+            v._gen += 1                          # a running mesher stops at its next chunk
+            v.editor = v.on_key = None
+        super().done(r)
+
+    def key3d(self, e):
+        if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.area:
+            self.use_area(False)
+            return True
+        if e.key() == Qt.Key_Z and e.modifiers() & Qt.ControlModifier:
+            self.undo()
+            return True
+        return False
+
+    # ---------- the area ----------
+    def area_box(self):
+        return self.area or self.all
+
+    def set_area(self, box):
+        """The box of the Area rows (blueprint coordinates), None for everything."""
+        self.area = tuple(box) if box and tuple(box) != self.all else None
+        self.range.set(self.area_box(), self.all)
+        self.canvas.area = self.area
+        self.canvas.update()
+        self.count_area()
+        if self.scene:
+            self.scene.redraw()
+
+    def count_area(self):
+        n = len(self.st.in_box(self.area, self.whole.isChecked())) if self.area else 0
+        self.b_take.setText(f'Take away {n:,}' if n else 'Take away')
+        self.b_take.setEnabled(n > 0)
+        self.b_keep.setEnabled(0 < n < len(self.st.kept_parts()))
+        self.b_all.setEnabled(self.area is not None)
+
+    def use_area(self, keep):
+        if not self.area:
+            return
+        inside = self.st.in_box(self.area, self.whole.isChecked())
+        if keep:
+            ids = {(p[0], p[1]) for p in inside}
+            inside = [p for p in self.st.kept_parts() if (p[0], p[1]) not in ids]
+        if self.st.take(inside):
+            self.set_area(None)
+            self.refresh()
 
     def _list(self):
         lw = QListWidget()
@@ -490,31 +840,49 @@ class BlueprintCleaner(Dialog):
 
     def eventFilter(self, w, e):
         if e.type() == e.Type.Leave and w in (self.kinds.viewport(), self.heights.viewport()):
-            self.canvas.highlight = None
-            self.canvas.update()
+            self.set_highlight(None)
         return False
+
+    def set_highlight(self, fn):
+        self.highlight = self.canvas.highlight = fn
+        self.canvas.update()
+        if self.scene:
+            self.scene.redraw()
+
 
     def show_rows(self, lw, it):
         k = it.data(Qt.UserRole)
         if lw is self.kinds:
-            self.canvas.highlight = lambda q, k=k: q[3] == k
+            self.set_highlight(lambda q, k=k: q[3] == k)
         else:
-            self.canvas.highlight = lambda q, k=k: q[4] == k
-        self.canvas.update()
+            self.set_highlight(lambda q, k=k: q[4] == k)
 
     def show_hover(self, text):
         self.hover_lbl.setText(text)
 
     def set_view(self, k):
-        self.canvas.view = k
+        self.mode = k
         self.view_btns[k].setChecked(True)
+        self.show_hover('')
+        self.help.setText(HELP['3d' if k == '3d' else '2d'])
+        if k == '3d':
+            self.views.setCurrentWidget(self.scene.view)
+            self.scene.view.setFocus()
+            return
+        self.views.setCurrentWidget(self.canvas)
+        self.canvas.view = k
         self.canvas.fit()
         self.canvas.hover = None
 
+    def fit(self):
+        self.scene.view.fit() if self.mode == '3d' else self.canvas.fit()
+
     def set_show_gone(self, on):
-        self.canvas.show_gone = on
+        self.show_gone = self.canvas.show_gone = on
         self.canvas.hover = None
         self.canvas.update()
+        if self.scene:
+            self.scene.redraw()
 
     # ---------- lists ----------
     def fill_lists(self):
@@ -596,6 +964,9 @@ class BlueprintCleaner(Dialog):
         self.kinds.verticalScrollBar().setValue(sb[0])
         self.heights.verticalScrollBar().setValue(sb[1])
         self.canvas.update()
+        self.count_area()
+        if self.scene:
+            self.scene.sync()
 
     def undo(self):
         if self.st.back():
@@ -612,6 +983,10 @@ class BlueprintCleaner(Dialog):
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Z and e.modifiers() & Qt.ControlModifier:
             return self.undo()
+        if e.key() == Qt.Key_Delete and self.area:
+            return self.use_area(False)
+        if e.key() == Qt.Key_Escape and self.area:
+            return self.set_area(None)
         super().keyPressEvent(e)
 
     # ---------- saving ----------

@@ -2,7 +2,9 @@
 stand-in for unsaved edits), close it, answer the "Unsaved edits" prompt with Discard and exit the way the real app
 does. The test checks that the process then ends cleanly (exit code 0, no crash while Qt and Python shut down).
 
-usage: python -m tests.exit_driver SAVE_COPY|- [discard|clean] [3d]
+usage: python -m tests.exit_driver SAVE_COPY|- [discard|clean] [3d] [items] [blueprint]
+  3d: show the 3D view first; items: open the Items tool (its preview draws in a hidden window); blueprint: open and
+  close the blueprint clean-up window (a 3D view of its own)
 """
 import sys
 from types import SimpleNamespace
@@ -16,7 +18,7 @@ from gui import app as A
 def run():
     folder = None if sys.argv[1] == '-' else sys.argv[1]
     mode = sys.argv[2] if len(sys.argv) > 2 else 'discard'
-    with_3d = '3d' in sys.argv[3:]
+    with_3d, items, blueprint = (k in sys.argv[3:] for k in ('3d', 'items', 'blueprint'))
     asked = []
 
     def question(*a, **k):
@@ -40,7 +42,23 @@ def run():
         if with_3d and win.save is not None and hasattr(win.save, 'common') and 'Island Map' in win.pages:
             win.show_page('Island Map')
             QTimer.singleShot(800, lambda: win.pages['Island Map'].toggle_3d(True))
-        QTimer.singleShot(2500 if with_3d else 300, win.close)
+        if (items or blueprint) and 'Island Map' in win.pages:
+            win.show_page('Island Map')
+            page = win.pages['Island Map']
+
+            def clean():
+                import pokopia_blueprint as pbp
+                isl = page.isl()
+                bp = pbp.capture(isl, [o.handle for o in isl.objects[:40]], name='test')
+                QTimer.singleShot(1500, lambda: QApplication.activeModalWidget() and
+                                  QApplication.activeModalWidget().reject())
+                page.clean_blueprint(bp)
+                print('cleaned', flush=True)
+            if items:
+                QTimer.singleShot(1500, lambda: page.set_tool('place'))
+            if blueprint:
+                QTimer.singleShot(2500, clean)
+        QTimer.singleShot(6500 if items or blueprint else 2500 if with_3d else 300, win.close)
 
     QApplication.instance() or QApplication(sys.argv[:1])  # timers need the application first; main() reuses it
     QTimer.singleShot(1200, drive)

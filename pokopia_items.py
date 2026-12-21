@@ -172,6 +172,39 @@ def quest_only(item_id):
     return any(k in name for k in QUEST_ONLY)
 
 
+_NOTES = None
+
+
+def _notes():
+    global _NOTES
+    if _NOTES is None:
+        import json
+        try:
+            with open(os.path.join(ps.HERE, 'data', 'item_notes.json'), encoding='utf-8') as f:
+                j = json.load(f)
+            _NOTES = ({int(k): v for k, v in j['notes'].items()}, {int(k): tuple(v) for k, v in j['copies'].items()})
+        except (OSError, ValueError, KeyError):
+            _NOTES = ({}, {})
+        _NOTES += ({c: k for k, v in _NOTES[1].items() for c in v},)
+    return _NOTES
+
+
+def note(item_id):
+    """What tells an item from others with the same name ('Orange', 'Grows into: blue damp hedge', 'Carving 3 of 27'),
+    '' if nothing needs saying (data/item_notes.json, tools/build_item_notes.py)."""
+    return _notes()[0].get(item_id, '')
+
+
+def copies(item_id):
+    """The other items that are the same thing as this one (100 numbered trophies), for the first of them; else ()."""
+    return _notes()[1].get(item_id, ())
+
+
+def copy_of(item_id):
+    """The first item a true copy stands for, or None."""
+    return _notes()[2].get(item_id)
+
+
 def browsable_ids():
     """Every named item except the unnamed outfit/hairstyle entries."""
     return meta().ids
@@ -202,7 +235,7 @@ def paint_parts(item_id):
     """How many paint parts a dyeable item has (1-3, from its game model), None if not known, 0 if it can't be dyed."""
     if not dyeable(item_id):
         return 0
-    n = _PAINT[item_id]
+    n = _PAINT[item_id] & 15
     return n if 1 <= n <= 3 else None
 
 

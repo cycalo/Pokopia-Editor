@@ -135,20 +135,18 @@ class Blueprint:
         return out
 
 
-def capture(isl, handles, box=None, blocks=True, name=''):
-    """Blueprint of objects (handles) and, with `blocks`, everything built in the area (pokopia_island.built_cells). The area is
-    `box` (x0, z0, x1, z1) grown to hold the objects, or just the objects' footprints."""
+def capture(isl, handles, box=None, blocks=True, name='', ys=None):
+    """Blueprint of objects (handles) and, with `blocks`, everything built in the area (pokopia_island.built_cells):
+    in `box` (x0, z0, x1, z1), at heights `ys` (lowest, highest; None: all). Without a box the area is the objects'
+    footprints. An object reaching out of the box makes the blueprint bigger, but brings no blocks from there."""
     objs = [isl.by_handle[h] for h in handles if h in isl.by_handle]
     if box is None and not objs:
         raise pi.EditError('Select objects or drag a box first.')
-    if box is not None:
-        x0, z0, x1, z1 = box
-    else:
-        x0, z0, x1, z1 = objs[0].box
-    for o in objs:
-        bx0, bz0, bx1, bz1 = o.box
-        x0, z0, x1, z1 = min(x0, bx0), min(z0, bz0), max(x1, bx1), max(z1, bz1)
-    cells = isl.built_cells(x0, z0, x1, z1) if blocks else []
+    def around(rects):
+        return (min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects))
+    own = [o.box for o in objs]
+    x0, z0, x1, z1 = around(own + [box] if box is not None else own)
+    cells = isl.built_cells(*(box or (x0, z0, x1, z1)), *(ys or ())) if blocks else []
     if not objs and not cells:
         raise pi.EditError('Nothing to copy there: no objects and nothing built.')
     # the ground the build stands on: the most common height of the island's own ground in the area (blocks the

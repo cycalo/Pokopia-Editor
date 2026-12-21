@@ -3,10 +3,16 @@
 Bump this before building a release; the GitHub release tag should be v<VERSION>.
 Rewrite WHATS_NEW for each release: it is shown once, the first time that version is opened.
 WHATS_NEW_PAGE is the page its button opens (None for no button)."""
-VERSION = (1, 14, 2)
+VERSION = (1, 15, 0)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('1.15.0: Item colours', 'Island Map > Items (was Place): a 3D preview and a colour for every part · '
+                             'Repaint only recolours items already on the map'),
+    ('1.15.0: Exact area', 'Shift-drag a box in Select, then type its X, Y and Z or drag its handles, in 2D and 3D'),
+    ('1.15.0: Clean up in 3D', 'Blueprints, right-click, Clean up: click or drag to take parts away, right-click to put them back'),
+    ('1.15.0: More game models', '1,459 of the 1,466 items you can place show their 3D model (they are built once more, about 30 seconds)'),
+    ('1.15.0: Items told apart', 'Items with the same name say how they differ: colour, what they grow into · Paint is now called Blocks'),
     ('1.14.2: Resident Battle Stadium', 'New experimental mod (game 3.0.0): battles with your residents at the Pokémon Center counter (Y) · '
                                         'install it on the Mods page, then tick it in the game\'s Add-Ons'),
     ('1.14.1: Unlimited Storage Range', 'The crafting mod has a new name and does more: cooking and the 3D printer use all your storage too · '
@@ -20,8 +26,6 @@ WHATS_NEW = [
     ('1.14.0: Blueprint Clean up', 'Right-click a blueprint, Clean up: take away the parts the copy took by mistake, '
                                    'then save it or save it as a new one'),
     ('1.14.0: Replace in one sub area', 'Replace blocks asks which sub area (or all) and shows how many blocks change in each'),
-    ('1.14.0: Quest items hidden', 'Place hides kits and markers a quest uses once · tick Show quest-only items to see them'),
-    ('1.13.1: Habitat Dex', 'Habitat pages show their Pokémon instead of "?" · new Lock button takes Pokédex entries and '
-                            'habitats back to unknown'),
+    ('1.14.0: Quest items hidden', 'Items hides kits and markers a quest uses once · tick Show quest-only items to see them'),
 ]
-WHATS_NEW_PAGE = 'Mods'
+WHATS_NEW_PAGE = 'Island Map'

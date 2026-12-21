@@ -36,7 +36,7 @@ class CleanExitTests(unittest.TestCase):
 
     @unittest.skipUnless(SAVE and os.path.isdir(SAVE), 'set POKOPIA_TEST_SAVE to a save folder (a copy is used)')
     def test_discard_with_a_save(self):
-        for extra in ((), ('3d',)):
+        for extra in ((), ('3d',), ('items',), ('blueprint',), ('3d', 'items', 'blueprint')):
             with self.subTest(view=extra or '2d'), tempfile.TemporaryDirectory() as d:
                 copy = os.path.join(d, 'save')
                 shutil.copytree(SAVE, copy)

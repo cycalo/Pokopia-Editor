@@ -19,7 +19,7 @@ ENTRIES = {
     'quests_ridges': (1205, 1352), 'quests_wasteland': (1206, 1353), 'quests_other': (1207, 1354),
     'quests_skylands': (1210, 1357),
     'accessories': (None, 1), 'body_parts': (None, 2), 'accessory_kinds': (None, 4), 'models': (None, 1148),
-    'body_part_names': (None, 2449), 'habitat_items': (965, 1078),
+    'growth': (None, 554), 'reactions': (None, 37), 'body_part_names': (None, 2449), 'habitat_items': (965, 1078),
     'habitat_spawns': (966, 1079), 'habitat_groups': (998, 1112), 'habitat_group_names': (4628, 4897),
 }
 # item record: size and the places of the collection group, category and Expansion Pass bytes

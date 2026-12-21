@@ -20,6 +20,11 @@ vec3 painted(vec3 colour, float shade) {
 
 // dyed items: the paint mask splits the model into parts (pokopia_models.py); each painted part takes its colour
 vec3 paint(vec3 albedo) {
+    if (v_layer.y < 0.5 && v_paint1.a > 0.3 && v_paint1.a < 0.7) {
+        // a model without a mask (gui/models3d.py WHOLE): the paint covers all of it, the texture shades it
+        float lum = pow(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 1.0 / 2.2);
+        return painted(v_paint1.rgb, 0.55 + 0.5 * lum);
+    }
     if (v_layer.y < 0.5 || v_paint1.a + v_paint2.a + v_paint3.a < 0.5)
         return albedo;
     vec4 m = texture(modelTex, vec3(v_uv, v_layer.y));

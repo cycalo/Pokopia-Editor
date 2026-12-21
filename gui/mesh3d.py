@@ -508,6 +508,9 @@ def object_meshes(isl, zone, version=0, lib=None):
     boxes = bytearray()
     cards = []          # (x, y, z, w, h, item, mode)
     pack_box = struct.Struct('<6f4BI').pack
+    # the plate a blueprint or an item stands on (gui/preview3d.py): (x, y, z, width, height, depth, r, g, b)
+    for x, y, z, w, h, d, r, g, b in getattr(isl, 'plate', ()):
+        boxes += pack_box(x - ox, y, z - oz, w, h, d, r, g, b, 255, 0)
     models = {}
     for o in isl.objects:
         if (o.x >> 5, o.z >> 5) not in zone.chunks:

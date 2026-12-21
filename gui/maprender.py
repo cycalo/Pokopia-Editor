@@ -388,14 +388,11 @@ def paint_rgb(n):
 
 
 def object_rgb(o):
-    """Colour an object is drawn in: its paint when it has one, else the average of its icon. Building parts the
-    item table does not call dyeable take paint too (in game 2026-12-10: a red iron beam is red); kit roofs carry a
-    part 2 above 18 (0x180c), which no paint has, so those keep their own colour."""
-    p, p2, p3 = pi.unpack_paint(o.extra)
-    if p and (pi.dyeable(o.item) or (p2 <= 18 and p3 <= 18)):
-        c = paint_rgb(p)
-        if c:
-            return c
+    """Colour an object is drawn in: its paint when it has one (building parts too: in game 2026-12-10 a red iron beam
+    is red), else the average of its icon."""
+    c = paint_rgb(o.paint[0])
+    if c:
+        return c
     return look().item_color(o.item) if o.item else (150, 146, 140)
 
 
