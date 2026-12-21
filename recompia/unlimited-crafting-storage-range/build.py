@@ -1,5 +1,7 @@
 """Build Unlimited Storage Range for Recompia (a Modtopia code mod) into
-dist/recompia_unlimited_crafting_storage_range-<version>.pkmod (+ .sha256, + a .zip with the README).
+dist/recompia_unlimited_crafting_storage_range-<version>.pkmod (+ .sha256),
+and dist/recompia_unlimited_storage_range-<version>.zip with both and the README. The .pkmod and the mod id keep the mod's old name:
+the Modtopia hub finds releases and ratings by it, Recompia the player's settings.
 
 Usage:  py recompia\\unlimited-crafting-storage-range\\build.py [--zig PATH] [--clang PATH] [--full-zig PATH] [--ndk PATH]
 
@@ -202,7 +204,7 @@ def main():
     with open(out + '.sha256', 'w', encoding='ascii', newline='\n') as f:
         f.write(f'{sha}  {os.path.basename(out)}\n')
     # the download for people who want the README with it
-    with zipfile.ZipFile(os.path.join(DIST, out_name + '.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(os.path.join(DIST, out_name.replace('_crafting_', '_') + '.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(out, os.path.basename(out))
         z.write(out + '.sha256', os.path.basename(out) + '.sha256')
         z.write(os.path.join(HERE, 'README.md'), 'README.md')
