@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 DIST = os.path.join(REPO, 'dist')
 MOD_ID = 'battle_stadium'
-VERSION = '0.1.1'
+VERSION = '0.1.2'
 
 # name, main offset, the instruction there (game 3.0.0), what
 HOOKS = [

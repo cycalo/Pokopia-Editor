@@ -2,13 +2,14 @@
 
 The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Turn into any Pokémon in Pokopia. Use their abilities: flying Pokémon can fly, and Grow, Burn, Water and Generate Pokémon can use their ability. Works in co-op / Link Play: every player needs the mod installed.
 
-**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64, glibc 2.17 or newer); since 1.9.9 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android. Only the Windows build is tested in game so far.
+**Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64, glibc 2.17 or newer); since 1.9.9 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android. The Windows and Android builds are tested in game.
 
 ## Controls
 
 | Press | Does |
 |---|---|
 | **ZL + L3** (left stick click) or **F4** | Turn into the chosen Pokémon; press again to turn back (F4 since 1.7.18) |
+| **Be the Pokémon now** in the mod's settings | The same without any button: switch it on and leave the menu, answering **Yes** when it asks to save (1.9.11) |
 | **F3** or **ZL + R3** | Open the list of all Pokémon and forms: Up / Down move, Left / Right move by 10, L / R jump to the next letter, A or Enter chooses, B or Esc closes. In Ditto's Magnet Rise form ZL + R3 is the game's Adjust Attachment Method, so only F3 opens the list (1.9.7) |
 | **ZL + D-pad Left / Right** | Pick the previous / next Pokémon (A to Z). While transformed you change as soon as you stop flicking through. Not while you hold something to place: the game rotates it with them (1.7.1) |
 | **ZR** as a flying Pokémon | Take off; tap to rise a little, hold to keep rising faster |
@@ -29,19 +30,25 @@ Keyboard players can change the F3 and F4 keys, and set a key for "turn into" on
 
 ## Install
 
-1. Copy `recompia_play_as_pokemon-1.9.9.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
+1. Copy `recompia_play_as_pokemon-1.9.11.pkmod` into Recompia's `mods` folder (on Windows, next to `pkp.exe`), and remove an older version of it.
 2. Open `PokopiaLauncher.exe`, go to **Mods**, and allow the new mod's code when it asks.
-3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools`, 1.9.3 adds `undress` (game 3.0.0) and 1.9.4 to 1.9.9 add none, so each of those updates rebuilds once more. Then press **Play**.
+3. The first time these hook points are installed, the launcher rebuilds the game once before the next start (a few minutes). Updating from a version older than 1.5.0 rebuilds once more (1.5.0 added the hook point `motion_reset`); 1.6.0 added none; 1.7.0 adds `face`, `chair_use`, `bed_use` and `attach`, 1.7.1 adds `air_menu`, `flag_get`, `can_dive` and `drown`, 1.7.2 adds `place_motion`, 1.7.3 to 1.7.6 add none, 1.7.7 adds `emote` and `remote_motion`, 1.7.8 to 1.7.11 add none, 1.7.12 adds `air_act`, 1.7.13 adds `bag_motion`, 1.7.14 to 1.7.16 add none, 1.7.17 adds `swim_cond`, 1.7.18 to 1.9.1 add none, 1.9.2 adds `gfx_arena` and `gfx_pools`, 1.9.3 adds `undress` (game 3.0.0) and 1.9.4 to 1.9.11 add none, so each of those updates rebuilds once more. Then press **Play**.
 
-The game log (`pkp.log`) should show `play_as_pokemon 1.9.9 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
+The game log (`pkp.log`) should show `play_as_pokemon 1.9.11 started` and `[play_as_pokemon] ready: ZL + L3 or F4 turns into Cramorant and back, ...`.
 
 ### Android
 
-Needs Recompia 0.25.8 or newer. Untested on a phone so far.
+Needs Recompia 0.25.8 or newer. Tested on a phone (Snapdragon 8 Gen 2, Recompia 0.25.9), transforming included.
 
 1. Copy the `.pkmod` file into `Recompia/mods` on the phone.
 2. In the Recompia app open **Mods** and choose **Allow its code**.
 3. Choose **Set up again** when the page asks for it. Saves and shaders are kept.
+
+**ZL is the lower shoulder button, L2 on most controllers.** L (L1) opens the game's move wheel instead; the mod says so when you hold it (1.9.11).
+
+**No reaction to ZL (L2)?** Some controllers send L2 / R2 as plain buttons, which Recompia does not read. Set the triggers to analog in the device's controller settings, or transform without buttons: open the game's **Settings → Mods**, pick **Play as Pokemon**, switch on **Be the Pokémon now** and leave the menu, answering **Yes** when it asks to save.
+
+**The game stops right after start, with `lifted module sdk refused: null name` in `pkp.log`:** the game library built on the phone is damaged. No mod has started at that point. Choose **Set up again** with enough free storage and leave the app open until it is done.
 
 **Buttons on a phone:** the controls above need a controller or the on-screen buttons, which have ZL, ZR, L3 and R3. With the touch mode set to **Full** there are no such buttons: pick Auto or Hybrid.
 

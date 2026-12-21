@@ -2,20 +2,21 @@
 
 Pokémon battles with the residents you have befriended, for [Recompia](https://github.com/Dittobyte/Recompia), the PC port of Pokopia. Press **Y** at the front counter of a Pokémon Center: a stadium appears in the sky above the town and copies of your residents fight there. The real residents stay at home and lose nothing.
 
-**Game 3.0.0 only.** Tested on Windows. The Linux (x86-64 and ARM), Mac (Apple silicon) and Android versions are built but untested.
+**Game 3.0.0 only.** Tested on Windows and Android. The Linux (x86-64 and ARM) and Mac (Apple silicon) versions are built but untested.
 
 Playing in an emulator or on a Switch? Use the [emulator and SD card version](../../mods/resident-battle-stadium/README.md).
 
 ## Install
 
 1. Use a Recompia **newer than 0.25.9**: older ones work too, but show every menu as plain text.
-2. Copy `recompia_battle_stadium-0.1.1.pkmod` into Recompia's `mods` folder.
+2. Copy `recompia_battle_stadium-0.1.2.pkmod` into Recompia's `mods` folder.
 3. In the launcher open **Mods** and allow its code, then **Set up again** if it asks (a few minutes, once).
 
 ## How to play
 
 1. Go into a rebuilt Pokémon Center and stand at the front counter.
 2. Press **Y** (keyboard: the key the prompt shows). A is still the game's own.
+   - A message says where to go a few seconds after you start walking (0.1.2). Nothing else shows until you stand at the counter.
 3. Choose Singles or Doubles, the difficulty and your team. The last team is remembered.
 4. **Start**.
 

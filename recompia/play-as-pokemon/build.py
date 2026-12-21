@@ -24,7 +24,7 @@ LISTS = os.path.join(REPO, 'mods', 'play-as-pokemon')
 DIST = os.path.join(REPO, 'dist')
 
 MOD_ID = 'play_as_pokemon'
-VERSION = '1.9.9'
+VERSION = '1.9.11'   # 1.9.10 was the emulator version's
 ABILITIES = ['Grow', 'Burn', 'Water', 'Generate']   # the order of AB_* in play_as_pokemon.c
 ABILITY_AUTO = 'Auto (the Pokémon’s own)'
 # Which Pokemon have each ability. The game's own table agrees with all of it (2026-12-12: 3.0.0 LINKDATA 1186, 104-byte records, u8
@@ -242,6 +242,13 @@ def write_mod_toml(a_l, m_z, exp, launcher_2_0_1=False):
         'game = ["2.0.1", "3.0.0"]',
         'platforms = ["windows-x64", "linux-x64", "linux-arm64", "macos-arm64", "android-arm64"]   # the libraries in bin/',
         'affects = "gameplay"',
+        '',
+        '[[settings]]',
+        'key = "transformed"',
+        'type = "bool"',
+        'default = false',
+        'label = "Be the Pokémon now (as ZL + L3)"',
+        'description = "Works without any button: turn it on, leave the menu with Yes (save), and you are the Pokémon chosen below. Off turns you back. It is off again at every start."',
         '',
         '[[settings]]',
         'key = "list"',

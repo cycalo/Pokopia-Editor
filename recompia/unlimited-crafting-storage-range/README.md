@@ -14,7 +14,7 @@ Up to 1.2.1 this mod was called **Unlimited Crafting Storage Range**. The file n
 updates and settings carry over. There is an [emulator and SD card version](../../mods/unlimited-crafting-storage-range/README.md) too.
 
 **Game 3.0.0 and 2.0.1, with Recompia 0.25.4 or newer.** Recompia 0.25.0 to 0.25.3 can't load it on game 3.0.0: update Recompia first. Tested in game on 3.0.0. Windows and Linux (x86-64, glibc 2.17 or newer);
-since 1.2.1 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android, which are untested in game so far.
+since 1.2.1 also Linux on ARM (64-bit), Mac (Apple silicon, macOS 13 or newer) and Android. Tested in game on Windows and Android; the ARM Linux and Mac builds are untested so far.
 
 ## Install
 
@@ -31,7 +31,7 @@ It works together with Play as Pokemon.
 
 ### Android
 
-Needs Recompia 0.25.8 or newer. Untested on a phone so far.
+Needs Recompia 0.25.8 or newer. Tested on Android with 1.4.0.
 
 1. Copy the `.pkmod` file into `Recompia/mods` on the phone.
 2. In the Recompia app open **Mods** and choose **Allow its code**.

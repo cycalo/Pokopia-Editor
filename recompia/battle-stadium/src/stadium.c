@@ -203,6 +203,33 @@ static void forget(void) {              /* the world went away (a new game, the 
     press_a(0), hold_game(0), hide_ui(0);
 }
 
+#ifndef STADIUM_SWITCH
+/* 0.1.2: once a session, where the battles are: nothing else shows that the mod runs until the player stands at the counter. The log
+ * keeps the first time indoors and the first time at the counter. */
+static void help_tick(uint64_t P) {
+    static uint64_t at;                 /* 0: the player has not walked yet, 1: said */
+    static int in, counter;
+    static V3f was;
+    static float walked;                /* the player "can move" behind a loading screen too: so a few steps first */
+    V3f p;
+    if (!in && indoors()) in = 1, LOG("inside a building");
+    if (!counter && at_counter(P)) counter = 1, at = 1, LOG("at the counter: waiting for Y");
+    if (at == 1 || !in_field(P)) return;
+    if (!at) {
+        if (!char_pos(P, &p, NULL)) return;
+        float d = fabsf(p.x - was.x) + fabsf(p.z - was.z);
+        was = p;
+        if (g_held & (B_UP | B_DOWN | B_LEFT | B_RIGHT) && d < 100) walked += d;     /* a longer one is the game putting the player somewhere */
+        if (walked > 300) at = ms_now() + 7000;                                       /* after Play as Pokemon's own message */
+    }
+    else if (ms_now() >= at) {
+        at = 1;
+        if (!online() && H->notify) H->notify(M, "Battle Stadium: press Y at the front counter inside a Pokémon Center", 7.0);
+        LOG("the player walks: waiting for them at a Pokemon Center's counter");
+    }
+}
+#endif
+
 static void stage_tick(uint64_t P, float dt) {
     static int listed;
     char *a;
@@ -236,6 +263,9 @@ static void stage_tick(uint64_t P, float dt) {
 #endif
     switch (g_st) {
     case ST_OFF:
+#ifndef STADIUM_SWITCH
+        help_tick(P);
+#endif
         if (!at_counter(P)) { hold_game(0); break; }
         {   /* Y is the stadium's here, so that A still talks to whoever is at the counter */
             static const MtPad y = {.buttons = MT_PAD_Y};

@@ -49,7 +49,8 @@
 #include "forms.h"
 #include "layout.h"
 
-MT_DECLARE_MOD()
+/* The SDK header is 0.12's, for config_set (used only where the host has it); the rest needs 0.6, so older hosts still load the mod. */
+MT_EXPORT const uint32_t modtopia_api_version = 0u << 16 | 6;
 
 /* The Switch / emulator build fills two unused game functions; the first is full, so these helpers go to the second
    (build_emulator.py places .text2.* there). Nothing on Recompia. */
@@ -144,6 +145,8 @@ static uint32_t g_prev_buttons;
 static int g_prev_key_on, g_prev_key_off, g_prev_key_ability;
 #ifndef PAP_SWITCH
 static int g_prev_key_toggle;
+static _Atomic int g_switch;   /* 1.9.11: the setting "transformed" was changed by the player: 1 to off, 2 to on (0: no change waiting) */
+static int g_hello;            /* 1.9.11: how to transform was said (once a session) */
 #endif
 enum { PRESS_NONE, PRESS_ZR, PRESS_COMBO, PRESS_KEY };
 static int g_ab_press;   /* the ability button pressed this frame (buttons), used by abilities() */
@@ -151,6 +154,7 @@ static int g_ab_press;   /* the ability button pressed this frame (buttons), use
 #define REQUEST_GAP_MS   700   /* least time between two form requests */
 #define SETTLED_MS       250   /* how long the last form change must have been complete */
 #define REQUEST_MAX_MS  3000   /* a form change that never settles does not block the next one for longer */
+#define HELLO_WALK     300.0f  /* how to transform is said once the player walked this far, cm */
 #define CYCLE_PAUSE_MS   350   /* ZL + D-pad Left / Right: transform once the player stops flicking through the list */
 #define DROP_HOLD_MS     120   /* ZL + ZR held this long = drop (a shorter overlap is a change of direction) */
 #define LAND_STILL_MS     70   /* descending without losing height for this long = standing on something */
@@ -315,9 +319,13 @@ static void say_for(double seconds, const char *fmt, const char *a) {
     H->notify(M, t, seconds);
 }
 static void say(const char *fmt, const char *a) { say_for(2.5, fmt, a); }
-/* How to transform and turn back: ZL + L3, and the toggle key if one is set (F4 by default, 1.7.18) */
+/* How to transform and turn back: ZL + L3, and the toggle key if one is set (F4 by default, 1.7.18). On a phone the controllers
+   call ZL "L2", and there is no F4 (1.9.11: a player held L there, and nothing told them). */
 static const char *turn_keys(void) {
     static char b[48];
+#ifdef __ANDROID__
+    return "ZL (L2) + L3";
+#endif
     const char *k = H->config_string(M, "key_toggle");
     if (k && *k) snprintf(b, sizeof b, "ZL + L3 or %s", k);
     else snprintf(b, sizeof b, "ZL + L3");
@@ -800,7 +808,11 @@ static void read_settings(void) {
     atomic_store(&g_ability, kind);
 }
 static void on_config(MtMod *mod, const char *key, void *user) {
-    (void)mod, (void)key, (void)user;
+    (void)mod, (void)user;
+    if (key && !strcmp(key, "transformed")) {   /* not read_settings: it would undo the Pokemon picked while playing */
+        atomic_store(&g_switch, H->config_bool(M, "transformed") ? 2 : 1);
+        return;
+    }
     read_settings();
     atomic_store(&g_settings_changed, 1);   /* the player's next update applies it (game thread) */
 }
@@ -1086,6 +1098,55 @@ static int in_field(uint64_t P) {
     return mode != 1 && !busy[0] && !busy[1] && !busy[2] && !game_menu_open();
 }
 
+#ifndef PAP_SWITCH
+/* 1.9.11: the setting "transformed" does what ZL + L3 does, for a player whose controller has no ZL the game can read (Android: SDL
+   leaves L2 / R2 out when they are buttons, not analog triggers) or who plays with full touch. It is applied once the game's menu is
+   closed, and follows the other ways of transforming. Off again at every start, as the player starts as the human. */
+static void switch_tick(void) {
+    int now_on = atomic_load(&g_form) != 0;
+    if (atomic_load(&g_switch)) {
+        if (game_menu_open()) return;
+        int on = atomic_exchange(&g_switch, 0) == 2;
+        if (on != (g_want >= 0 ? g_want > 0 : now_on)) {
+            mt_logf(H, M, MT_LOG_INFO, "switched %s in the settings", on ? "on" : "off");
+            want(on ? selected() : 0, 0);
+        }
+        return;
+    }
+    if (g_want < 0 && MT_HOST_HAS(H, config_set) && H->config_set && !H->config_bool(M, "transformed") != !now_on)
+        H->config_set(M, "transformed", now_on ? "true" : "false");
+}
+/* 1.9.11: tells the player how to transform once they can move, and says so when they hold L instead of ZL. The log keeps the first
+   stick clicks without ZL and the first ZL, so that it shows whether the buttons arrive. */
+static void help_tick(uint64_t P, uint32_t b, uint32_t was) {
+    static int clicks, zl;
+    static uint64_t told;
+    uint64_t now = now_ms();
+    uint32_t click = b & ~was & (MT_PAD_LSTICK | MT_PAD_RSTICK);
+    if ((b & MT_PAD_ZL) && !zl) zl = 1, mt_logf(H, M, MT_LOG_INFO, "ZL pressed for the first time");
+    if (click && !(b & MT_PAD_ZL)) {
+        if (clicks < 5) clicks++, mt_logf(H, M, MT_LOG_INFO, "%s without ZL (buttons 0x%x): not for this mod", click & MT_PAD_LSTICK ? "L3" : "R3", (unsigned)b);
+        if ((b & MT_PAD_L) && now - told > 5000) told = now, say_for(5.0, "Play as Pokemon: that was L. Hold ZL (%s), then click the stick", "L2 / LT");
+    }
+    /* in_field is also true behind a loading screen, so the message waits until the player walked a few steps */
+    static float x0, z0, walked;
+    float x = 0, z = 0;
+    uint64_t T = r64(MAIN + ENTITY_TABLE), E = T ? r64(T + 0x58) : 0;   /* the player's own entity */
+    if (g_hello || !in_field(P) || !E || !rd(E + E_Y - 4, &x, 4) || !rd(E + E_Y + 4, &z, 4)) return;
+    float step = (x > x0 ? x - x0 : x0 - x) + (z > z0 ? z - z0 : z0 - z);
+    int stick = g_lx > WALK_STICK || g_lx < -WALK_STICK || g_ly > WALK_STICK || g_ly < -WALK_STICK;
+    x0 = x, z0 = z;
+    if (stick && step < 100.0f) walked += step;   /* a longer one is the game putting the player somewhere */
+    if (walked > HELLO_WALK) {
+        g_hello = 1;
+        char m[120];
+        snprintf(m, sizeof m, "%s turns you into %s", turn_keys(), form_name(selected()));
+        if (!atomic_load(&g_form)) say_for(6.0, "Play as Pokemon: %s", m);
+        mt_logf(H, M, MT_LOG_INFO, "the player walks: waiting for %s", turn_keys());
+    }
+}
+#endif
+
 static void buttons(uint64_t P) {
     MtPad pad;
     memset(&pad, 0, sizeof pad);
@@ -1103,6 +1164,9 @@ static void buttons(uint64_t P) {
     int key_toggle = 0;
 #endif
 
+#ifndef PAP_SWITCH
+    if (!g_menu) help_tick(P, b, was), switch_tick();
+#endif
     int kmenu = key_down("key_menu"), key_menu = kmenu && !g_prev_key_menu;
     g_prev_key_menu = kmenu;
     int kab = key_down("key_ability"), key_ability = kab && !g_prev_key_ability;
