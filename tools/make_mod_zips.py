@@ -1,4 +1,4 @@
-"""Build the standalone mod downloads for a release: dist/z-<Mod>-emulator-<version>.zip and dist/z-<Mod>-SD-card-<version>.zip
+"""Build the standalone mod downloads for a release: dist/z-<Mod>-emulator-<version>.zip and dist/z-<Mod>-Switch2-SD-card-<version>.zip
 (version from the mod's mod.json, written as three numbers, e.g. 1.5 -> 1.5.0).
 
 Usage:  py tools\\make_mod_zips.py
@@ -14,7 +14,7 @@ import pokopia_mods as pm
 DIST = os.path.join(HERE, 'dist')
 os.makedirs(DIST, exist_ok=True)
 for mod in pm.list_mods():
-    for layout, tag in (('emulator', 'emulator'), ('sd', 'SD-card')):
+    for layout, tag in (('emulator', 'emulator'), ('sd', 'Switch2-SD-card')):
         camel = ''.join(w[:1].upper() + w[1:] for w in mod.name.split())  # "Play as Pokemon" -> PlayAsPokemon
         with open(os.path.join(mod.folder, 'mod.json'), encoding='utf-8') as f:
             ver = str(json.load(f).get('version', '1.0'))

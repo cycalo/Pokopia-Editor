@@ -7,7 +7,9 @@ Pokémon battles with the residents you have befriended. Press **Y** at the fron
 ## Install
 
 - **Emulator (Eden, Yuzu and forks):** copy the `0400A3A01EE4C000` folder into the emulator's `load` folder (right-click the game → Open Mod Data Location), then tick **Resident Battle Stadium** in the game's Properties → Add-Ons.
-- **Switch with Atmosphère:** copy the `atmosphere` folder to the root of the SD card.
+- **Switch 2 with [kaiHEN](https://github.com/ouncebrew/kaihen) or [ns2jb-modloader](https://github.com/SebaaMG/ns2jb-modloader) (untested):** unzip onto the root of the SD card, start the loader, then the game. kaiHEN reads the `kaihen` folder, ns2jb-modloader the `ns2jb-modloader` folder. It holds two files, both are needed: `exefs_patches/Resident Battle Stadium/<build>.ips` and `contents/0400A3A01EE4C000/exefs/subsdk1`. [Steps and what to check](https://github.com/cycalo/Pokopia-Editor/blob/main/README.md#switch-2-sd-card).
+  An `atmosphere` folder does nothing: Atmosphère does not run on a Switch 2.
+- **Switch 1:** this mod does not work there.
 - **Recompia (PC port):** use `recompia_battle_stadium-0.1.2.pkmod` instead ([install steps](../../recompia/battle-stadium/README.md)).
 
 It works together with Play as Pokemon and Unlimited Storage Range.
@@ -53,11 +55,11 @@ It works together with Play as Pokemon and Unlimited Storage Range.
 ## Tested
 
 - In the game in an emulator (Eglantine, an Eden fork) on 3.0.0, handheld and docked: menus, singles and doubles, several battles in a row, the way home, with the other two mods on.
-- A real Switch was never tested.
+- A real Switch 2 was never tested. Version 0.1.0 could not work there: it expected `subsdk1` right behind the game's code, but a Switch 2 puts it somewhere else. 0.1.2 finds its place by itself (checked in a simulation with the distance measured on a real Switch 2).
 
 ## How it works
 
-Two files do it: `subsdk1` is the mod itself, a module that the system loads right behind the game's own. The small `.ips` sends the game there at 8 places in its code, and at the 18 places where it reads the controller.
+Two files do it: `subsdk1` is the mod itself, a module that the system loads beside the game's own. The small `.ips` sends the game there at 8 places in its code, and at the 18 places where it reads the controller. It does so through a table of addresses that the module fills in when it starts, so the module can be anywhere in memory; without the module the game runs as usual.
 
 | File | Does |
 |---|---|

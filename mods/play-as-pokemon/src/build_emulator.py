@@ -34,6 +34,7 @@ MAIN_TEXT = os.path.join(REPO, 're', 'build')   # main's code, unpatched, per ga
 #   1.5 ran like this in Eden (5 minutes, 2026-11-18). 1.7.14 to 1.7.19 had a third place, main+0x1B0B2E4: that is inside a static
 #   initialiser (its address is in main's .init_array), so the game ran the mod's code at start-up. Never use it. The build now checks
 #   that no cave is in .init_array.
+#   In 3.0.0 the last 0x140 bytes of the second (0x73F398 to 0x73F4D8) belong to Resident Battle Stadium (its build_emulator.py, STUBS).
 # ram: 0x1000 bytes behind main's own variables (they end at main+0x3D14B00 / 0x3E9DB00; the memory goes on to 0x3D20000 / 0x3EA0000).
 #   form, selected and the test slot (layout.h SLOT) are in the same spare memory.
 # hid: the game's nn::hid imports (PLT entries in main): GetNpadStyleSet, GetNpadState for FullKey, Handheld and JoyDual (the last
@@ -43,7 +44,7 @@ GAMES = {
                   caves=((0x6B32C0, 0x6B7A58), (0x6B8BA0, 0x6BD338)), ram=(0x3D15000, 0x3D16000), form=0x3D14C00,
                   hid=(0x27468A0, 0x27468B0, 0x27468C0, 0x27468D0)),
     '3.0.0': dict(build_id='24B7F2793553D9D274609FDD0DB4B90F032C50DB', text='main_text_300.bin', flags=['-DPAP_GAME_300'],
-                  caves=((0x735460, 0x739BF8), (0x73AD40, 0x73F4D8)), ram=(0x3E9F000, 0x3EA0000), form=0x3E9DC00,
+                  caves=((0x735460, 0x739BF8), (0x73AD40, 0x73F398)), ram=(0x3E9F000, 0x3EA0000), form=0x3E9DC00,
                   hid=(0x288CA20, 0x288CA30, 0x288CA40, 0x288CA50)),
 }
 CAVE_HEAD = bytes.fromhex('7f2303d5eb2bb86d')    # pacibsp; stp d11, d10, [sp, #-0x80]! (both, in both versions)

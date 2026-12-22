@@ -1,8 +1,8 @@
 /* The "host" of the emulator / Switch build of Resident Battle Stadium: what Modtopia does for the Recompia mod, done inside the game.
  *
- * The mod is a module of its own (subsdk1), which the system loads right behind the game's: the battle engine is far too big for the spare
- * room in main that the other mods use. A small patch of main (<build id>.ips) branches to it at the same places the Recompia mod hooks
- * (trampolines.S, written by build_emulator.py).
+ * The mod is a module of its own (subsdk1), which the system loads with the game's: the battle engine is far too big for the spare room in
+ * main that the other mods use. A small patch of main (<build id>.ips) goes through a table to it at the same places the Recompia mod hooks
+ * (trampolines.S, written by build_emulator.py); host_start fills the table in.
  *
  *   memory      plain loads and stores, after a look at whether the place is mapped
  *   guest call  a call with x0..x7 / v0..v7 from the MtCall and the mod's stack arguments
@@ -10,6 +10,8 @@
  *   picture     draw.c
  *   record      a text file on the SD card (an emulator's sdmc folder), through the system's own file service */
 #include "host.h"
+
+extern char module_head[] __attribute__((visibility("hidden")));      /* the first byte of this module (head.S) */
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -142,7 +144,7 @@ static MtHookCtx *g_calls_from;                     /* the player's update, the 
 static int h_call_guest(uint64_t fn, MtCall *c) {
     MemoryInfo m;
     if (!g_calls_from || fn & 3 || fn < 0x100000) return MT_ERR_STATE;
-    if (fn - main_base() >= MODULE_AT && (query(&m, fn) || !(m.permission & 4))) return MT_ERR_FAULT;
+    if (fn - main_base() >= MAIN_SIZE && (query(&m, fn) || !(m.permission & 4))) return MT_ERR_FAULT;
     return guest_call(fn, c, (const void *)g_calls_from->x[31], 128);
 }
 static MtEventFn g_frame_fn;
@@ -162,9 +164,7 @@ static const char *h_data_dir(MtMod *m) { (void)m; return ""; }
 
 /* ---------------------------------------------------------------- the controller */
 typedef struct { int64_t number; uint64_t buttons; int32_t lx, ly, rx, ry; uint32_t attributes; } NpadState;
-void real_pad_fullkey(NpadState *s, const uint32_t *id);        /* the game's imports (trampolines.S) */
-void real_pad_handheld(NpadState *s, const uint32_t *id);
-void real_pad_joydual(NpadState *s, const uint32_t *id);
+static void real_pad(uint64_t import, NpadState *s, const uint32_t *id) { ((void (*)(NpadState *, const uint32_t *))(main_base() + import))(s, id); }
 /* buttons and sticks of controller 1 and of the console in handheld mode, and when: one for each kind of controller the game asks about,
  * as only the kind in use has an answer */
 static _Atomic uint64_t g_pad_raw[6], g_pad_at[6];
@@ -186,9 +186,9 @@ static void pad_filter(NpadState *s, const uint32_t *id, int kind) {
     s->lx = stick(s->lx, a.lx), s->ly = stick(s->ly, a.ly), s->rx = stick(s->rx, a.rx), s->ry = stick(s->ry, a.ry);
     if (a.lx || a.ly) s->buttons |= (a.lx < -16000 ? 1u << 16 : 0) | (a.ly > 16000 ? 1u << 17 : 0) | (a.lx > 16000 ? 1u << 18 : 0) | (a.ly < -16000 ? 1u << 19 : 0);
 }
-void pad_fullkey(NpadState *s, const uint32_t *id) { real_pad_fullkey(s, id), pad_filter(s, id, 0); }
-void pad_handheld(NpadState *s, const uint32_t *id) { real_pad_handheld(s, id), pad_filter(s, id, 1); }
-void pad_joydual(NpadState *s, const uint32_t *id) { real_pad_joydual(s, id), pad_filter(s, id, 2); }
+void pad_fullkey(NpadState *s, const uint32_t *id) { real_pad(MAIN_PAD_FULLKEY, s, id), pad_filter(s, id, 0); }
+void pad_handheld(NpadState *s, const uint32_t *id) { real_pad(MAIN_PAD_HANDHELD, s, id), pad_filter(s, id, 1); }
+void pad_joydual(NpadState *s, const uint32_t *id) { real_pad(MAIN_PAD_JOYDUAL, s, id), pad_filter(s, id, 2); }
 static int h_pad_read(MtMod *m, int p, MtPad *out) {
     (void)m;
     memset(out, 0, sizeof *out);
@@ -297,4 +297,28 @@ int host_hook(int point, MtHookCtx *c) {
     c->x[31] = sp, g_calls_from = NULL;
     draw_frame();
     return MT_CONTINUE;
+}
+
+/* ---------------------------------------------------------------- the start: the game's loader (rtld) calls this before any code of main runs
+ * (DT_INIT). It looks for main in the process, the only code of that size with the patch in it, and gives its stubs the way here. With another
+ * version of the game, or without the patch, nothing happens. */
+uint64_t g_main;
+extern const uint64_t host_entries[HOOKS + 3];      /* trampolines.S */
+__attribute__((visibility("hidden"))) void host_start(void) {
+    for (uint64_t a = 0; a < 0x8000000000ull;) {
+        MemoryInfo m = {0};
+        if (query(&m, a) || !m.size) break;
+        if (m.permission == 5 && m.size == MAIN_CODE) {
+            const uint32_t *stub = (const uint32_t *)(m.at + MAIN_STUBS);
+            if (stub[0] == 0xA9BF47F0 && stub[4] == 0xD61F0200 && stub[5] == 0xA8C147F0) {
+                g_main = m.at;
+                for (int i = 0; i < HOOKS + 3; i++) atomic_store_explicit((_Atomic uint64_t *)(g_main + MAIN_TABLE) + i, host_entries[i], memory_order_release);
+                host_log("stadium: main at 0x%llx, this module at 0x%llx", (unsigned long long)g_main, (unsigned long long)module_head);
+                return;
+            }
+        }
+        if (m.at + m.size <= a) break;              /* the last one goes on to the end of the numbers */
+        a = m.at + m.size;
+    }
+    host_log("stadium: no patched game 3.0.0 here");
 }

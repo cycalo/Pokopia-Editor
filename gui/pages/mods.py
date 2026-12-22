@@ -12,7 +12,7 @@ from gui.pages.base import Page
 
 class ModsPage(Page):
     title, nav, glyph = 'Mods', 'Mods', T.G['layers']
-    subtitle = 'Game mods: install them into your emulator, or save them for an SD card.'
+    subtitle = 'Game mods: install them into your emulator, or save them for a Switch 2\'s SD card.'
     scrollable = True
 
     def build(self):
@@ -49,7 +49,7 @@ class ModsPage(Page):
             card.actions.addWidget(card.b_install)
             card.actions.addWidget(card.b_remove)
             card.actions.addWidget(W.button('', T.G['saveas'], lambda mod=mod: self.save_as(mod),
-                                            tip='Save the mod\'s files to a folder (for an SD card or another PC)'))
+                                            tip='Save the mod\'s files to a folder (for a Switch 2\'s SD card or another PC)'))
             card.pick = None
             if mod.choice:
                 card.pick = QComboBox()
@@ -301,4 +301,9 @@ class ModsPage(Page):
         except OSError as e:
             return self.app.toast(f'Could not save {mod.name}:\n{e}', 'err')
         self.refresh()
-        self.app.toast(f'Saved {len(written)} files to {d}.')
+        note = ''
+        if layout == 'sd':
+            note = '\nFor game mods on a Switch 2 with kaiHEN or ns2jb-modloader (untested).'
+            if mod.choice:
+                note += '\nThe Pokémon chosen here is not saved with it: pick one in the game with ZL + D-pad Left / Right.'
+        self.app.toast(f'Saved {len(written)} files to {d}.{note}')

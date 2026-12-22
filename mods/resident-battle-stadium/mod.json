@@ -1,7 +1,7 @@
 {
   "id": "resident-battle-stadium",
   "name": "Resident Battle Stadium",
-  "version": "0.1",
+  "version": "0.1.2",
   "status": "experimental",
   "summary": "Pokémon battles with your residents: singles or doubles, four difficulties, Life Coins for wins. Press Y at the front counter of a Pokémon Center.",
   "controls": [
@@ -9,7 +9,7 @@
   ],
   "known_issues": [
     "Game 3.0.0 only",
-    "SD card version not tested on a real Switch yet"
+    "SD card version is for a Switch 2 (kaiHEN or ns2jb-modloader), not tested on a real one yet"
   ],
   "game_update": "3.0.0",
   "title_id": "0400A3A01EE4C000",

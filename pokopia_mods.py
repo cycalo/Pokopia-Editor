@@ -1,6 +1,6 @@
 """Game mods shipped with Pokopia Editor (mods/<id>/mod.json + files/).
 
-Install into an emulator's load folder, remove again, or export in an emulator or SD-card (Atmosphère) layout.
+Install into an emulator's load folder, remove again, or export for an emulator or a Switch 2's SD card.
 Only files listed in a mod's manifest are ever written or deleted.
 """
 import json, os, sys
@@ -9,7 +9,10 @@ import pokopia_extras as px
 
 HERE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
 MODS_DIR = os.path.join(HERE, 'mods')
-LAYOUTS = {'emulator': 'Emulator (Eden, Yuzu and forks)', 'sd': 'Switch SD card (Atmosphère-style custom firmware)'}
+LAYOUTS = {'emulator': 'Emulator (Eden, Yuzu and forks)', 'sd': 'Switch 2 SD card (kaiHEN or ns2jb-modloader)'}
+# Pokopia is a Switch 2 game, and Atmosphère does not run on a Switch 2. These loaders do, and each reads only its own folder:
+# https://github.com/ouncebrew/kaihen/blob/main/layeredfs/README.md, https://github.com/SebaaMG/ns2jb-modloader
+SD_ROOTS = ('kaihen', 'ns2jb-modloader')
 
 
 class Mod:
@@ -109,17 +112,19 @@ class Mod:
             self.option = keep
         return None
 
-    def targets(self, root, layout='emulator'):
-        """Destination path for each file, below `root` (an emulator load folder, or an SD card / folder)."""
-        out = {}
-        for file in self.files:
-            kind, fn = file[0], self.file_name(file)
-            if layout == 'emulator':
-                out[file] = os.path.join(root, self.title_id, self.name, _folder(kind), fn)
-            elif kind == 'exefs':
-                out[file] = os.path.join(root, 'atmosphere', 'exefs_patches', self.name, fn)
-            else:
-                out[file] = os.path.join(root, 'atmosphere', 'contents', self.title_id, _folder(kind), fn)
+    def targets(self, load_dir):
+        """Destination path for each file, below an emulator's load folder."""
+        return {file: os.path.join(load_dir, self.title_id, self.name, _folder(file[0]), self.file_name(file)) for file in self.files}
+
+    def sd_targets(self, root):
+        """[(file, destination path)] below an SD card's root, once for each loader. No cheat files: neither loader has cheats."""
+        out = []
+        for loader in SD_ROOTS:
+            for file in self.files:
+                if file[0] == 'exefs':
+                    out.append((file, os.path.join(root, loader, 'exefs_patches', self.name, self.file_name(file))))
+                elif file[0] == 'module':
+                    out.append((file, os.path.join(root, loader, 'contents', self.title_id, 'exefs', self.file_name(file))))
         return out
 
     def old_targets(self, root, layout='emulator'):
@@ -130,8 +135,8 @@ class Mod:
                 kind, fn = file[0], self.file_name(file)
                 if layout == 'emulator':
                     out.append(os.path.join(root, self.title_id, name, kind, fn))
-                elif kind == 'exefs':  # on an SD card the cheat file path is shared, only the patch folder differs
-                    out.append(os.path.join(root, 'atmosphere', 'exefs_patches', name, fn))
+                elif kind == 'exefs':
+                    out += [os.path.join(root, loader, 'exefs_patches', name, fn) for loader in SD_ROOTS]
         return out
 
     def old_installed(self, root, layout='emulator'):
@@ -163,7 +168,7 @@ class Mod:
 
     def write(self, root, layout='emulator'):
         written = []
-        for file, dst in self.targets(root, layout).items():
+        for file, dst in (self.targets(root).items() if layout == 'emulator' else self.sd_targets(root)):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(dst, 'wb') as f:
                 f.write(self.content(file))

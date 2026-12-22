@@ -127,10 +127,28 @@ All three work together. Something wrong? [Tell us](https://github.com/cycalo/Po
 | Where you play | How |
 |---|---|
 | **Emulator** | Editor's **Mods** page → **Install**, restart the game, tick the mod in Properties → Add-Ons.<br>Or unzip `z-<Mod>-emulator-<version>.zip` into the emulator's `load` folder |
-| **Switch** (Atmosphère) | Unzip `z-<Mod>-SD-card-<version>.zip` to the SD card root (untested) |
+| **Switch 2** with kaiHEN or ns2jb-modloader | Unzip `z-<Mod>-Switch2-SD-card-<version>.zip` to the SD card root (untested): [steps](#switch-2-sd-card) |
 | **Recompia** 0.25.4+ | Copy `recompia_<mod>-<version>.pkmod` into Recompia's `mods` folder, then allow its code on the Mods page.<br>On Android, copy it into `Recompia/mods` by hand: the app has no mod browser yet |
 
 Every file is in the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Emulator versions are tested in Eglantine on 3.0.0. Recompia versions are tested on Windows and Android, and built for Linux and Mac.
+
+### Switch 2 SD card
+
+Not tested on a real console: [tell us](https://github.com/cycalo/Pokopia-Editor/issues) if it works for you. Modding a console can get it banned from online services.
+
+1. You need a jailbroken Switch 2 that runs [kaiHEN](https://github.com/ouncebrew/kaihen) or [ns2jb-modloader](https://github.com/SebaaMG/ns2jb-modloader). Follow their own setup steps.
+2. Close the game and unzip the mod to the root of the SD card. kaiHEN reads the `kaihen` folder, ns2jb-modloader the `ns2jb-modloader` folder; you can delete the other one.
+3. Start kaiHEN or ns2jb-modloader (again after every reboot), then the game.
+
+```
+kaihen/exefs_patches/<Mod>/<build>.ips
+kaihen/contents/0400A3A01EE4C000/exefs/subsdk1      (Resident Battle Stadium only)
+```
+
+- **Nothing happens on kaiHEN?** After starting the game, open `kaihen/layeredfs/status.txt` on the SD card: it says whether mods are on and which folder the game's mods came from.
+- **Atmosphère does not run on a Switch 2**, so files in an `atmosphere` folder do nothing. Our zips named `SD-card` (without `Switch2`) had that layout: delete those files and use the new zip.
+- **Cheat files don't work there.** Play as Pokemon starts as Cramorant; pick another with **ZL + D-pad Left / Right**.
+- **Switch 1:** these zips don't work there. Pokopia is a Switch 2 game and only runs on a Switch 1 through a converter, which loads the game its own way. [PKP2NX](https://github.com/jerbanpls/pkp2nx-rw) has Unlimited Storage Range built in: Settings → Mods → Crafting range.
 
 ### Play as Pokemon
 
@@ -152,7 +170,7 @@ Turn into any Pokémon and play as it. In co-op / Link Play every player needs t
 - Pokémon new in 3.0.0 (Delibird, Turtwig, Alcremie, ...) need 3.0.0.
 - Recompia: **F4** transforms, **F3** or **ZL + R3** opens the Pokémon list, **Walking speed** is in the mod's settings.
 - Android: **ZL** is **L2** on most controllers. No reaction to it? Switch on **Be the Pokémon now** in the mod's settings instead.
-- Without the editor you start as Ditto: [change the Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
+- Without the editor you start as Ditto (on a Switch 2 as Cramorant): [change the Pokémon](mods/play-as-pokemon/README-standalone.md#change-the-pokémon).
 
 [More details](mods/play-as-pokemon/)
 
@@ -165,7 +183,7 @@ Press **Y** at a Pokémon Center's front counter. A stadium appears in the sky a
 - Singles or Doubles, four difficulties, up to 400 Life Coins a win (first win of the day pays double).
 - In battle: **A** move · **X** switch · **Y** info · hold **B** to speed up · **+** give up.
 - Not in Link Play. The game doesn't save while you're in the stadium.
-- Recompia: menus need a Recompia newer than 0.25.9. A real Switch is untested.
+- Recompia: menus need a Recompia newer than 0.25.9. A real Switch 2 is untested.
 
 [More details](mods/resident-battle-stadium/) · [Rules](recompia/battle-stadium/README.md#rules)
 

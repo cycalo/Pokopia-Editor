@@ -10,7 +10,10 @@ enum {
     MAIN_PROCS = 0x3854B00, MAIN_PROCS_END = 0x3856300,   /* the game's table of NVN functions */
     MAIN_PAD_FULLKEY = 0x288CA30, MAIN_PAD_HANDHELD = 0x288CA40, MAIN_PAD_JOYDUAL = 0x288CA50,   /* its nn::hid::GetNpadState imports */
 };
-#define MODULE_AT 0x3FE0000                         /* this module, from main: main and the game's subsdk0 lie before it */
+#define MAIN_SIZE 0x3EA0000ull
+#define MAIN_CODE 0x2890000ull                      /* its code, whole pages */
+#define MAIN_STUBS 0x73F398                         /* what the patch added to main, and the table its stubs jump through (build_emulator.py) */
+#define MAIN_TABLE 0x3E9EF80
 
 /* Registers at a hook point, as trampolines.S leaves them */
 struct MtHookCtx {
@@ -19,8 +22,8 @@ struct MtHookCtx {
 };
 _Static_assert(offsetof(struct MtHookCtx, nzcv) == 0x100 && offsetof(struct MtHookCtx, v) == 0x110, "trampolines.S");
 
-extern char module_head[];                          /* the first byte of this module */
-static inline uint64_t main_base(void) { return (uint64_t)module_head - MODULE_AT; }
+extern uint64_t g_main __attribute__((visibility("hidden")));      /* where main is (host_start); how far from this module differs between systems */
+static inline uint64_t main_base(void) { return g_main; }
 
 void host_log(const char *fmt, ...);
 uint64_t host_us(void);

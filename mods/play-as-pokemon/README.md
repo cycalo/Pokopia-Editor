@@ -101,7 +101,7 @@ The easiest way is the Pokopia Editor's **Mods** page, which installs it straigh
 Without the editor, download a ready-made zip from the [latest release](https://github.com/cycalo/Pokopia-Editor/releases/latest). Each zip includes a short README ([README-standalone.md](README-standalone.md)) that explains how to install it and change the Pokémon.
 
 - **`z-PlayAsPokemon-emulator-<version>.zip`**: unzip into your emulator's `load` folder
-- **`z-PlayAsPokemon-SD-card-<version>.zip`**: unzip onto the root of the SD card
+- **`z-PlayAsPokemon-Switch2-SD-card-<version>.zip`**: unzip onto the root of a Switch 2's SD card
 
 To copy the files by hand instead, use these paths.
 
@@ -119,13 +119,13 @@ Keep **Enable GDB Stub** off, and use the combos only once you're in the world, 
 ### Recompia (PC)
 Recompia runs the game natively, so it can't use the IPS and cheat files. Use `recompia_play_as_pokemon-1.9.11.pkmod` instead: copy it into Recompia's `mods` folder and allow it in the launcher's Mods page. It has the same buttons, plus a list of every Pokémon on F3 or ZL + R3. The Pokémon can also be picked in the mod's settings (launcher or F1 in game). See [recompia/play-as-pokemon/README.md](../../recompia/play-as-pokemon/README.md).
 
-### Console with custom firmware (untested)
+### Switch 2 with kaiHEN or ns2jb-modloader (untested)
 ```
-atmosphere/exefs_patches/Play as Pokemon/<build>.ips
-atmosphere/contents/0400A3A01EE4C000/cheats/<first 16 digits>.txt
+kaihen/exefs_patches/Play as Pokemon/<build>.ips             (kaiHEN)
+ns2jb-modloader/exefs_patches/Play as Pokemon/<build>.ips    (ns2jb-modloader)
 ```
 
-This is untested; earlier versions ran in an emulator only. A stock console can't load patches or cheats, and modding a console can get it banned from online services.
+[Steps and what to check](../../README.md#switch-2-sd-card). Neither has cheats, so there is no cheat file: you start as Cramorant and pick another Pokémon with ZL + D-pad Left / Right. Never run on a real console. A stock console can't load mods, and modding a console can get it banned from online services. Files in an `atmosphere` folder (zips before December 22, 2026) do nothing: Atmosphère does not run on a Switch 2.
 
 ## How it works
 The game identifies every character, including you, by a character number: your human form is 1, Ditto is 70, Piplup is 114. `pokemon.json` lists the number for each Pokémon.

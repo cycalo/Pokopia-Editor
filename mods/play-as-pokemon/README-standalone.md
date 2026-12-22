@@ -7,7 +7,9 @@ Works on **game 3.0.0** and **2.0.x (update 655360)**. The files for both are in
 ## Install
 
 - **Emulator:** unzip into your emulator's `load` folder. Then right-click Pokopia, open **Properties → Add-Ons**, and tick **Play as Pokemon**.
-- **Switch with custom firmware:** unzip onto the root of the SD card (untested).
+- **Switch 2 with [kaiHEN](https://github.com/ouncebrew/kaihen) or [ns2jb-modloader](https://github.com/SebaaMG/ns2jb-modloader) (untested):** unzip onto the root of the SD card, start the loader, then the game. kaiHEN reads the `kaihen` folder, ns2jb-modloader the `ns2jb-modloader` folder. [Steps and what to check](https://github.com/cycalo/Pokopia-Editor/blob/main/README.md#switch-2-sd-card).
+  An `atmosphere` folder does nothing: Atmosphère does not run on a Switch 2.
+- **Switch 1:** this mod does not work there.
 
 ## Buttons
 
@@ -35,7 +37,9 @@ Talking to a Pokémon turns you back into your character for the conversation; w
 
 While playing, ZL + D-pad Left / Right go through every Pokémon from A to Z. If you are already transformed, you change as soon as you stop.
 
-You start as **Ditto**. To start as a different Pokémon:
+**On a Switch 2** you start as Cramorant and the steps below do not apply (its loaders have no cheats): use ZL + D-pad Left / Right.
+
+On an emulator you start as **Ditto**. To start as a different Pokémon:
 
 1. Open the file for your game in Notepad: `24B7F2793553D9D2.txt` for game 3.0.0, `76A489F3BD3642FA.txt` for 2.0.x. It is in the `cheats` folder you unzipped.
 2. Near the top, find the line that starts with `020F0000`. On game 3.0.0 it is:

@@ -13,6 +13,8 @@ WHATS_NEW = [
     ('1.15.0: Clean up in 3D', 'Blueprints, right-click, Clean up: click or drag to take parts away, right-click to put them back'),
     ('1.15.0: More game models', '1,459 of the 1,466 items you can place show their 3D model (they are built once more, about 30 seconds)'),
     ('1.15.0: Items told apart', 'Items with the same name say how they differ: colour, what they grow into · Paint is now called Blocks'),
+    ('1.15.0: Mods on a Switch 2', 'The SD card layout is now for kaiHEN and ns2jb-modloader (untested on a console); '
+                                   'the old one was for Atmosphère, which a Switch 2 cannot run'),
     ('1.14.2: Resident Battle Stadium', 'New experimental mod (game 3.0.0): battles with your residents at the Pokémon Center counter (Y) · '
                                         'install it on the Mods page, then tick it in the game\'s Add-Ons'),
     ('1.14.1: Unlimited Storage Range', 'The crafting mod has a new name and does more: cooking and the 3D printer use all your storage too · '
