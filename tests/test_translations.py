@@ -29,7 +29,7 @@ class TranslationTests(unittest.TestCase):
         for code in CODES:
             for src, dst in ct.load(os.path.join(ct.LANG, code + '.json'))['strings'].items():
                 if src != 'date':
-                    extra = set(re.findall(r'\{\d+\}', dst)) - set(re.findall(r'\{\d+\}', src))
+                    extra = set(re.findall(r'\{\d+\}', re.sub(r'\{(\d+)\|[^{}]*\}', r'{\1}', dst))) - set(re.findall(r'\{\d+\}', src))
                     self.assertFalse(extra, f'{code}: {src}')
 
     def test_english_is_untouched(self):
@@ -57,6 +57,32 @@ class TranslationTests(unittest.TestCase):
             self.assertEqual(i18n.tr(src), want, src)
         self.assertEqual(i18n.tr('Back', 'button'), '上一步')
         self.assertEqual(i18n.tr('Back'), '背部')
+
+    def test_plural_forms(self):
+        for code, want in {
+            'es': {'1 unsaved edit': '1 cambio sin guardar', '3 unsaved edits': '3 cambios sin guardar'},
+            'fr': {'0 blocks': '0 bloc', '1 block': '1 bloc', '1,234 blocks': '1,234 blocs'},
+            'ru': {'1 block': '1 блок', '3 blocks': '3 блока', '11 blocks': '11 блоков', '21 blocks': '21 блок',
+                   '1,112 blocks': '1,112 блоков'},
+            'ja': {'3 unsaved edits': '未保存の変更 3 件'},
+        }.items():
+            i18n.set_language(code)
+            for src, text in want.items():
+                self.assertEqual(i18n.tr(src), text, code)
+
+    def test_plural_forms_are_complete(self):
+        for code in CODES:
+            forms = {'ru': 3}.get(code, 2)
+            for src, dst in ct.load(os.path.join(ct.LANG, code + '.json'))['strings'].items():
+                for number, words in re.findall(r'\{(\d+)\|([^{}]*)\}', dst):
+                    self.assertIn('{%s}' % number, src, f'{code}: {src}')
+                    self.assertEqual(len(words.split('|')), forms, f'{code}: {src}')
+
+    def test_a_translation_is_not_translated_again(self):
+        i18n.set_language('es')
+        text = i18n.tr('netting')
+        self.assertEqual(i18n.tr(i18n.tr('3 blocks')), '3 bloques')
+        self.assertNotEqual(text, 'netting')
 
     def test_names_and_paths_stay(self):
         i18n.set_language('zh-Hans')
@@ -91,10 +117,10 @@ class TranslationTests(unittest.TestCase):
             page.drag = {'carry': carry} if carry else None
             page.update_hint()
         self.assertGreater(len(hints), 80)
-        keys = re.compile(r'Esc|Ctrl\+[A-Z]|Shift|PgUp|PgDn')
         for code in CODES:
             i18n.set_language(code)
-            self.assertEqual([h for h in hints if re.search('[A-Za-z]{2}', keys.sub('', i18n.tr(h)))], [], code)
+            left = {part for h in hints for part in h.split('  ·  ') if part in i18n.tr(h).split('  ·  ')}
+            self.assertEqual(left, set(), code)
 
     def test_qt_classes_translate(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')

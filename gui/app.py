@@ -257,7 +257,7 @@ class App(QMainWindow):
                 lay.addWidget(W.hline())
                 lay.addSpacing(6)
             else:
-                cap = W.label(i18n.tr(section, 'section').upper(), 'caps')
+                cap = W.label(i18n.Raw(i18n.tr(section, 'section').upper()), 'caps')
                 cap.setContentsMargins(12, 10, 0, 4)
                 lay.addWidget(cap)
             for cls in classes:
@@ -339,7 +339,7 @@ class App(QMainWindow):
         tcol = QVBoxLayout()
         tcol.setSpacing(0)
         self.h_title = W.label('', 'h1')
-        self.h_sub = W.label('', 'muted')
+        self.h_sub = W.ElidedLabel('muted')
         tcol.addWidget(self.h_title)
         tcol.addWidget(self.h_sub)
         lay.addLayout(tcol, 1)

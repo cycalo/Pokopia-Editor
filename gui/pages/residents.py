@@ -211,7 +211,7 @@ class ResidentsPage(Page):
         h.setHighlightSections(False)
         h.setSectionResizeMode(QHeaderView.Interactive)
         for i, w in enumerate((180, 190, 96, 84, 150, 112)):
-            tv.setColumnWidth(i, w)
+            tv.setColumnWidth(i, max(w, h.sectionSizeHint(i)))      # some languages need more for the heading
         h.setSectionResizeMode(1, QHeaderView.Stretch)
         h.setMinimumSectionSize(60)
         tv.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

@@ -5753,7 +5753,8 @@ class MapPage(Page):
         self._paste_img = None
         if cut and self.selection:
             self.sel_action('delete', label=f'Cut {bp.describe()}')
-        self.app.toast(f'{"Cut" if cut else "Copied"}: {bp.describe()}. Ctrl+V to paste, on any island.', 'info')
+        self.app.toast(f'Cut: {bp.describe()}. Ctrl+V to paste, on any island.' if cut else
+                       f'Copied: {bp.describe()}. Ctrl+V to paste, on any island.', 'info')
 
     def paste_clip(self):
         if not self.clip:

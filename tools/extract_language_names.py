@@ -32,7 +32,8 @@ def rows(t, stride):
         rel = struct.unpack_from('<I', t, at)[0] if at + 4 <= len(t) else 0
         end = t.find(b'\0', at + rel) if rel and at + rel < len(t) else -1
         try:
-            out.append(t[at + rel:end].decode('utf-8').strip() if end >= 0 else '')
+            text = t[at + rel:end].decode('utf-8').strip() if end >= 0 else ''
+            out.append(re.sub('<([^<>:$]+):[^<>:]+>', r'\1', text))     # Japanese: kanji without their readings
         except UnicodeDecodeError:
             out.append('')
     return out

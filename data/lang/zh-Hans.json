@@ -2050,8 +2050,6 @@
   "Rock-solid": "岩石般的男人",
   "Black Belt": "空手道王",
   "(|mark": "（",
-  "The editor in Chinese, with the game's own names · pick a language with the globe button at the top": "编辑器支持中文，并使用游戏的官方名称 · 用顶部的地球按钮选择语言",
-  "1.15.0: 简体中文 / 繁體中文": "1.15.0：简体中文 / 繁體中文",
   "{0} (block)": "{0}（方块）",
   "block": "方块",
   "No edits": "没有修改",
@@ -2069,6 +2067,14 @@
   "Double-click": "双击",
   "3D settings": "3D 设置",
   "2D map / 3D view": "2D 地图 / 3D 视图",
-  "loading": "加载中"
+  "loading": "加载中",
+  "1.15.0: More languages": "1.15.0：更多语言",
+  "The editor in 11 languages, most with the game's own names · pick yours with the globe button at the top": "编辑器支持 11 种语言，大多使用游戏的官方名称 · 用顶部的地球按钮选择你的语言",
+  "Cut: {0}. Ctrl+V to paste, on any island.": "已剪切：{0}。按 Ctrl+V 粘贴，任何岛屿均可。",
+  "Copied: {0}. Ctrl+V to paste, on any island.": "已复制：{0}。按 Ctrl+V 粘贴，任何岛屿均可。",
+  "north": "北",
+  "south": "南",
+  "east": "东",
+  "west": "西"
  }
 }

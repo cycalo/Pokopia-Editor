@@ -73,7 +73,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 🧩 | **Mods** | Install game mods: Play as Pokemon, Resident Battle Stadium, Unlimited Storage Range |
 | 🔧 | **Advanced** | Raw save flags and other values that aren't checked yet. Locked until you unlock it |
 
-**Language**: the globe button at the top. English, 简体中文 (Simplified Chinese) and 繁體中文 (Traditional Chinese); the first start follows your system. [Add another one](CONTRIBUTING.md#translations).
+**Language**: the globe button at the top. English, Deutsch, Español, Français, Italiano, 日本語, 한국어, Português (Brasil), Русский, 简体中文 and 繁體中文; the first start follows your system. Pokémon, items and habitats have the game's own names (in English for Portuguese and Russian, which the game does not have). Wrong or odd text? [Tell us](https://github.com/cycalo/Pokopia-Editor/issues), no native speakers have checked them yet. [Add another one](CONTRIBUTING.md#translations).
 
 Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folders, and help are on the **Settings** page (bottom of the sidebar, `Ctrl+,`).
 

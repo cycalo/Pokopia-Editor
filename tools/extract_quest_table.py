@@ -64,6 +64,11 @@ def lines(name):
         return f.read().replace('\r', '').split('\n')
 
 
+def plain(s):
+    """Japanese text without the readings of its kanji, <置:お>."""
+    return re.sub('<([^<>:$;]+):[^<>]+>', r'\1', s)
+
+
 class Titles:
     def __init__(self, romfs):
         self.req = read_entry(romfs, rt.entry(romfs, 'request_titles'))
@@ -75,12 +80,12 @@ class Titles:
     def item(self, i, plural):
         row = struct.unpack_from('<H', self.items[i], 34)[0]
         field = HEADER + row * 32 + (8 if plural else 0)
-        return text_at(self.names, field) if row and struct.unpack_from('<I', self.names, field)[0] else ''
+        return plain(text_at(self.names, field)) if row and struct.unpack_from('<I', self.names, field)[0] else ''
 
     def title(self, row):
         if not 0 < row < struct.unpack_from('<I', self.req)[0]:
             return ''
-        raw = text_at(self.req, HEADER + row * 8)
+        raw = plain(text_at(self.req, HEADER + row * 8))
         out, cap, plural = '', False, False
         for tag, word in re.findall(r'<([^<>]*)>|([^<]+)', raw):
             if word:

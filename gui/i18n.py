@@ -9,7 +9,8 @@ data/lang/names/<code>.json  {"English": "name in the game"}: items, Pokémon, h
                              (tools/extract_language_names.py)
 
 A string may hold placeholders, `{0} unsaved edit{1}`: they match any text, and what they matched is translated too.
-Leave out or reorder them in the translation as needed (the {1} above is the plural s). A new language is a new file:
+Leave out or reorder them in the translation as needed (the {1} above is the plural s); `{0|cambio|cambios}` picks the
+form that goes with the number {0}. A new language is a new file:
 it shows up in the header's language menu by itself. `tools/check_translations.py` lists what a file still misses.
 """
 import html
@@ -23,10 +24,16 @@ LANG_DIR = os.path.join(getattr(sys, '_MEIPASS', None) or os.path.dirname(os.pat
 ENGLISH = 'en'
 # code: (Qt's own translations for Yes / No / Cancel..., font families for its letters)
 QT = {'zh-Hans': ('zh_CN', ('Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', 'WenQuanYi Micro Hei')),
-      'zh-Hant': ('zh_TW', ('Microsoft JhengHei UI', 'PingFang TC', 'Noto Sans CJK TC', 'WenQuanYi Micro Hei'))}
+      'zh-Hant': ('zh_TW', ('Microsoft JhengHei UI', 'PingFang TC', 'Noto Sans CJK TC', 'WenQuanYi Micro Hei')),
+      'ja': ('ja', ('Yu Gothic UI', 'Meiryo UI', 'Hiragino Sans', 'Noto Sans CJK JP')),
+      'ko': ('ko', ('Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans CJK KR')), 'pt': ('pt_BR', ())}
+# which of a text's plural forms goes with a number, "{0} {0|bloque|bloques}"; the others: 1, or not
+PLURAL = {'fr': lambda n: n >= 2, 'pt': lambda n: n >= 2,
+          'ru': lambda n: 2 if n % 1 or n % 10 not in (1, 2, 3, 4) or n % 100 in (11, 12, 13, 14) else n % 10 != 1}
 
 LANG = ENGLISH
 _exact, _lower, _templates, _cache = {}, {}, [], {}
+_shown = set()       # translations handed out: a widget may hand them in again, and they are not English
 _misses = None      # a set while a test collects texts that have no translation
 _translator = None
 _installed = False
@@ -90,7 +97,7 @@ def set_language(code):
     """Load a language; an unknown one means English. Texts already on screen stay until the window is built again."""
     global LANG
     LANG = code if code in {c for c, _ in available()} else ENGLISH
-    _exact.clear(), _lower.clear(), _templates.clear(), _cache.clear()
+    _exact.clear(), _lower.clear(), _templates.clear(), _cache.clear(), _shown.clear()
     if LANG != ENGLISH:
         strings = _read(os.path.join(LANG_DIR, LANG + '.json')).get('strings', {})
         _exact.update(_read(os.path.join(LANG_DIR, 'names', LANG + '.json')))
@@ -166,22 +173,27 @@ def tr(s, context=None):
     if LANG == ENGLISH or type(s) is not str or not s:
         return s
     if context and f'{s}|{context}' in _exact:
-        return _exact[f'{s}|{context}']
+        return Raw(_exact[f'{s}|{context}'])
     hit = _cache.get(s)
     if hit is None:
         if len(_cache) > 60000:
             _cache.clear()
-        hit = _find(s) or s
+        hit = s if s in _shown and not _one(s) else _find(s) or s
         if hit != s:
             hit = re.sub(' +（', '（', re.sub('([。！？]) +', r'\1', hit))     # full-width marks bring their own space
         if _misses is not None and re.search('[A-Za-z]{3}', hit):
             _misses.add((s, hit))
         _cache[s] = hit
+        _shown.add(hit)
     return hit
 
 
 def _one(s):
-    return _exact.get(s) or _lower.get(s.lower())
+    t = _exact.get(s)
+    if t:
+        return t
+    t = _lower.get(s.lower())
+    return t.upper() if t and len(s) > 3 and s.isupper() else t         # "SAVE" from the word "Save"
 
 
 def _find(s, depth=0):
@@ -209,6 +221,8 @@ def _find(s, depth=0):
             if m:
                 groups = _word_split(rx, src, m) if '} {' in src else m.groups()
                 got = {k: _find(v, depth + 1) or v for k, v in zip(keys, groups)}
+                if '|' in dst:
+                    dst = re.sub(r'\{(\d+)\|([^{}]*)\}', lambda g: _plural(got.get(int(g[1]), ''), g[2].split('|')), dst)
                 return re.sub(r'\{(\d+)\}', lambda g: got.get(int(g[1]), ''), dst)
     if _WRAPPED.fullmatch(s):
         t = _find(s[1:-1], depth + 1)
@@ -261,6 +275,15 @@ def _find(s, depth=0):
             if t:
                 return t
     return None
+
+
+def _plural(number, forms):
+    """The form of a word that goes with a number, as in "1,234"."""
+    try:
+        n = float(number.replace(',', ''))
+    except ValueError:
+        n = 2
+    return forms[min(int(PLURAL.get(LANG, lambda n: n != 1)(n)), len(forms) - 1)]
 
 
 def _mark(s):

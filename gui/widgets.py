@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsDropShadowEffec
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QProgressBar, QPushButton, QSizePolicy,
                                QVBoxLayout, QWidget, QWidgetItem, QStyle)
 
-from gui import theme as T
+from gui import i18n, theme as T
 
 
 # ---------------------------------------------------------------- small helpers
@@ -24,6 +24,31 @@ def label(text='', role=None, wrap=False, sel=False):
     if sel:
         w.setTextInteractionFlags(Qt.TextSelectableByMouse)
     return w
+
+
+class ElidedLabel(QLabel):
+    """One line that gives way: it ends in ... when the space is short, and the tooltip has all of it."""
+
+    def __init__(self, role=None):
+        super().__init__()
+        if role:
+            self.setProperty('role', role)
+        self.full = ''
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Maximum)
+
+    def setText(self, text):
+        self.full = i18n.tr(text)
+        self.fit()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit()
+
+    def fit(self):
+        full = i18n.Raw(self.full)
+        shown = self.fontMetrics().elidedText(full, Qt.ElideRight, self.width())
+        super().setText(i18n.Raw(shown))
+        self.setToolTip(full if shown != self.full else '')
 
 
 def bullet_text(lines):
