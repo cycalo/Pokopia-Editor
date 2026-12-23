@@ -5,10 +5,11 @@ from PySide6.QtGui import QColor, QDrag, QFont, QFontMetrics, QPainter, QPainter
 from PySide6.QtWidgets import QApplication, QSizePolicy, QWidget
 
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 
 
 def _elide2(text, fm, w):
+    text = i18n.tr(text)
     if fm.horizontalAdvance(text) <= w:
         return [text]
     words = text.split(' ')
@@ -16,7 +17,7 @@ def _elide2(text, fm, w):
         a = ' '.join(words[:n])
         if fm.horizontalAdvance(a) <= w:
             return [a, fm.elidedText(' '.join(words[n:]), Qt.ElideRight, w)]
-    return [fm.elidedText(text, Qt.ElideRight, w)]
+    return i18n.break_anywhere(text, fm, w) or [fm.elidedText(text, Qt.ElideRight, w)]
 
 
 def paint_tag(p, x, y, tag, right=False):

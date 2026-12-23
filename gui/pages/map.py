@@ -38,7 +38,7 @@ from gui import boxsel
 from gui import mapbar as mb
 from gui import mapfind as mf
 from gui import mesh3d as m3
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.pages.base import Page
 
@@ -3182,11 +3182,11 @@ class MapPage(Page):
         have = set()
         if self.view_data:
             have = {h.type for h in self.view_data.isl.habitats}
-        for key, r in sorted(self.recipes.items(), key=lambda kv: kv[1]['name'].lower()):
+        for key, r in sorted(self.recipes.items(), key=lambda kv: i18n.sort_key(kv[1]['name'])):
             needs = self.recipe_needs(r)
             if not self.knows('habitat', r.get('type')):
                 continue
-            if q and q not in r['name'].lower() and not any(q in n.lower() for n in needs):
+            if q and q not in i18n.hay(r['name']) and not any(q in i18n.hay(n) for n in needs):
                 continue
             item = next((p['item'] for p in r['parts'] if p['kind'] == 'item'), 0)
             mark = '  ✓' if r.get('type') in have else ''
@@ -3360,7 +3360,7 @@ class MapPage(Page):
         sel, n = None, 0
         for item, var, (w, h, d) in items:
             name, note = ps.item_name(item), pit.note(item)
-            if q and not all(t in f'{name} {note}'.lower() for t in q.split()) \
+            if q and not all(t in f'{i18n.hay(name)} {i18n.hay(note or "")}' for t in q.split()) \
                     or cat and pit.catalogue_category(item) != cat:
                 continue
             n += 1
@@ -3447,7 +3447,7 @@ class MapPage(Page):
                     out.append((item, var, (max(1, w), max(1, h), max(1, d))))
             # by the catalogue's categories, then by name
             order = {k: n for n, (k, _) in enumerate(pit.CATALOGUE)}
-            out.sort(key=lambda t: (order[pit.catalogue_category(t[0])], ps.item_name(t[0]).lower()))
+            out.sort(key=lambda t: (order[pit.catalogue_category(t[0])], i18n.sort_key(ps.item_name(t[0]))))
             self._placeable = out
         return self._placeable
 
@@ -3588,10 +3588,10 @@ class MapPage(Page):
         self.block_grid.blockSignals(True)
         self.block_grid.clear()
         sel = None
-        rows = sorted(pi.paintable_blocks(), key=lambda t: (t[2], ps.item_name(t[1]).lower()))
+        rows = sorted(pi.paintable_blocks(), key=lambda t: (t[2], i18n.sort_key(ps.item_name(t[1]))))
         for bid, item, kind in rows:
             name = ps.item_name(item)
-            if q and q not in name.lower() or not self.knows('item', item):
+            if q and q not in i18n.hay(name) or not self.knows('item', item):
                 continue
             it = QListWidgetItem(QIcon(self.app.assets.item(item, 36)), '')
             it.setData(Qt.UserRole, bid)
@@ -6442,7 +6442,7 @@ class MapPage(Page):
         text = self.tip_text(hit) if hit is not None and pos is not None and self.tip_wanted() else None
         if not text:
             return self.hide_tip()
-        if text != self.tip.text():
+        if i18n.tr(text) != self.tip.text():
             self.tip.setText(text)
             self.tip.adjustSize()
         host = self.tip.parentWidget()

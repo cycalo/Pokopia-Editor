@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import (QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout,
                                QWidget)
 
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 
 
@@ -330,7 +330,7 @@ class TourCard(QFrame):
         lay.addWidget(self.bar)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 8, 0)
-        self.back = W.button('Back', flat=True)
+        self.back = W.button(i18n.tr('Back', 'button'), flat=True)
         self.next = W.button('Next', accent=True)
         for b in (self.back, self.next):
             b.setFocusPolicy(Qt.NoFocus)
@@ -439,7 +439,7 @@ class Tour3D(QObject):
                  rows=[dict(keys=['W', 'A', 'S', 'D'], text='Fly around'),
                        dict(keys=['Q', 'E'], text='Down and up'),
                        dict(keys=['Shift'], text='Hold to go faster'),
-                       dict(keys=['Home'], text='See the whole area')],
+                       dict(keys=[i18n.Raw('Home')], text='See the whole area')],
                  check=flew, targets=lambda: [pg.views], setup=lambda: pg.view3d and pg.view3d.setFocus()),
             dict(title='Look at a spot',
                  rows=[dict(mouse='L', act='Double-click', text='Fly to whatever you double-click')],
@@ -512,7 +512,7 @@ class Tour3D(QObject):
         c.set_rows(st['rows'])
         c.set_status('Try it' if st.get('check') else '')
         c.set_progress(self.i + 1, len(self.steps))
-        c.back.setText('Back')
+        c.back.setText(i18n.tr('Back', 'button'))
         c.back.setVisible(self.i > 0)
         last = self.i == len(self.steps) - 1
         c.next.setText('Finish' if last else 'Next')

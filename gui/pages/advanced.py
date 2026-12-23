@@ -3,7 +3,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QSizePolicy, QSpinBox, QToolTip, QVBoxLayout, QWidget
 
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.pages.base import Page
 
@@ -327,8 +327,8 @@ class AdvancedPage(Page):
             ids += list(range(ps.FLAG_UNUSED_FROM, ps.FLAG_COUNT))
         q = self.flag_q.text().strip().lower()
         if q:
-            ids = [i for i in ids if q == str(i) or q in ps.FLAG_INFO.get(i, ('', '', ''))[0].lower()
-                   or q in FlagList.group_of(i).lower()]
+            ids = [i for i in ids if q == str(i) or q in i18n.hay(ps.FLAG_INFO.get(i, ('', '', ''))[0])
+                   or q in i18n.hay(FlagList.group_of(i))]
         total_on = sum(1 for i in range(1, ps.FLAG_COUNT) if c and c.get_flag(i))
         self.flag_sum.setText(f'{total_on} of {ps.FLAG_COUNT - 1} on  ·  {len(ps.FLAG_INFO)} described' if c else '')
         self.flags.set_ids(ids if c else [])

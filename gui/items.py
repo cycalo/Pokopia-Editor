@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QListView, QStyle, 
 
 import pokopia_items as pi
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.tiles import paint_tag
 
@@ -86,7 +86,7 @@ class ItemModel(QAbstractListModel):
             return None
         i = self.ids[idx.row()]
         if role == Qt.DisplayRole:
-            return ps.item_name(i)
+            return i18n.tr(ps.item_name(i))
         if role == ID_ROLE:
             return i
         if role == Qt.ToolTipRole:
@@ -196,6 +196,7 @@ class ItemDelegate(QStyledItemDelegate):
 
     @staticmethod
     def _two_lines(text, fm, w):
+        text = i18n.tr(text)
         if fm.horizontalAdvance(text) <= w:
             return [text]
         words, first = text.split(' '), ''
@@ -205,7 +206,7 @@ class ItemDelegate(QStyledItemDelegate):
                 first = cand
                 rest = ' '.join(words[n:])
                 return [first, fm.elidedText(rest, Qt.ElideRight, w)] if rest else [first]
-        return [fm.elidedText(text, Qt.ElideRight, w)]
+        return i18n.break_anywhere(text, fm, w) or [fm.elidedText(text, Qt.ElideRight, w)]
 
 
 class ItemView(QListView):
@@ -470,17 +471,17 @@ class ItemBrowser(QWidget):
                 continue
             if q:
                 if q.isdigit():
-                    if str(i) != q and q not in ps.ITEM_NAMES[i].lower():
+                    if str(i) != q and q not in i18n.hay(ps.ITEM_NAMES[i]):
                         continue
-                elif q not in ps.ITEM_NAMES[i].lower():
+                elif q not in i18n.hay(ps.ITEM_NAMES[i]):
                     continue
             if self.dedupe and not q.isdigit() and not pi.is_first_of_name(i):
                 continue
             ids.append(i)
         if self.sort == 'name':
-            ids.sort(key=lambda i: (ps.ITEM_NAMES[i].lower(), i))
+            ids.sort(key=lambda i: (i18n.sort_key(ps.ITEM_NAMES[i]), i))
         elif self.sort == 'cat':
-            ids.sort(key=lambda i: (pi.CAT_INDEX[pi.category(i)], ps.ITEM_NAMES[i].lower(), i))
+            ids.sort(key=lambda i: (pi.CAT_INDEX[pi.category(i)], i18n.sort_key(ps.ITEM_NAMES[i]), i))
         self.model.set_ids(ids)
         self.count.setText(f'{len(ids):,} items')
         self.empty.setVisible(not ids)

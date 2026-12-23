@@ -4,7 +4,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGridLayout, QHBoxLayo
                                QProgressBar, QSpinBox, QVBoxLayout, QWidget)
 
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.pages.base import Page
 
@@ -216,7 +216,7 @@ class CollectionPage(Page):
         self.list.clear()
         for i, name in c.entries(kind):
             st = c.collection_state(kind, i)
-            if (self.missing.isChecked() and st == 2) or (text and text not in name.lower()):
+            if (self.missing.isChecked() and st == 2) or (text and text not in i18n.hay(name)):
                 continue
             num = f'#{i:03}  ' if kind in ('dex', 'habitat') else ''
             status = fname if st == 2 else pname if st == 1 else '—'

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QListWidg
                                QStyle, QStyledItemDelegate, QVBoxLayout)
 
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.pages.base import Page
 
@@ -49,7 +49,7 @@ class QuestDelegate(QStyledItemDelegate):
         if d[0] == HEAD:
             p.setFont(T.font(8.5, QFont.DemiBold))
             p.setPen(T.c('muted'))
-            p.drawText(r.adjusted(12, 0, -12, -4), Qt.AlignLeft | Qt.AlignBottom, d[1].upper())
+            p.drawText(r.adjusted(12, 0, -12, -4), Qt.AlignLeft | Qt.AlignBottom, i18n.tr(d[1]).upper())
             p.drawText(r.adjusted(12, 0, -12, -4), Qt.AlignRight | Qt.AlignBottom, d[2])
             p.restore()
             return
@@ -310,8 +310,8 @@ class QuestsPage(Page):
             return True
         if text.lstrip('#') == str(q):
             return True
-        hay = ' '.join((ps.quest_name(q), ps.quest_area(q), ps.quest_type(q), ps.quest_summary(q),
-                        ' '.join(ps.describe_effect(k, v) for k, v in ps.quest_effects(q) if k != 'other'))).lower()
+        hay = i18n.hay(' '.join((ps.quest_name(q), ps.quest_area(q), ps.quest_type(q), ps.quest_summary(q),
+                        ' '.join(ps.describe_effect(k, v) for k, v in ps.quest_effects(q) if k != 'other'))))
         return all(w in hay for w in text.split())
 
     def fill(self):

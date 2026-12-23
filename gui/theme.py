@@ -3,6 +3,8 @@ import ctypes, json, os, sys
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap, QGuiApplication
 
+from gui import i18n
+
 PALETTES = {
     'dark': dict(
         bg='#0e161f', side='#111c27', card='#16212d', card2='#1c2937', line='#26364a', line2='#31445c',
@@ -77,7 +79,8 @@ def mix(a, b, t):
 
 
 def font(size=10, weight=QFont.Normal, display=False):
-    f = QFont(DISPLAY_FONT if display else UI_FONT)
+    f = QFont()
+    f.setFamilies([DISPLAY_FONT if display else UI_FONT, *i18n.font_families()])
     f.setPointSizeF(size)
     f.setWeight(weight)
     return f
@@ -169,8 +172,9 @@ def arrow_files():
 def stylesheet():
     p = P
     arrows = arrow_files()
+    more = ''.join(f', "{f}"' for f in i18n.font_families())     # Chinese letters and the like
     return f"""
-* {{ font-family: "{UI_FONT}", "{UI_FALLBACK}"; font-size: 10pt; color: {p['text']}; outline: none; }}
+* {{ font-family: "{UI_FONT}", "{UI_FALLBACK}"{more}; font-size: 10pt; color: {p['text']}; outline: none; }}
 QMainWindow, QDialog, #Root {{ background: {p['bg']}; }}
 QWidget#Page, QWidget#PageInner, QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QStackedWidget {{ background: transparent; }}
@@ -183,10 +187,10 @@ QFrame#ClickCard:hover {{ background: {p['tilehi']}; border-color: {p['line2']};
 QFrame#SubCard {{ background: {p['card2']}; border: 1px solid {p['line']}; border-radius: 10px; }}
 QFrame#Hero {{ border-radius: 16px; border: 1px solid {p['line']}; }}
 QLabel {{ background: transparent; }}
-QLabel[role="h1"] {{ font-family: "{DISPLAY_FONT}"; font-size: 19pt; font-weight: 700; }}
-QLabel[role="h2"] {{ font-family: "{DISPLAY_FONT}"; font-size: 12.5pt; font-weight: 650; }}
+QLabel[role="h1"] {{ font-family: "{DISPLAY_FONT}"{more}; font-size: 19pt; font-weight: 700; }}
+QLabel[role="h2"] {{ font-family: "{DISPLAY_FONT}"{more}; font-size: 12.5pt; font-weight: 650; }}
 QLabel[role="h3"] {{ font-size: 10.5pt; font-weight: 600; }}
-QLabel[role="big"] {{ font-family: "{DISPLAY_FONT}"; font-size: 21pt; font-weight: 700; }}
+QLabel[role="big"] {{ font-family: "{DISPLAY_FONT}"{more}; font-size: 21pt; font-weight: 700; }}
 QLabel[role="muted"] {{ color: {p['muted']}; }}
 QLabel[role="small"] {{ color: {p['muted']}; font-size: 8.5pt; }}
 QLabel[role="caps"] {{ color: {p['muted']}; font-size: 8pt; font-weight: 700; }}

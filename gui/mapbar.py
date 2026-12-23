@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QGridLayout, QLabel, QListWidg
 import pokopia_island as pi
 import pokopia_items as pit
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.dialogs import Dialog
 
@@ -261,7 +261,7 @@ class ReplaceDialog(Dialog):
         if key == 'src':
             return [(b, kinds[b], f'{n:,} here') for b, n in self.counts.most_common()
                     if b in kinds and self.isl.cls_table[b] == pi.C_SOLID]
-        return [(b, it, '') for b, it, _ in sorted(pi.paintable_blocks(), key=lambda t: (t[2], ps.item_name(t[1]).lower()))
+        return [(b, it, '') for b, it, _ in sorted(pi.paintable_blocks(), key=lambda t: (t[2], i18n.sort_key(ps.item_name(t[1]))))
                 if self.page.knows('item', it) and self.isl.cls_table[b] == pi.C_SOLID]
 
     def fill(self, key):
@@ -272,7 +272,7 @@ class ReplaceDialog(Dialog):
         sel = None
         for b, item, note in self.rows(key):
             name = ps.item_name(item)
-            if text and text not in name.lower():
+            if text and text not in i18n.hay(name):
                 continue
             it = QListWidgetItem(QIcon(self.app.assets.item(item, 36)), '')
             it.setData(Qt.UserRole, b)

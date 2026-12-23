@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QButtonGroup, QVBoxLayout
 
 import pokopia_extras as px
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.pages.base import Page
 
@@ -24,6 +24,7 @@ class SettingsPage(Page):
 
         look = W.Card('Appearance', None, T.G['brush'])
         self.theme_btns = self._choice(look, 'THEME', (('dark', 'Dark'), ('light', 'Light')), a.set_theme)
+        self.lang_btns = self._choice(look, 'LANGUAGE', [(c, i18n.Raw(name)) for c, name in i18n.available()], a.set_language)
         self.side = W.ToggleRow('Narrow sidebar', 'Icons only  ·  Ctrl+B anywhere')
         self.side.toggle.toggled.connect(lambda on: on != bool(a.settings.get('sidebar_compact')) and a.toggle_sidebar())
         look.body.addWidget(self.side)
@@ -102,6 +103,7 @@ class SettingsPage(Page):
     def refresh(self):
         a = self.app
         self.theme_btns[T.NAME].setChecked(True)
+        self.lang_btns[i18n.LANG].setChecked(True)
         self.side.toggle.set_quiet(bool(a.settings.get('sidebar_compact')))
         self.upd.toggle.set_quiet(a.settings.get('check_updates', True))
         self.backups.setText(ps.default_backup_root())

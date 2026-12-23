@@ -6,14 +6,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QGridLayout, QHBoxL
                                QVBoxLayout, QWidget)
 
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.dialogs import Dialog
 from gui.pages.base import Page
 from gui.tiles import IconTile, paint_tag
 
 COLS = ['Pokémon', 'Friendship', 'Thank points', 'Gift level', 'Home', 'First met']
-KEYS = [lambda v: v['name'].lower(), lambda v: v['friendship'], lambda v: v['thank_points'],
+KEYS = [lambda v: i18n.sort_key(v['name']), lambda v: v['friendship'], lambda v: v['thank_points'],
         lambda v: v['present_level'], lambda v: v['home_area_name'] or '~', lambda v: v['met'] or datetime.datetime.min]
 
 
@@ -46,7 +46,7 @@ class ResidentModel(QAbstractTableModel):
 
     def headerData(self, s, o, role=Qt.DisplayRole):
         if o == Qt.Horizontal and role == Qt.DisplayRole:
-            return COLS[s].upper()
+            return i18n.tr(COLS[s]).upper()
         if o == Qt.Horizontal and role == Qt.TextAlignmentRole:
             return int(Qt.AlignLeft | Qt.AlignVCenter)
         return None
@@ -62,16 +62,16 @@ class ResidentModel(QAbstractTableModel):
             if col == 3:
                 return str(v['present_level']) + ('  🎁' if v['waiting_present'] else '')
             if col == 4:
-                return v['home_area_name'] or 'No home yet'
+                return i18n.tr(v['home_area_name'] or 'No home yet')
             if col == 5:
-                return v['met'].strftime('%d %b %Y') if v['met'] else 'From the start'
+                return i18n.tr(v['met'].strftime('%d %b %Y') if v['met'] else 'From the start')
         if role == Qt.ForegroundRole:
             if (col == 4 and not v['home_area_name']) or (col == 5 and not v['met']):
                 return T.c('muted')
         if role == Qt.ToolTipRole and col == 0 and ps.villager_tag(v['index']):
-            return ps.TAG_LONG[ps.villager_tag(v['index'])] + ' Pokémon'
+            return i18n.tr(ps.TAG_LONG[ps.villager_tag(v['index'])] + ' Pokémon')
         if role == Qt.ToolTipRole and col == 3 and v['waiting_present']:
-            return 'A gift is waiting'
+            return i18n.tr('A gift is waiting')
         return None
 
 
@@ -151,6 +151,7 @@ class AccessoryPicker(Dialog):
             it = QListWidgetItem(QIcon(app.assets.item(ps.ACCESSORIES[n][0], 56) if n else blank),
                                  ps.accessory_name(n) if n else 'Nothing')
             it.setData(Qt.UserRole, n)
+            it.setData(Qt.UserRole + 1, i18n.hay(ps.accessory_name(n) if n else 'Nothing'))
             lw.addItem(it)
             if n == current:
                 lw.setCurrentItem(it)
@@ -163,7 +164,7 @@ class AccessoryPicker(Dialog):
         t = text.strip().lower()
         for i in range(self.list.count()):
             it = self.list.item(i)
-            it.setHidden(bool(t) and t not in it.text().lower())
+            it.setHidden(bool(t) and t not in it.data(Qt.UserRole + 1))
 
     def pick(self, it):
         self.choice = it.data(Qt.UserRole)
@@ -324,7 +325,7 @@ class ResidentsPage(Page):
         rows = []
         for i in c.villagers():
             v = c.get_villager(i)
-            if q and q not in v['name'].lower():
+            if q and q not in i18n.hay(v['name']):
                 continue
             if isl == -1 and v['home_type']:
                 continue

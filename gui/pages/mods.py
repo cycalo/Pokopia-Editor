@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QComboBox, QCompleter, QFileDialog, QInputDialog, 
 
 import pokopia_live as pl
 import pokopia_mods as pm
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.pages.base import Page
 
@@ -53,10 +53,11 @@ class ModsPage(Page):
             card.pick = None
             if mod.choice:
                 card.pick = QComboBox()
-                card.pick.addItems(list(mod.options))
-                card.pick.setCurrentText(mod.option)
+                for o in mod.options:
+                    card.pick.addItem(o, o)      # shown in the editor's language, kept in English
+                card.pick.setCurrentIndex(card.pick.findData(mod.option))
                 card.pick.setMinimumWidth(190)
-                card.pick.currentTextChanged.connect(lambda text, mod=mod: self.pick_option(mod, text))
+                card.pick.currentIndexChanged.connect(lambda i, mod=mod, box=card.pick: self.pick_option(mod, box.itemData(i)))
                 row = W.hbox(W.label(mod.choice['label'] + ':'), card.pick, None)
                 card.body.addLayout(row)
             for issue in m.get('known_issues', []):
@@ -122,15 +123,15 @@ class ModsPage(Page):
         card.live.setEditable(True)
         card.live.setInsertPolicy(QComboBox.NoInsert)
         card.live.addItems(names)
-        comp = QCompleter(names, card.live)
+        comp = QCompleter([i18n.tr(n) for n in names], card.live)
         comp.setCaseSensitivity(Qt.CaseInsensitive)
         comp.setFilterMode(Qt.MatchContains)
         card.live.setCompleter(comp)
         card.live.setMinimumWidth(190)
         last = self.app.settings.get('live_pokemon')
-        card.live.setCurrentText(last if last in mod.numbers else
-                                 mod.option if mod.option in mod.numbers else
-                                 'Ditto' if 'Ditto' in mod.numbers else names[0])
+        card.live.setCurrentIndex(names.index(last if last in mod.numbers else
+                                              mod.option if mod.option in mod.numbers else
+                                              'Ditto' if 'Ditto' in mod.numbers else names[0]))
         card.live.lineEdit().returnPressed.connect(lambda mod=mod, card=card: self.live_transform(mod, card))
         card.live_state = W.label('', 'small', wrap=True)
         card.body.addLayout(W.hbox(
@@ -148,7 +149,7 @@ class ModsPage(Page):
             card.exp.setMinimumWidth(190)
             last = self.app.settings.get('live_experimental')
             if last in mod.experimental:
-                card.exp.setCurrentText(last)
+                card.exp.setCurrentIndex(list(mod.experimental).index(last))
             card.exp_state = W.label('', 'small', wrap=True)
             card.body.addLayout(W.hbox(
                 card.exp,
@@ -173,7 +174,7 @@ class ModsPage(Page):
         box, state, table, key = ((card.exp, card.exp_state, mod.experimental, 'live_experimental') if experimental
                                   else (card.live, card.live_state, mod.numbers, 'live_pokemon'))
         name = box.currentText().strip()
-        match = next((n for n in table if n.lower() == name.lower()), None)
+        match = next((n for n in table if name.lower() in i18n.hay(n).split('\n')), None)
         try:
             if not back and match is None:
                 raise pl.LiveError(f'"{name}" is not in the list.')
@@ -190,7 +191,7 @@ class ModsPage(Page):
             state.setText(str(e))
             return
         if match is not None:
-            box.setCurrentText(match)
+            box.setCurrentIndex(list(table).index(match))
             if self.app.settings.get(key) != match:
                 self.app.settings[key] = match
                 self.app.write_settings()
@@ -248,7 +249,7 @@ class ModsPage(Page):
                 if have:
                     card.mod.option = have
                     card.pick.blockSignals(True)
-                    card.pick.setCurrentText(have)
+                    card.pick.setCurrentIndex(card.pick.findData(have))
                     card.pick.blockSignals(False)
             st = card.mod.status(d) if d else 'missing'
             old = bool(d and card.mod.old_installed(d))

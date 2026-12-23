@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QFrame, QGraphicsItem, QHBoxLayout, QListWidget, Q
 import pokopia_extras as px
 import pokopia_island as pi
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 
 VEIL, VEIL_BURIED = 208, 120        # how dark the map gets around matches, and over matches under the surface
@@ -52,7 +52,7 @@ class Match:
 def search(page, text):
     """[Match] for a name or part of one, on the island shown (in 3D: the area shown)."""
     isl, q = page.isl(), text.strip().casefold()
-    if not isl or len(q) < 2:
+    if not isl or not i18n.long_enough(q):
         return []
     chunks = page.shown_chunks()
     here = (lambda x, z: True) if chunks is None else (lambda x, z: (x >> 5, z >> 5) in chunks)
@@ -62,7 +62,7 @@ def search(page, text):
         name = names.get(o.item)
         if name is None:
             name = names[o.item] = ps.item_name(o.item) if o.item else ''
-        if name and q in name.casefold() and here(o.x, o.z):
+        if name and q in i18n.hay(name) and here(o.x, o.z):
             m = found.setdefault(('item', name), Match('item', name, o.item))
             m.n += 1
             m.handles.append(o.handle)
@@ -70,23 +70,23 @@ def search(page, text):
         if pi.block_kind(bid) == pi.K_NONE or isl.cls_table[bid] not in (pi.C_SOLID, pi.C_LIQUID):
             continue
         name = pi.block_name(bid)
-        if q in name.casefold():
+        if q in i18n.hay(name):
             m = found.setdefault(('block', name), Match('block', name, pi.block_item(bid)))
             m.n += n
             m.bids.append(bid)
     for h in isl.habitats:
-        if q in h.name.casefold() and here(h.min[0], h.min[2]):
+        if q in i18n.hay(h.name) and here(h.min[0], h.min[2]):
             m = found.setdefault(('habitat', h.name), Match('habitat', h.name))
             m.n += 1
             m.spots.append(((h.min[0] + h.max[0]) // 2, (h.min[2] + h.max[2]) // 2, h.min[1]))
     if page.c:
         for i, name, x, y, z in px.homes_on(page.c, page.area):
-            if q in name.casefold() and here(x, z):
+            if q in i18n.hay(name) and here(x, z):
                 m = found.setdefault(('resident', name), Match('resident', name, i))
                 m.n += 1
                 m.spots.append((x, z, y))
     order = {'resident': 0, 'item': 1, 'block': 2, 'habitat': 3}
-    return sorted(found.values(), key=lambda m: (not m.name.casefold().startswith(q), order[m.kind], m.name.casefold()))
+    return sorted(found.values(), key=lambda m: (not any(n.startswith(q) for n in i18n.hay(m.name).split('\n')), order[m.kind], i18n.sort_key(m.name)))
 
 
 class FindPanel(QFrame):
@@ -134,7 +134,7 @@ class FindPanel(QFrame):
 
     # ---------- searching ----------
     def typed(self, text):
-        if len(text.strip()) < 2:
+        if not i18n.long_enough(text.strip()):
             self.timer.stop()
             return self.clear()
         self.timer.start()

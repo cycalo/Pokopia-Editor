@@ -73,6 +73,8 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | 🧩 | **Mods** | Install game mods: Play as Pokemon, Resident Battle Stadium, Unlimited Storage Range |
 | 🔧 | **Advanced** | Raw save flags and other values that aren't checked yet. Locked until you unlock it |
 
+**Language**: the globe button at the top. English, 简体中文 (Simplified Chinese) and 繁體中文 (Traditional Chinese); the first start follows your system. [Add another one](CONTRIBUTING.md#translations).
+
 Theme, narrow sidebar (`Ctrl+B`), update checks, the backup and game-file folders, and help are on the **Settings** page (bottom of the sidebar, `Ctrl+,`).
 
 <table>

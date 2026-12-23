@@ -863,14 +863,16 @@ class CommonSave:
         self.data[a:a + 5], self.data[b:b + 5] = rb, ra
 
     def sort_main(self, by_name=False):
-        """Pack the main bag to the front, ordered by item ID or name. The second bar is left alone."""
+        """Pack the main bag to the front, ordered by item ID or name. The second bar is left alone.
+        `by_name`: True, or a function that gives a name's sort key."""
         recs = []
         for i in range(INV_MAIN):
             ofs = self.L.inventory + i * ITEM_SIZE
             if self.get_slot(i)[0]:
                 recs.append(bytes(self.data[ofs:ofs + 5]))
         ident = lambda r: struct.unpack_from('<I', r)[0] & ITEM_MASK
-        recs.sort(key=(lambda r: (item_name(ident(r)).lower(), ident(r))) if by_name else ident)
+        order = by_name if callable(by_name) else str.lower
+        recs.sort(key=(lambda r: (order(item_name(ident(r))), ident(r))) if by_name else ident)
         recs += [b'\0' * 5] * (INV_MAIN - len(recs))
         self.data[self.L.inventory:self.L.inventory + INV_MAIN * ITEM_SIZE] = b''.join(recs)
 

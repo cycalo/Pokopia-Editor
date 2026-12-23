@@ -25,6 +25,17 @@ QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -t . -v
 Linux-only and macOS-only tests skip elsewhere. `POKOPIA_TEST_SAVE=<a save folder>` also runs the clean-exit test on a temporary copy
 of that save.
 
+## Translations
+
+- One file per language: `data/lang/<code>.json` with `name` (the language's own name) and `strings` (English text to
+  translation). A new file shows up in the language menu by itself; a text without a translation stays English.
+- Keep `{0}`, `{1}` and line breaks. `"Back|button"` is the word "Back" on a button only.
+- `python tools/check_translations.py <code>` lists what is missing (add `--json` for a list to fill in).
+- `data/lang/names/<code>.json` holds the game's own names (Pokemon, items, habitats), made from your own game files with
+  `python tools/extract_language_names.py <romfs folder> <code>` (ja, fr, it, de, es, ko, zh-Hans, zh-Hant).
+- To try one: `python pokopia_gui.py --language <code>`.
+- Fixing a wrong Chinese text: edit it in the JSON file, no code needed.
+
 ## Linux
 
 - `bash tools/build_appimage.sh` builds the AppImage (see the script's header for what it needs). The

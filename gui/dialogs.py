@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QHeaderView, Q
                                QTreeWidgetItem, QVBoxLayout, QApplication)
 
 import pokopia_extras as px
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 
 
@@ -150,18 +150,22 @@ def change_html(lines):
     """Colour the 'old -> new' parts of change lines."""
     out = []
     for ln in lines:
+        if not ln.startswith('Player name: '):      # a name stays as it is, whatever it means
+            ln = i18n.tr(ln)
         head, sep, tail = ln.partition(': ')
+        if not sep:
+            head, sep, tail = ln.partition('：')
         if sep and ' -> ' in tail:
             old, _, new = tail.partition(' -> ')
-            out.append(f'<div style="margin:3px 0"><b>{html.escape(head)}</b>&nbsp;&nbsp;'
+            out.append(f'<div style="margin:3px 0"><b>{html.escape(i18n.tr(head))}</b>&nbsp;&nbsp;'
                        f'<span style="color:{T.P["muted"]}">{html.escape(old)}</span>'
                        f'<span style="color:{T.P["faint"]}">&nbsp;&nbsp;→&nbsp;&nbsp;</span>'
                        f'<span style="color:{T.P["accent"]};font-weight:600">{html.escape(new)}</span></div>')
         elif sep:
-            out.append(f'<div style="margin:3px 0"><b>{html.escape(head)}</b>: {html.escape(tail)}</div>')
+            out.append(f'<div style="margin:3px 0"><b>{html.escape(i18n.tr(head))}</b>: {html.escape(tail)}</div>')
         else:
             out.append(f'<div style="margin:3px 0">{html.escape(ln)}</div>')
-    return ''.join(out)
+    return i18n.Raw(''.join(out))
 
 
 class ChangesDialog(Dialog):
@@ -242,7 +246,7 @@ class ShortcutSheet(Dialog):
         rows = []
         for title, items in groups:
             rows.append(f'<tr><td colspan="2" style="padding:12px 0 4px 0; color:{T.P["muted"]}; font-weight:700;">'
-                        f'{html.escape(title.upper())}</td></tr>')
+                        f'{html.escape(i18n.tr(title).upper())}</td></tr>')
             for k, v in items:
                 rows.append(f'<tr><td style="padding:3px 18px 3px 0; white-space:nowrap;"><b>{html.escape(k)}</b></td>'
                             f'<td style="padding:3px 0;">{html.escape(v)}</td></tr>')

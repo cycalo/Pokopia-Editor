@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, 
 
 import pokopia_extras as px
 import pokopia_save as ps
-from gui import bg, theme as T
+from gui import bg, i18n, theme as T
 from gui import widgets as W
 from gui.assets import Assets, app_icon, set_app_id
 from gui.updates import UpdateChecker
@@ -70,11 +70,13 @@ SIDE_WIDE, SIDE_COMPACT = 232, 68
 
 
 class App(QMainWindow):
-    def __init__(self, folder=None, theme=None, persist=True):
+    def __init__(self, folder=None, theme=None, persist=True, language=None):
         super().__init__()
         self.persist = persist  # False for screenshot runs, which must not change the user's settings
         self.settings = self.read_settings()
         T.set_theme(theme or self.settings.get('theme', 'dark'))
+        i18n.set_language(language or self.settings.get('language') or i18n.system_language())
+        QApplication.instance().setFont(T.font(10))
         self.save, self.album, self.album_thumbs, self.album_state = None, None, [], 'none'
         self.map_cache, self.emus, self.adv_unlocked = {}, [], False
         self.assets = Assets()
@@ -215,6 +217,10 @@ class App(QMainWindow):
         self.welcome = WelcomePage(self)
         self.stack.addWidget(self.welcome)
         self.toasts = W.ToastHost(root)
+        if self.save:       # built again (theme, language) with a save open: the new pages have to know it
+            for p in self.pages.values():
+                if hasattr(p, 'save_changed'):
+                    p.save_changed()
         T.dark_titlebar(self, T.NAME == 'dark')
         self.show_page(self.current)
         self.update_chrome()
@@ -251,7 +257,7 @@ class App(QMainWindow):
                 lay.addWidget(W.hline())
                 lay.addSpacing(6)
             else:
-                cap = W.label(section.upper(), 'caps')
+                cap = W.label(i18n.tr(section, 'section').upper(), 'caps')
                 cap.setContentsMargins(12, 10, 0, 4)
                 lay.addWidget(cap)
             for cls in classes:
@@ -354,6 +360,7 @@ class App(QMainWindow):
         for b in (self.b_open, self.b_undo, self.b_redo, self.b_save, self.b_savemenu):
             b.setProperty('big', 'true')
             b.setIconSize(QSize(18, 18))
+        lay.addWidget(self.build_language_button(), 0, Qt.AlignVCenter)
         lay.addWidget(self.b_open, 0, Qt.AlignVCenter)
         lay.addSpacing(6)
         for b in (self.b_undo, self.b_redo):
@@ -361,6 +368,24 @@ class App(QMainWindow):
         lay.addSpacing(6)
         lay.addLayout(W.hbox(self.b_save, self.b_savemenu, spacing=2))
         return head
+
+    def build_language_button(self):
+        """A globe with the language's own name, so it can be found by someone who does not read the current one."""
+        languages = i18n.available()
+        b = self.b_lang = W.button(i18n.Raw(dict(languages)[i18n.LANG]), T.G['globe'], flat=True, glyph_color='muted')
+        b.setToolTip(i18n.Raw('Language' if i18n.LANG == i18n.ENGLISH else f'{i18n.tr("Language")}  ·  Language'))
+        b.setProperty('big', 'true')
+        b.setIconSize(QSize(18, 18))
+        m = QMenu(b)
+        for code, name in languages:
+            a = m.addAction(i18n.Raw(name))
+            a.setCheckable(True)
+            a.setChecked(code == i18n.LANG)
+            # the menu closes first: the window it belongs to is built again
+            a.triggered.connect(lambda _=False, code=code: QTimer.singleShot(0, lambda: self.set_language(code)))
+        b.setMenu(m)
+        b.setStyleSheet('QPushButton::menu-indicator { width: 0; image: none; }')
+        return b
 
     def build_status(self):
         bar = QFrame()
@@ -428,8 +453,20 @@ class App(QMainWindow):
         if name != T.NAME:
             self.toggle_theme()
 
+    def set_language(self, code):
+        if code == i18n.LANG:
+            return
+        i18n.set_language(code)
+        self.settings['language'] = i18n.LANG
+        QApplication.instance().setFont(T.font(10))
+        self.rebuild()
+
     def toggle_theme(self):
         T.set_theme('light' if T.NAME == 'dark' else 'dark')
+        self.rebuild()
+
+    def rebuild(self):
+        """Build the whole window again, for another theme or language."""
         T.clear_icon_cache()
         self.assets._pm.clear()
         for d in self.map_cache.values():
@@ -470,7 +507,7 @@ class App(QMainWindow):
     def update_chrome(self):
         c = self.save.common if self.save else None
         edited = bool(self.save and self.save.edited)
-        self.setWindowTitle(('● ' if edited else '') + 'Pokopia Editor' + (f'  —  {c.player_name}' if c else ''))
+        self.setWindowTitle(i18n.Raw(('● ' if edited else '') + 'Pokopia Editor' + (f'  —  {c.player_name}' if c else '')))
         n = len(self.save.order) if self.save else 0
         self.b_save.setEnabled(edited)
         self.b_save.setText(f'Save  ·  {n}' if edited and n else 'Save')
@@ -502,7 +539,7 @@ class App(QMainWindow):
             self.st_path.setText(self.save.folder)
             self.st_path.setToolTip(f'{self.save.folder}\nClick to open it in Explorer')
             pt = c.play_seconds
-            self.side_name.setText(c.player_name or 'Player')
+            self.side_name.setText(i18n.Raw(c.player_name) if c.player_name else 'Player')
             self.side_info.setText(f'{ps.fmt_playtime(pt) if pt is not None else "?"} played\n{len(c.villagers())} residents')
         if self.emus:
             self.st_emu.set('●  ' + ', '.join(self.emus) + ' running', 'pillwarn')
@@ -806,7 +843,7 @@ class App(QMainWindow):
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
-    shot = theme = launch = None
+    shot = theme = launch = language = None
     if '--launch-emulator' in args:  # start the emulator as the editor's child (Linux: needed for Transform)
         i = args.index('--launch-emulator')
         launch = args[i + 1]
@@ -819,13 +856,17 @@ def main(argv=None):
         i = args.index('--theme')
         theme = args[i + 1]
         del args[i:i + 2]
+    if '--language' in args:  # for this run only, e.g. zh-Hans
+        i = args.index('--language')
+        language = args[i + 1]
+        del args[i:i + 2]
     set_app_id()
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     qa = QApplication.instance() or QApplication(sys.argv[:1])
     qa.setApplicationName('Pokopia Editor')
     qa.setWindowIcon(app_icon())
     qa.setFont(T.font(10))
-    win = App(args[0] if args else None, theme, persist=not shot)
+    win = App(args[0] if args else None, theme, persist=not shot, language=language)
     win.show()
     if launch:
         win.launch_emulator(launch)

@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGr
 
 import pokopia_items as pi
 import pokopia_save as ps
-from gui import theme as T
+from gui import i18n, theme as T
 from gui import widgets as W
 from gui.items import ITEM_MIME, SLOT_MIME, ItemBrowser, drag_pixmap, item_tooltip
 from gui.pages.base import Page
@@ -625,7 +625,7 @@ class BagPage(Page):
         more = W.button('Bag tools', T.G['more'], small=True)
         m = QMenu(more)
         m.addAction(T.glyph_icon(T.G['sort']), 'Sort by item ID', lambda: self.app.do('Sort bag by ID', lambda: self.c.sort_main()))
-        m.addAction(T.glyph_icon(T.G['sort']), 'Sort A–Z', lambda: self.app.do('Sort bag by name', lambda: self.c.sort_main(True)))
+        m.addAction(T.glyph_icon(T.G['sort']), 'Sort A–Z', lambda: self.app.do('Sort bag by name', lambda: self.c.sort_main(i18n.sort_key)))
         m.addSeparator()
         m.addAction(T.glyph_icon(T.G['check']), 'Select all filled slots', self.select_filled)
         m.addAction(T.glyph_icon(T.G['add']), 'All stacks to the chosen amount', self.fill_all)
