@@ -193,7 +193,7 @@ def _one(s):
     if t:
         return t
     t = _lower.get(s.lower())
-    return t.upper() if t and len(s) > 3 and s.isupper() else t         # "SAVE" from the word "Save"
+    return t.upper() if t and len(s) > 2 and s.isupper() else t         # "SAVE" from the word "Save"
 
 
 def _find(s, depth=0):

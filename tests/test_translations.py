@@ -82,6 +82,7 @@ class TranslationTests(unittest.TestCase):
         i18n.set_language('es')
         text = i18n.tr('netting')
         self.assertEqual(i18n.tr(i18n.tr('3 blocks')), '3 bloques')
+        self.assertEqual(i18n.tr('BAG'), 'BOLSA')
         self.assertNotEqual(text, 'netting')
 
     def test_names_and_paths_stay(self):
