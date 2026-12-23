@@ -30,7 +30,7 @@ def words(s):
 
 
 def looks_like_text(s):
-    return bool(re.search(r'[A-Za-z]{2,} [A-Za-z(]|^[A-Z][a-z]+[:….!?]*$|^[A-Z][A-Z]{2}[A-Z ]+$|^[A-Z][a-z]+\b.*\s', s)) and not re.search(
+    return bool(re.search(r'[A-Za-z]{2,}:? [A-Za-z(]|^\dD [a-z]{3,}|^[A-Z][a-z]+[:….!?]*$|^[A-Z][A-Z]{2}[A-Z ]+$|^[A-Z][a-z]+\b.*\s', s)) and not re.search(
         r'[{};]\s*\n|^[\w.]+\.(?:py|json|bin|txt)$|padding:|color:|border|^#version|u8|struct', s)
 
 
@@ -49,7 +49,9 @@ def strings_of(path):
         elif isinstance(n, ast.Subscript):
             skip.update(id(x) for x in ast.walk(n.slice))
         elif isinstance(n, ast.Compare):
-            skip.update(id(x) for x in ast.walk(n) if isinstance(x, ast.Constant))
+            # what is compared, but not the texts of a dialog whose answer is compared
+            for x in (n.left, *n.comparators):
+                skip.update(id(y) for y in (ast.walk(x) if isinstance(x, (ast.Tuple, ast.List, ast.Set)) else (x,)))
     for n in ast.walk(tree):
         if isinstance(n, ast.JoinedStr) and id(n) not in skip:
             text, k = '', 0

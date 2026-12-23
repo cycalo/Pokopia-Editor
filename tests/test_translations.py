@@ -69,6 +69,33 @@ class TranslationTests(unittest.TestCase):
         self.assertIn('mew', i18n.hay('Mew'))
         self.assertIn('夢幻', i18n.hay('Mew'))
 
+    def test_map_hints(self):
+        """Every hint the Island Map can put together, in every tool, brush and view."""
+        os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+        try:
+            from gui.pages import map as m
+        except ImportError:
+            self.skipTest('PySide6 is not installed')
+        from itertools import product
+        from types import SimpleNamespace
+        hints = set()
+        page = SimpleNamespace(hint=SimpleNamespace(setText=hints.add, adjustSize=lambda: None), view_y=9, flatten_y=9,
+                               place_floating=lambda: None)
+        page.shape = lambda: page.sh
+        for name in ('carry_hint', 'height_line', 'update_hint', 'update_hint3d'):
+            setattr(page, name, getattr(m.MapPage, name).__get__(page))
+        for (page.tool, page.mode3d, page.repaint, page.view_mode, page.sh, page.op3d, page.dye_only, page.height_mode,
+             page.paste_bp, carry) in product([t[0] for t in m.TOOLS], (0, 1), (0, 1), ('all', 'layer'),
+                                              ('square', 'box', 'fill'), ('put', 'erase', 'paint'), (0, 1),
+                                              ('raise', 'lower', 'flatten'), (0, 1), (None, 'copy', 'move')):
+            page.drag = {'carry': carry} if carry else None
+            page.update_hint()
+        self.assertGreater(len(hints), 80)
+        keys = re.compile(r'Esc|Ctrl\+[A-Z]|Shift|PgUp|PgDn')
+        for code in CODES:
+            i18n.set_language(code)
+            self.assertEqual([h for h in hints if re.search('[A-Za-z]{2}', keys.sub('', i18n.tr(h)))], [], code)
+
     def test_qt_classes_translate(self):
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
         try:

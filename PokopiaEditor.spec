@@ -36,6 +36,8 @@ a = Analysis(
     ],
     excludes=['tkinter', 'unittest', 'pydoc', 'test'],
 )
+# a mod's build folder (git-ignored) is not part of the app
+a.datas = [d for d in a.datas if '/src/build/' not in d[0].replace('\\', '/')]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, a.binaries, a.datas, [],

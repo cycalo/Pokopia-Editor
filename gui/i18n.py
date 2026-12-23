@@ -74,6 +74,18 @@ def _read(path):
         return {}
 
 
+def _hint_parts(strings):
+    """The parts of hints such as "Click: place  ·  R: turn", as the map puts hints together from several texts."""
+    out = {}
+    for src, dst in strings.items():
+        a, b = (re.sub(r'^·\s+|\s+·$', '', s).split('  ·  ') for s in (src, dst))
+        if '·' in src and len(a) == len(b):
+            for x, y in zip(a, b):
+                if re.sub(r'\{\d+\}', '', x).strip():
+                    out.setdefault(x, y)
+    return out
+
+
 def set_language(code):
     """Load a language; an unknown one means English. Texts already on screen stay until the window is built again."""
     global LANG
@@ -82,7 +94,7 @@ def set_language(code):
     if LANG != ENGLISH:
         strings = _read(os.path.join(LANG_DIR, LANG + '.json')).get('strings', {})
         _exact.update(_read(os.path.join(LANG_DIR, 'names', LANG + '.json')))
-        for src, dst in strings.items():
+        for src, dst in {**_hint_parts(strings), **strings}.items():
             if not dst:
                 continue
             if re.search(r'\{\d+\}', src):

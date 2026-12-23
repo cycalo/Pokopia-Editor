@@ -1,6 +1,6 @@
 # To do
 
-Updated 2026-12-21 (for 1.15.0).
+Updated 2026-12-23 (for 1.15.0).
 
 ## Game 3.0.0 / Dazzling Decorations: left out of 1.11.0
 - Photo stickers and trendy pic scores.
@@ -46,6 +46,9 @@ Updated 2026-12-21 (for 1.15.0).
     can the game load a model that is not in its own file list?
 
 ## Feature requests
+- **More languages** (2026-12-23): Japanese, Korean, French, German, Italian and Spanish have their game names in the game
+  files already (`tools/extract_language_names.py`); the interface texts need translating (`data/lang`). The Chinese
+  should be read by a native speaker (issue 23).
 - **Community blueprints** (tester, 2026-12-21): a "Community" tab in the Blueprints tool to browse, preview and download
   blueprints from other players with one click, and to upload your own.
   - Each entry: name, thumbnail (the 3D view can draw it), size, creator, tags like "house" or "farm".

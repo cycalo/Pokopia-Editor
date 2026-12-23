@@ -7,6 +7,7 @@ VERSION = (1, 15, 0)
 VERSION_STR = '.'.join(map(str, VERSION))
 
 WHATS_NEW = [
+    ('1.15.0: 简体中文 / 繁體中文', 'The editor in Chinese, with the game\'s own names · pick a language with the globe button at the top'),
     ('1.15.0: Item colours', 'Island Map > Items (was Place): a 3D preview and a colour for every part · '
                              'Repaint only recolours items already on the map'),
     ('1.15.0: Exact area', 'Shift-drag a box in Select, then type its X, Y and Z or drag its handles, in 2D and 3D'),

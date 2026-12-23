@@ -2049,6 +2049,26 @@
   "top": "上",
   "Rock-solid": "岩石般的男人",
   "Black Belt": "空手道王",
-  "(|mark": "（"
+  "(|mark": "（",
+  "The editor in Chinese, with the game's own names · pick a language with the globe button at the top": "编辑器支持中文，并使用游戏的官方名称 · 用顶部的地球按钮选择语言",
+  "1.15.0: 简体中文 / 繁體中文": "1.15.0：简体中文 / 繁體中文",
+  "{0} (block)": "{0}（方块）",
+  "block": "方块",
+  "No edits": "没有修改",
+  "Nothing has been changed. Write an identical copy anyway?": "没有任何更改。仍要写入一份相同的副本吗？",
+  "Emulator running": "模拟器正在运行",
+  "Delete backup": "删除备份",
+  "·  PgUp / PgDn: layer": "·  PgUp / PgDn：切换层",
+  "W A S D, Q E: fly  ·  Shift: faster": "W A S D、Q E：飞行  ·  Shift：加速",
+  "Delete blueprint": "删除蓝图",
+  "·  R: turn  ·  Right-click: stop": "·  R：旋转  ·  右键：停止",
+  "·  Drag: a box": "·  拖动：画方框",
+  "·  Shift-click: line": "·  Shift+点击：直线",
+  "Uninstall mod": "卸载模组",
+  "NEW": "新",
+  "Double-click": "双击",
+  "3D settings": "3D 设置",
+  "2D map / 3D view": "2D 地图 / 3D 视图",
+  "loading": "加载中"
  }
 }

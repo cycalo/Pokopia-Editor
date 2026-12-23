@@ -20,6 +20,7 @@ import os
 import sys
 from collections import Counter, OrderedDict
 
+import shiboken6
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QVariantAnimation, QEasingCurve, Signal, QPoint
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap,
                            QPolygonF, QCursor)
@@ -4034,6 +4035,8 @@ class MapPage(Page):
 
     def place_floating(self):
         v = self.view
+        if not shiboken6.isValid(v):
+            return                      # the window was built again (theme, language) before this timer came
         host = self.view3d if self.mode3d and self.view3d else v      # the height bar and the hint go here
         self.height_bar.set_tight(host.width() < 660)
         self.height_bar.adjustSize()
@@ -5290,8 +5293,9 @@ class MapPage(Page):
             if d['count']:
                 if d['what']:
                     name, words = d['what']
-                    self.commit(f'Painted {name if d["count"] == 1 else f"{d["count"]} × {name}"} {words}'
-                                if not d['own'] else f'Removed the paint from {name if d["count"] == 1 else f"{d["count"]} × {name}"}')
+                    if d['count'] > 1:
+                        name = f'{d["count"]} × {name}'
+                    self.commit(f'Removed the paint from {name}' if d['own'] else f'Painted {name} {words}')
                 else:
                     self.commit(f'{"Removed the paint from" if d["own"] else "Painted"} {d["count"]} items')
         elif d['kind'] == 'box':
