@@ -26,7 +26,9 @@ The [Play as Pokemon](../../mods/play-as-pokemon/README.md) mod for [Recompia](h
 | **D-pad Up** facing a resident | Ask it to follow you, as the human does; **hold D-pad Up** to send your followers back (1.7.7) |
 | **D-pad Down** | Open the list of your Pokémon's emotes: Up / Down move, Left / Right move by 10, A plays (the list stays open), B closes (1.7.7). The right stick still turns the camera while it is open, and it doesn't open with an item in hand or in the game's menus (1.7.8) |
 
-Keyboard players can change the F3 and F4 keys, and set a key for "turn into" only, "turn back" only and the ability, in the mod's settings.
+Keyboard players can change the F3 and F4 keys, and set a key for "turn into" only, "turn back" only and the ability, in the game's **Settings → Mods → Play as Pokemon**: press left or right on the key's row (or click it), then press the new key. The launcher's **Mods** page has them too.
+
+**F1 is Recompia's own key, not this mod's.** Since Recompia 0.28.4 it opens **Report a bug**. Press F1 a second time (or click both sticks, L3 + R3) for Recompia's settings, which change the game's own buttons. The mod's keys are not there.
 
 ## Install
 
@@ -54,13 +56,13 @@ Needs Recompia 0.25.8 or newer. Tested on a phone (Snapdragon 8 Gen 2, Recompia 
 
 ## Choosing the Pokémon
 
-In the launcher's **Mods** page, or in game with **F1 → Mods**:
+In the launcher's **Mods** page, or in game in the game's own **Settings → Mods → Play as Pokemon** (answer **Yes** when it asks to save):
 
 - **Which list below picks the Pokémon**: `A to L`, `M to Z` or `Experimental forms`. The in-game menu shows at most 256 names in one list, so the Pokémon are split in two.
-- **Pokémon, A to L** / **Pokémon, M to Z**: the Pokémon. Default: Ditto.
+- **Pokémon, A to L** / **Pokémon, M to Z**: the Pokémon. Default: Cramorant and Piplup.
 - **Experimental form**: story objects and the shapes Ditto takes for its moves. The two towers are far larger than the camera expects.
 
-The F3 / ZL + R3 list opens on the Pokémon you are, or the one ZL + L3 would turn you into, and lists only Pokémon and forms: turn back with ZL + L3 (1.7.1). A change made in F1 while you are transformed turns you into the new Pokémon at once. The list and ZL + D-pad Left / Right pick one for this session only: the settings stay as they are.
+The F3 / ZL + R3 list opens on the Pokémon you are, or the one ZL + L3 would turn you into, and lists only Pokémon and forms: turn back with ZL + L3 (1.7.1). A change made in the settings while you are transformed turns you into the new Pokémon at once. The list and ZL + D-pad Left / Right pick one for this session only: the settings stay as they are.
 
 The other settings switch flying, the Left / Right picking, the name message and using doors and the rest while transformed off.
 
