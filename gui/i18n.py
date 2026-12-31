@@ -422,6 +422,7 @@ def install():
         for n in names:
             _patch(cls, n)
     _patch(w.QToolTip, 'showText', static=True)
+    _patch(w.QMessageBox, '__init__', (1, 2))
     for n in ('question', 'warning', 'critical', 'information'):
         _patch(w.QMessageBox, n, (1, 2), static=True)
     for n in ('getOpenFileName', 'getSaveFileName', 'getExistingDirectory', 'getOpenFileNames'):

@@ -9,6 +9,7 @@ import traceback
 import pages
 import pokopia_extras as px
 import pokopia_island as pi
+import pokopia_photos as pp
 import pokopia_save as ps
 import scene
 import tools
@@ -31,6 +32,7 @@ class Session:
     def __init__(self, wire, save, state, romfs):
         self.wire, self.romfs, self.state = wire, romfs, state
         self.album = None
+        self.incoming = []      # pictures on their way into the album: (name, picture)
         self.save = ps.SaveFolder(save)
         self.files = self.save.stage_files()
         self.prefs_path = os.path.join(state, 'launcher.json')
@@ -273,6 +275,7 @@ class Session:
         if self.album is None:
             path = self.save.photo_file()
             self.album = px.PhotoAlbum(path) if path else ()
+            self.save.album = self.album if path else None
         return self.album
 
     @staticmethod
@@ -281,16 +284,38 @@ class Session:
 
     def do_photos(self, a):
         import io
-        album, out = self._photos(), []
-        for i in range(len(album)):
-            im = album.image(i)
-            im.draft('RGB', (THUMB[0] * 2, THUMB[1] * 2))
-            im = im.convert('RGB')
-            im.thumbnail(THUMB)
-            f = io.BytesIO()
-            im.save(f, 'JPEG', quality=82)
-            out.append(self._jpeg(f.getvalue()))
-        return {'photos': out}
+        album = self._photos()
+        if album == ():
+            return {'photos': [], 'room': 0}
+        for i, p in enumerate(album.items):
+            if p.thumb is None:
+                im = album.image(i)
+                im.draft('RGB', (THUMB[0] * 2, THUMB[1] * 2))
+                im = im.convert('RGB')
+                im.thumbnail(THUMB)
+                f = io.BytesIO()
+                im.save(f, 'JPEG', quality=82)
+                p.thumb = self._jpeg(f.getvalue())
+        return {'photos': [p.thumb for p in album.items], 'room': album.room or 0}
+
+    def do_picture_in(self, a):
+        """{name, data (base64), first}: one picture file of the player's, kept until add_pictures. Says whether it is wide."""
+        if a.get('first'):
+            self.incoming = []
+        im = pp.open_picture(a['name'], base64.b64decode(a['data']))
+        self.incoming.append((a['name'], im))
+        return {'wide': pp.is_wide(im)}
+
+    def do_add_pictures(self, a):
+        """{crop}: the pictures sent before go into the album, as one step."""
+        new, self.incoming = self.incoming, []
+        album = self._photos()
+        if not new or album == ():
+            return self.state_now()
+        label = album.label([name for name, _ in new])
+        album.add([pp.to_photo(im, a.get('crop', True)) for _, im in new], label)
+        self.save.note_commit('p')
+        return self.state_now(said=tr(label))
 
     def do_photo(self, a):
         return {'photo': self._jpeg(self._photos().photos[a['n']])}

@@ -266,9 +266,9 @@ class OverviewPage(Page):
                                  'in the album' if a is not None else app.album_state)
         self.tiles['Play time'].set(ps.fmt_playtime(pt) if pt is not None else '-', 'read from the save')
         self.ver.setText(W.bullet_text([f'Save version {c.L.version:#010x} (Pokopia {c.L.game})',
-                                        'Writes only G00\\CMNDAT.BIN, players.txt and islands you edit' if world else
-                                        'Writes only G00\\CMNDAT.BIN and islands you edit',
-                                        'Photos and the game\'s backup slot stay untouched']))
+                                        'Writes only G00\\CMNDAT.BIN, players.txt, and islands and photos you edit' if world else
+                                        'Writes only G00\\CMNDAT.BIN, and islands and photos you edit',
+                                        'The game\'s backup slot stays untouched']))
         fm = self.folder.fontMetrics()
         self.folder.setText(fm.elidedText(app.save.folder, Qt.ElideMiddle, 520))
         self.folder.setToolTip(app.save.folder)

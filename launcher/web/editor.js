@@ -93,6 +93,7 @@ export function mount(root, host) {
   const app = {
     say, ui, t, T, ask, pause, goOn, stop, unlocked: false, send: host.send, pickFolder: host.pickFolder,
     start: {},
+    change,
     edit: (name, args = {}) => change('edit', { do: name, args }),
     undo: () => state.undo && change('undo'),
     redo: () => state.redo && change('redo'),

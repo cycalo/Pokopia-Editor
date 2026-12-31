@@ -1,14 +1,13 @@
 """Read-only extras for the Pokopia save editor: island maps, photos, backups, icons, emulator check.
 
-Nothing in this module ever writes to a save file. STGDAT (island) and SCSHDAT (photo)
-files are only decoded for viewing/exporting.
+Nothing in this module ever writes to a save file. The photo album is in pokopia_photos.py.
 
-The photo layout, and the meaning of
-block id 349 (sea water), are own findings from a real save.
+The meaning of block id 349 (sea water) is an own finding from a real save.
 """
 import array, datetime, glob, io, os, re, shutil, struct, subprocess, sys, unicodedata, zlib
 import pokopia_save as ps
 import pokopia_world as pw
+from pokopia_photos import PhotoAlbum  # noqa: F401  (part of this module for the pages)
 
 try:
     from PIL import Image
@@ -404,64 +403,6 @@ def move_resident(common, i, area, habitat, habitats_by_area, missing=False):
         swap = other
     set_home(common, i, area, habitat.uid, habitat.home)
     return swap
-
-
-# ---------------------------------------------------------------- photos
-class PhotoAlbum:
-    """In-game photos stored in G00/SCSHDAT.BIN (plain JPEGs inside a zlib stream)."""
-    HEADER = 0x40
-    SLOT = 0x3E800
-
-    def __init__(self, path):
-        self.path = path
-        self.photos = []  # raw JPEG bytes, exactly as stored
-        with open(path, 'rb') as f:
-            o = f.read()
-        if len(o) < self.HEADER or struct.unpack_from('<I', o, 0)[0] != ps.MAGIC:
-            raise ps.FormatError('Not a Pokopia photo file')
-        length = struct.unpack_from('<I', o, 0x10)[0]
-        if not (self.HEADER < length <= len(o)):
-            raise ps.FormatError('Compressed length field is invalid')
-        try:
-            d = zlib.decompress(o[self.HEADER:length])
-        except zlib.error as e:
-            raise ps.FormatError(f'zlib error: {e}')
-        i = d.find(b'\xff\xd8\xff')
-        while i >= 0:
-            nxt = d.find(b'\xff\xd8\xff', i + 3)
-            chunk = d[i:min(i + self.SLOT, nxt if nxt >= 0 else len(d))]
-            end = chunk.rfind(b'\xff\xd9')
-            if end > 0:
-                jpg = chunk[:end + 2]
-                if self._valid(jpg):
-                    self.photos.append(jpg)
-            i = nxt
-
-    @staticmethod
-    def _valid(jpg):
-        if Image is None:
-            return True
-        try:
-            Image.open(io.BytesIO(jpg)).verify()
-            return True
-        except Exception:
-            return False
-
-    def __len__(self):
-        return len(self.photos)
-
-    def image(self, i):
-        return Image.open(io.BytesIO(self.photos[i]))
-
-    def export(self, folder, which=None):
-        os.makedirs(folder, exist_ok=True)
-        out = []
-        for i in (range(len(self.photos)) if which is None else which):
-            p = os.path.join(folder, f'pokopia_photo_{i + 1:02}.jpg')
-            with open(p, 'wb') as f:
-                f.write(self.photos[i])
-            out.append(p)
-        return out
 
 
 # ---------------------------------------------------------------- backups

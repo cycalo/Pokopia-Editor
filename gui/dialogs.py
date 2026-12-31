@@ -201,8 +201,12 @@ class WhatsNew(Dialog):
         self.lay.addSpacing(6)
         row = W.hbox(None, W.button('Close', slot=self.accept))
         if app.save and page:
-            row.addWidget(W.button(f'Open {page}', T.G.get('map' if page == 'Island Map' else 'layers'), self.go, accent=True))
+            row.addWidget(W.button(f'Open {page}', T.G[{'Island Map': 'map', 'Photos': 'camera'}.get(page, 'layers')], self.go, accent=True))
         self.lay.addLayout(row)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.setMinimumHeight(self.heightForWidth(self.width()))      # else a text of two lines is cut off
 
     def go(self):
         self.open_page = self.page

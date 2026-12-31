@@ -178,6 +178,37 @@ class PageTests(unittest.TestCase):
         self.assertEqual([m['edited'] for m in sent if m['t'] == 'edited'][-2:], [True, False])
         self.assertIn('error', ask('nothing like this'))
 
+    def test_own_pictures(self):
+        import base64
+        import io
+        import pokopia_photos as pp
+        from PIL import Image
+        from tests.test_photos import made_album
+        (self.folder / 'G00' / 'SCSHDAT.BIN').write_bytes(made_album(0x04000202, {}))
+        state, sent = self.folder.parent / 'state', []
+        state.mkdir()
+        s = session.Session(types.SimpleNamespace(message=lambda **m: sent.append(m), data=lambda *a: None), str(self.folder), str(state), '')
+        self.addCleanup(s.close)
+
+        def ask(what, **args):
+            s.on({'t': 'ask', 'id': 1, 'what': what, 'args': args})
+            return next(m for m in reversed(sent) if m['t'] == 'answer')
+        self.assertEqual(ask('photos')['data'], {'photos': [], 'room': 200})
+        for n, size in enumerate(((1600, 900), (300, 400))):
+            f = io.BytesIO()
+            Image.new('RGB', size, 'red').save(f, 'PNG')
+            r = ask('picture_in', name=f'{n}.png', data=base64.b64encode(f.getvalue()).decode(), first=n == 0)
+            self.assertEqual(r['data'], {'wide': n == 0})
+        self.assertIn('error', ask('picture_in', name='x.png', data='aGVsbG8=', first=False))
+        self.assertEqual(ask('add_pictures', crop=False)['data']['edits'], 1)
+        self.assertEqual((len(ask('photos')['data']['photos']), ask('photos')['data']['room']), (2, 198))
+        self.assertFalse(ask('undo')['data']['edited'])
+        self.assertEqual(ask('photos')['data']['photos'], [])
+        ask('redo')
+        self.assertNotIn('error', ask('save'))
+        self.assertEqual(len(pp.PhotoAlbum(str(self.folder / 'G00' / 'SCSHDAT.BIN'))), 2)
+        self.assertEqual(len(ask('photos')['data']['photos']), 2)
+
     def test_pages_ask_only_for_what_there_is(self):
         web = Path(ROOT, 'launcher', 'web')
         js = ''.join(p.read_text(encoding='utf-8') for p in web.glob('*.js') if p.name != 'shaders.js')

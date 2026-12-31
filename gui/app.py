@@ -77,7 +77,7 @@ class App(QMainWindow):
         T.set_theme(theme or self.settings.get('theme', 'dark'))
         i18n.set_language(language or self.settings.get('language') or i18n.system_language())
         QApplication.instance().setFont(T.font(10))
-        self.save, self.album, self.album_thumbs, self.album_state = None, None, [], 'none'
+        self.save, self.album, self.album_state = None, None, 'none'
         self.map_cache, self.emus, self.adv_unlocked = {}, [], False
         self.assets = Assets()
         self.bridge = Bridge()
@@ -651,7 +651,7 @@ class App(QMainWindow):
             if err:
                 self.album, self.album_state = None, f'Cannot read photos: {err}'
             else:
-                self.album, self.album_thumbs = result
+                self.album = self.save.album = result
                 self.album_state = 'ready'
             for n in ('Overview', 'Photos'):
                 self.pages[n].dirty = True
@@ -670,22 +670,19 @@ class App(QMainWindow):
                     self.show_page('Overview')
 
     def load_album(self):
-        self.album, self.album_thumbs = None, []
+        self.album = None
         path = self.save.photo_file()
         if not path or px.Image is None:
             self.album_state = 'none' if px.Image is not None else 'Pillow is not installed'
             return
         self.album_state = 'loading'
-        from gui.pages.photos import THUMB
+        from gui.pages.photos import thumb
 
         def work():
             a = px.PhotoAlbum(path)
-            thumbs = []
-            for i in range(len(a)):
-                im = a.image(i)
-                im.draft('RGB', (THUMB[0] * 2, THUMB[1] * 2))
-                thumbs.append(im.convert('RGB').resize(THUMB, px.Image.LANCZOS))
-            return a, thumbs
+            for p in a.items:
+                p.thumb = thumb(p.jpg)
+            return a
         self.run_bg('album', self.save.folder, work)
 
     def check_emulators(self):
@@ -745,7 +742,7 @@ class App(QMainWindow):
             self.after_history(r[0])
 
     def after_history(self, key):
-        if key != 'c':
+        if key not in ('c', 'p'):
             self.pages['Island Map'].island_changed(key)
             self.update_chrome()
         else:

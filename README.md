@@ -62,7 +62,7 @@ The pages are grouped by what you want to change: your **Save**, your **Player**
 | | Page | |
 |:-:|---|---|
 | 🏠 | **Overview** | Rename your player, see your stats, choose which save opens (emulator or Recompia), and use one-click actions: max friendship, learn every emote, unlock the wardrobe |
-| 📷 | **Photos** | Browse your in-game album and export full-size photos |
+| 📷 | **Photos** | Browse your in-game album, export full-size photos, and add your own pictures to show on photo frames and televisions in the game |
 | 🛟 | **Backups** | Make, compare, restore and delete backups |
 | 🎒 | **Bag** | Browse and search every item in the game by category, then drag or double-click it into your bag. Swap slots, copy with Ctrl, set amounts and colours. Expansion Pass and event items are tagged and can be filtered |
 | 👕 | **Wardrobe** | Unlock any outfit or hairstyle, or all of them at once, including the Expansion Pass ones |

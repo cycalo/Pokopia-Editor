@@ -1621,30 +1621,39 @@ class SaveFolder:
         path = os.path.join(folder, self.REL)
         self.common = WorldSave(path, self.world, player) if self.world else CommonSave(path)
         self.islands = {}            # area -> pokopia_island.Island opened for editing
-        self.order, self.redo_order = [], []   # undo history across CMNDAT ('c') and islands (area numbers)
+        self.album = None            # pokopia_photos.PhotoAlbum, once it is read
+        self.order, self.redo_order = [], []   # undo history across CMNDAT ('c'), islands (area numbers) and photos ('p')
         self._peeks = {}             # area -> (file time and size, island_peek's answer)
 
     # ---------- one undo history for the common save and the islands ----------
     @property
     def edited(self):
-        return self.common.edited or any(i.edited for i in self.islands.values())
+        return self.common.edited or any(p.edited for p in self._others())
+
+    def _others(self):
+        """What can be edited besides the common save."""
+        return list(self.islands.values()) + ([self.album] if self.album is not None else [])
+
+    def _part(self, key):
+        return self.common if key == 'c' else self.album if key == 'p' else self.islands.get(key)
 
     def edited_islands(self):
         return [i for i in self.islands.values() if i.edited]
 
     def note_commit(self, key):
-        """Record that an edit was committed to the common save ('c') or to island `key`."""
+        """Record that an edit was committed to the common save ('c'), the photos ('p') or island `key`."""
         self.order.append(key)
         self.redo_order.clear()
         self.common._redo.clear()
-        for isl in self.islands.values():
-            isl._redo.clear()
+        for part in self._others():
+            part._redo.clear()
 
     def undo(self):
         """Undo the most recent edit anywhere. Returns (key, label) or None."""
         while self.order:
             key = self.order.pop()
-            label = self.common.undo() if key == 'c' else (self.islands[key].undo() if key in self.islands else None)
+            part = self._part(key)
+            label = part.undo() if part is not None else None
             if label:
                 self.redo_order.append(key)
                 return key, label
@@ -1653,7 +1662,8 @@ class SaveFolder:
     def redo(self):
         while self.redo_order:
             key = self.redo_order.pop()
-            label = self.common.redo() if key == 'c' else (self.islands[key].redo() if key in self.islands else None)
+            part = self._part(key)
+            label = part.redo() if part is not None else None
             if label:
                 self.order.append(key)
                 return key, label
@@ -1662,8 +1672,8 @@ class SaveFolder:
     def _next(self, order, stack):
         """Label of the edit on top of an undo or redo stack."""
         for key in reversed(order):
-            part = self.common if key == 'c' else self.islands.get(key)
-            if part and getattr(part, stack):
+            part = self._part(key)
+            if part is not None and getattr(part, stack):
                 return getattr(part, stack)[-1][0]
         return None
 
@@ -1679,15 +1689,18 @@ class SaveFolder:
         for key in self.order:
             n = seen.get(key, 0)
             seen[key] = n + 1
-            h = self.common.history if key == 'c' else (self.islands[key].history if key in self.islands else [])
+            part = self._part(key)
+            h = part.history if part is not None else []
             lab = h[n] if n < len(h) else '?'
-            out.append(lab if key == 'c' else f'{self.islands[key].name}: {lab}')
+            out.append(lab if key in ('c', 'p') else f'{self.islands[key].name}: {lab}')
         return out
 
     def pending_changes(self):
         lines = (self.common.pending_changes() if self.common.edited else []) + self._moved_homes()
         for isl in self.edited_islands():
             lines += isl.summary()
+        if self.album is not None:
+            lines += self.album.history
         return lines
 
     # ---------- residents and the islands' own lists of them ----------
@@ -1828,7 +1841,7 @@ class SaveFolder:
             return True
         if self.world and self.world.changed_on_disk():
             return True
-        return any(isl.changed_on_disk() for isl in self.edited_islands())
+        return any(p.changed_on_disk() for p in self._others() if p.edited)
 
     def write(self, out_folder=None, in_place=False, backup_root=None):
         """Write to a new folder (default) or in place after an automatic backup. Returns (path, backup)."""
@@ -1839,6 +1852,7 @@ class SaveFolder:
         _validate_bytes(new_bytes, self.common.file_data())
         player_bytes = self.common.player_bytes() if self.world else None
         island_bytes = self._island_blobs()
+        photo_bytes = self.album.to_bytes() if self.album is not None and self.album.edited else None
         backup = None
         if in_place:
             ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -1880,6 +1894,15 @@ class SaveFolder:
                     raise FormatError('Verification after write failed')
             if in_place and area in self.islands and d is not self.islands[area].d:
                 self.islands[area].d[:] = d
+        if photo_bytes is not None:
+            dst = os.path.join(target, 'G00', os.path.basename(self.album.path))
+            tmpf = dst + '.tmp'
+            with open(tmpf, 'wb') as f:
+                f.write(photo_bytes)
+            os.replace(tmpf, dst)
+            with open(dst, 'rb') as f:
+                if f.read() != photo_bytes:
+                    raise FormatError('Verification after write failed')
         if player_bytes is not None:
             self.world.write(player_bytes, pw.World.find(target).dir)
         return target, backup

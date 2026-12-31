@@ -1,13 +1,22 @@
+import io
+
 from PySide6.QtCore import QAbstractListModel, QModelIndex, QRectF, QSize, Qt
 from PySide6.QtGui import QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QHBoxLayout, QLabel, QListView, QSizePolicy, QStyle,
-                               QStyledItemDelegate, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QListView, QMessageBox, QSizePolicy,
+                               QStyle, QStyledItemDelegate, QWidget)
 
+import pokopia_photos as pp
 from gui import theme as T
 from gui import widgets as W
 from gui.pages.base import Page
 
 THUMB = (240, 135)
+
+
+def thumb(jpg):
+    im = pp.Image.open(io.BytesIO(jpg))
+    im.draft('RGB', (THUMB[0] * 2, THUMB[1] * 2))
+    return im.convert('RGB').resize(THUMB, pp.Image.LANCZOS)
 
 
 def pil_to_pixmap(im):
@@ -93,7 +102,8 @@ class PhotosPage(Page):
     subtitle = 'The in-game photo album'
 
     def build(self):
-        self.full = {}
+        self.full, self.shown = {}, []      # big pictures by photo; the photos in the list
+        self.setAcceptDrops(True)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(14)
@@ -108,6 +118,8 @@ class PhotosPage(Page):
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.list.selectionModel().currentChanged.connect(lambda idx, _: self.show(idx.row()))
         left.body.addWidget(self.list, 1)
+        self.b_add = W.button('Add pictures…', T.G['add'], self.pick, accent=True, tip='Put your own pictures into the in-game album')
+        left.body.addWidget(self.b_add)
         left.setFixedWidth(THUMB[0] + 60)
         lay.addWidget(left)
         right = W.Card(padding=14)
@@ -121,18 +133,19 @@ class PhotosPage(Page):
         head.addWidget(self.b_next)
         head.addSpacing(8)
         head.addWidget(W.button('Export this photo…', T.G['export'], lambda: self.export([self.cur()])))
-        head.addWidget(W.button('Export all…', T.G['export'], lambda: self.export(None), accent=True))
+        head.addWidget(W.button('Export all…', T.G['export'], lambda: self.export(None)))
         right.body.addLayout(head)
         self.viewer = Viewer()
         right.body.addWidget(self.viewer, 1)
-        self.note = W.label('Exports are the original 1920 × 1080 JPEG files, not re-compressed.', 'small')
+        self.note = W.bullets(['Drop pictures here to add them', 'In the game, inspect a photo frame or television to show them',
+                               'Exports are the original 1920 × 1080 JPEG files, not re-compressed.'], 'small')
         right.body.addWidget(self.note)
         self.empty = W.EmptyState(T.G['camera'], 'No photos', '')
         right.body.addWidget(self.empty, 1)
         lay.addWidget(right, 1)
 
     def save_changed(self):
-        self.full = {}
+        self.full, self.shown = {}, []
         self.model.set([])
 
     def cur(self):
@@ -143,6 +156,8 @@ class PhotosPage(Page):
         app = self.app
         if app.album is None:
             self.model.set([])
+            self.shown = []
+            self.b_add.setEnabled(False)
             msg = {'loading': 'Reading the photo album…', 'none': 'This save has no photo file.'}.get(app.album_state, app.album_state)
             self.album_card.set_subtitle(msg)
             self.empty.text.setText(msg)
@@ -151,9 +166,18 @@ class PhotosPage(Page):
             self.pos_lbl.setText('')
             return
         n = len(app.album)
+        room = app.album.room
         self.album_card.set_subtitle(f'{n} photo{"s" if n != 1 else ""}')
-        if len(self.model.pms) != n:
-            self.model.set([pil_to_pixmap(t) for t in app.album_thumbs])
+        self.album_card.setToolTip('' if room is None else f'Room for {room} more')
+        self.b_add.setEnabled(bool(room))
+        if self.shown != app.album.items:
+            at = self.cur()
+            for p in app.album.items:
+                p.thumb = p.thumb or thumb(p.jpg)
+            self.shown = list(app.album.items)
+            self.model.set([pil_to_pixmap(p.thumb) for p in self.shown])
+            if at is not None and n:
+                self.list.setCurrentIndex(self.model.index(min(at, n - 1)))
         self.empty.setVisible(n == 0)
         self.viewer.setVisible(n > 0)
         if n == 0:
@@ -167,11 +191,10 @@ class PhotosPage(Page):
         a = self.app.album
         if a is None or i is None or not 0 <= i < len(a):
             return
-        if i not in self.full:
-            im = a.image(i)
-            im.draft('RGB', (1920, 1080))
-            self.full[i] = pil_to_pixmap(im)
-        self.viewer.set(self.full[i])
+        p = a.items[i]
+        if p not in self.full:
+            self.full[p] = pil_to_pixmap(a.image(i))
+        self.viewer.set(self.full[p])
         self.pos_lbl.setText(f'Photo {i + 1} of {len(a)}')
         self.b_prev.setEnabled(i > 0)
         self.b_next.setEnabled(i < len(a) - 1)
@@ -197,3 +220,62 @@ class PhotosPage(Page):
         if d:
             files = a.export(d, which)
             self.app.toast(f'{len(files)} photo{"s" if len(files) != 1 else ""} exported to {d}')
+
+    # ---------- the player's own pictures ----------
+    def pick(self):
+        files, _ = QFileDialog.getOpenFileNames(self, 'Pictures to add to the album', '',
+                                                f'Pictures ({" ".join("*" + x for x in pp.PICTURES)})')
+        self.add(files)
+
+    @staticmethod
+    def _dropped(e):
+        return [u.toLocalFile() for u in e.mimeData().urls() if u.toLocalFile().lower().endswith(pp.PICTURES)]
+
+    def dragEnterEvent(self, e):
+        if self.b_add.isEnabled() and self._dropped(e):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        e.acceptProposedAction()
+        self.add(self._dropped(e))
+
+    def add(self, files):
+        a = self.app.album
+        if a is None or not files:
+            return
+        if len(files) > (a.room or 0):
+            return self.app.toast(f'The album has room for {a.room} more', 'err')
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            ims = [pp.open_picture(f) for f in files]
+        except ValueError as ex:
+            return self.app.toast(str(ex), 'err')
+        finally:
+            QApplication.restoreOverrideCursor()
+        crop = True
+        if not all(pp.is_wide(im) for im in ims):
+            crop = self.ask_shape()
+            if crop is None:
+                return
+        label = a.label(files)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            a.add([pp.to_photo(im, crop) for im in ims], label)
+        except ValueError as ex:
+            return self.app.toast(str(ex), 'err')
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.app.save.note_commit('p')
+        self.app.data_changed()
+        self.list.setCurrentIndex(self.model.index(len(a) - 1))
+        self.app.toast(label, 'info')
+
+    def ask_shape(self):
+        """True to cut, False for borders, None to stop."""
+        box = QMessageBox(QMessageBox.Question, 'Add pictures', 'Photos in the game are wide (16:9). How should pictures '
+                          'of another shape fit?', QMessageBox.Cancel, self)
+        cut = box.addButton('Crop to fill', QMessageBox.AcceptRole)
+        pad = box.addButton('Black borders', QMessageBox.AcceptRole)
+        box.setDefaultButton(cut)
+        box.exec()
+        return {cut: True, pad: False}.get(box.clickedButton())

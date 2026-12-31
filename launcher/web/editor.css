@@ -764,12 +764,18 @@ button.pe-stat:hover {
   gap: 8px;
 }
 
-.pe-film button {
+.pe-film > .btn {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.pe-film [data-n] {
   flex: none;
   border: 3px solid transparent;
 }
 
-.pe-film button[aria-pressed="true"] {
+.pe-film [data-n][aria-pressed="true"] {
   border-color: var(--acc);
 }
 

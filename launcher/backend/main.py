@@ -19,9 +19,13 @@ if not getattr(sys, 'frozen', False):
 
 def lines(fd=0):
     """The page's messages. os.read, not sys.stdin: a thread waiting inside that one stops Python from ending."""
-    rest = b''
+    parts = []      # of a line that is not all here yet: a picture comes in one long line
     while data := os.read(fd, 65536):
-        *whole, rest = (rest + data).split(b'\n')
+        *whole, rest = data.split(b'\n')
+        if whole:
+            whole[0] = b''.join(parts) + whole[0]
+            parts = []
+        parts.append(rest)
         for line in whole:
             try:
                 m = json.loads(line)
