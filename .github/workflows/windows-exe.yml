@@ -1,0 +1,89 @@
+# Builds PokopiaEditor.exe on GitHub's Windows runner and runs the tests.
+# Run it by hand (Actions > Windows exe > Run workflow) before a release: the exe is kept as a download on the run.
+# Publishing a GitHub release runs it too and attaches the exe, unless the release already has one.
+# The build record lets anyone check that an exe came from here:
+#   gh attestation verify PokopiaEditor.exe --repo cycalo/Pokopia-Editor
+name: Windows exe
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  id-token: write       # the build record
+  attestations: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      # PyInstaller's ready-made starter program is in every PyInstaller app, malware too, and antivirus programs
+      # judge ours by it. Compiling our own avoids that.
+      - name: Python packages
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: '1'
+        run: |
+          python -m venv .build-venv
+          .build-venv/Scripts/python -m pip install --no-binary pyinstaller -r packaging/requirements-windows.txt
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .build-venv/Scripts/python -m unittest discover -s tests -t . -v
+
+      - name: Build
+        run: .build-venv/Scripts/python -m PyInstaller PokopiaEditor.spec --noconfirm
+
+      - name: Holds only our files, the packages and Python
+        run: .build-venv/Scripts/python tools/check_windows_exe.py
+
+      - name: Starts without errors
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          # the window opens and keeps running: a crash at start ends it early with an error
+          .build-venv/Scripts/python - <<'PY'
+          import subprocess, sys
+          p = subprocess.Popen(['dist/PokopiaEditor.exe'])
+          try:
+              code = p.wait(timeout=30)
+          except subprocess.TimeoutExpired:
+              subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)])
+              print('still running after 30 s, as it should')
+              sys.exit(0)
+          sys.exit(f'exited early with code {code}')
+          PY
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/PokopiaEditor.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PokopiaEditor-Windows
+          path: dist/PokopiaEditor.exe
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx PokopiaEditor.exe; then
+            echo "The release already has PokopiaEditor.exe: left as it is."
+          else
+            gh release upload "$TAG" dist/PokopiaEditor.exe
+          fi

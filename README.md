@@ -31,6 +31,9 @@ Recompia **co-op worlds** are listed under Open: stop the co-op server, then pic
 > [!NOTE]
 > If Windows shows *"Windows protected your PC"*, click **More info → Run anyway**.
 > The warning appears because the app is new and unsigned.
+>
+> Windows Defender may also call it a trojan (*Wacatac.B!ml*). That name is a guess by its machine learning, and it often
+> hits unsigned Python apps. Download only from this page, and compare the file's SHA-256 with the one on the release page.
 
 ### 🐧 Linux <sub>(experimental)</sub>
 
@@ -297,9 +300,14 @@ Command line tool: `py pokopia_cli.py --help`
 Build the exe:
 
 ```bash
-py -m pip install pyinstaller
+py -m pip install -r packaging/requirements-windows.txt
 py -m PyInstaller PokopiaEditor.spec --noconfirm
+py tools/check_windows_exe.py
 ```
+
+The last line checks that the exe holds only this repo's files, the pip packages and Python. The **Windows exe** GitHub
+workflow does the same on GitHub's Windows runner, with its own PyInstaller bootloader. Check an exe it built with
+`gh attestation verify PokopiaEditor.exe --repo cycalo/Pokopia-Editor`.
 
 The exe stores its settings in `%APPDATA%\Pokopia Editor`.
 
