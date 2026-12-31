@@ -4919,7 +4919,10 @@ class MapPage(mw.MapWork, Page):
         try:
             with open(path, 'rb') as fh:
                 n = isl.load_layout(fh.read())
-        except (OSError, ps.FormatError, pi.EditError) as ex:
+            label = f'Loaded layout {os.path.splitext(os.path.basename(path))[0]}'
+            if n:
+                isl.commit(label)       # it looks at the objects: a broken layout is found here
+        except Exception as ex:         # whatever it is: the island goes back to what it was
             isl.rollback()
             return self.app.toast(f'Cannot load the layout: {ex}', 'err')
         finally:
@@ -4927,10 +4930,8 @@ class MapPage(mw.MapWork, Page):
         if not n:
             return self.app.toast('That layout is the same as the island now.', 'info')
         was3d = self.mode3d
-        label = f'Loaded layout {os.path.splitext(os.path.basename(path))[0]}'
         self.set_busy(True)
         try:
-            isl.commit(label)
             self.app.save.islands[self.area] = isl
             self.app.save.note_commit(self.area)
             # everything may have changed: draw the island again from scratch

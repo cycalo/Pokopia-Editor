@@ -4,7 +4,7 @@ Nothing in this module ever writes to a save file. The photo album is in pokopia
 
 The meaning of block id 349 (sea water) is an own finding from a real save.
 """
-import array, datetime, glob, io, os, re, shutil, struct, subprocess, sys, unicodedata, zlib
+import array, datetime, glob, io, os, re, shutil, struct, subprocess, sys, unicodedata
 import pokopia_save as ps
 import pokopia_world as pw
 from pokopia_photos import PhotoAlbum  # noqa: F401  (part of this module for the pages)
@@ -52,10 +52,7 @@ class StageMap:
         length = struct.unpack_from('<I', o, 0x10)[0]
         if not (self.HEADER < length <= len(o)):
             raise ps.FormatError('Compressed length field is invalid')
-        try:
-            d = zlib.decompress(o[self.HEADER:length])
-        except zlib.error as e:
-            raise ps.FormatError(f'zlib error: {e}')
+        d = ps.unpack(o[self.HEADER:length], self.DATA_SIZE)
         del o
         if len(d) != self.DATA_SIZE:
             raise ps.FormatError(f'Island size {len(d)} != expected {self.DATA_SIZE}')
@@ -496,6 +493,8 @@ def restore_backup(backup, live, root=None, safety=True):
 
 
 # ---------------------------------------------------------------- save detection
+# with its folder: Windows would first look for a tasklist.exe beside the editor, in Downloads for most people
+TASKLIST = os.path.join(os.environ.get('SystemRoot') or r'C:\Windows', 'System32', 'tasklist.exe')
 TITLE_ID = '0400A3A01EE4C000'          # Pokopia's save folder name in yuzu-family emulators
 YUZU_FAMILY = ('lichii', 'eglantine', 'eden', 'yuzu', 'suyu', 'sudachi', 'citron', 'torzu')
 
@@ -721,7 +720,7 @@ def _scan_process_paths():
         return out
     try:
         import ctypes
-        r = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
+        r = subprocess.run([TASKLIST, '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         k32 = ctypes.windll.kernel32
         k32.OpenProcess.restype = ctypes.c_void_p
@@ -859,7 +858,7 @@ def running_coop_servers():
     """['recompia-server'] while a Recompia co-op server runs on this PC."""
     try:
         if sys.platform == 'win32':
-            r = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
+            r = subprocess.run([TASKLIST, '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         else:
             r = subprocess.run(['ps', '-A', '-o', 'comm='], capture_output=True, text=True, errors='replace', timeout=8)
@@ -878,7 +877,7 @@ def running_emulators():
     if sys.platform != 'win32':
         return []
     try:
-        r = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
+        r = subprocess.run([TASKLIST, '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except Exception:
         return []

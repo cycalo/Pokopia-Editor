@@ -1758,7 +1758,7 @@ class MapWork:
         self.set_busy(True)
         try:
             handles, nb = isl.paste(pl)
-        except pi.EditError as ex:
+        except Exception as ex:         # whatever it is: nothing half built may stay
             return self.fail(ex)
         finally:
             self.set_busy(False)

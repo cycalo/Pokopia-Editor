@@ -2210,6 +2210,10 @@
   "1.19.0: Any shape": "1.19.0: Любая форма",
   "Crop a picture to 16:9 or give it black borders. The album takes 200 photos in game version 3.0.0, 80 in 2.0.x": "Обрежьте картинку до 16:9 или добавьте чёрные поля. В альбом помещается 200 фото в версии игры 3.0.0 и 80 в 2.0.x",
   "1.19.0: Recompia launcher": "1.19.0: Лаунчер Recompia",
-  "Its editor can add pictures too": "Его редактор тоже может добавлять картинки"
+  "Its editor can add pictures too": "Его редактор тоже может добавлять картинки",
+  "1.19.1: Safer shared files": "1.19.1: Безопаснее с чужими файлами",
+  "Blueprints, layouts, pictures and saves from other people are checked more strictly": "Чертежи, раскладки, картинки и сохранения других людей проверяются строже",
+  "1.19.1: Damaged files": "1.19.1: Повреждённые файлы",
+  "A damaged layout no longer changes the island, and a damaged blueprint no longer hides the others": "Повреждённая раскладка больше не меняет остров, а повреждённый чертёж больше не скрывает остальные"
  }
 }

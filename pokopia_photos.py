@@ -16,6 +16,10 @@ except ImportError:
 
 HEADER = 0x40
 SLOT = 256000                        # room for one JPEG
+MOST = 1 << 28                       # what the file of a game version the editor does not know may hold
+# what Pillow may read. It goes by the content, not the name: a .png could be PostScript, which it hands to Ghostscript
+JPEG = ('jpeg',)
+FORMATS = JPEG + ('png', 'webp', 'bmp', 'gif', 'tiff')
 PICTURES = ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff')     # what can be added
 SIZE = (1920, 1080)                  # every photo of the game, 4:2:0 JPEG
 ALBUM, KINDS = 1, 4                  # kind bits: album, contest, Highlight Reel, story
@@ -58,16 +62,14 @@ def unpack(blob):
     length = struct.unpack_from('<I', blob, 0x10)[0]
     if not HEADER < length <= len(blob):
         raise ps.FormatError('Compressed length field is invalid')
-    try:
-        return zlib.decompress(blob[HEADER:length])
-    except zlib.error as e:
-        raise ps.FormatError(f'zlib error: {e}')
+    known = LAYOUTS.get(struct.unpack_from('<I', blob, 4)[0])
+    return ps.unpack(blob[HEADER:length], known.size if known else MOST)
 
 
 def open_picture(path, data=None):
     """A picture file (or its bytes), turned the way its camera held it, in plain RGB."""
     try:
-        im = Image.open(path if data is None else io.BytesIO(data))
+        im = Image.open(path if data is None else io.BytesIO(data), formats=FORMATS)
         im.draft('RGB', (SIZE[0] * 2, SIZE[1] * 2))      # a big JPEG is read smaller, never below what is needed
         im = ImageOps.exif_transpose(im)
         icc = im.info.get('icc_profile')
@@ -164,7 +166,7 @@ class PhotoAlbum:
         if Image is None:
             return True
         try:
-            Image.open(io.BytesIO(jpg)).verify()
+            Image.open(io.BytesIO(jpg), formats=JPEG).verify()
             return True
         except Exception:
             return False
@@ -178,7 +180,7 @@ class PhotoAlbum:
         return len(self.items)
 
     def image(self, i):
-        return Image.open(io.BytesIO(self.items[i].jpg))
+        return Image.open(io.BytesIO(self.items[i].jpg), formats=JPEG)
 
     def export(self, folder, which=None):
         os.makedirs(folder, exist_ok=True)

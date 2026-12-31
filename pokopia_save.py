@@ -629,6 +629,24 @@ class FormatError(Exception):
     pass
 
 
+def unpack(blob, size, exact=False):
+    """The data of a zlib stream that must hold `size` bytes at most. A small broken or malicious file can unpack to
+    many gigabytes: this stops there. exact: nothing may follow the stream."""
+    d = zlib.decompressobj()
+    try:
+        raw = d.decompress(blob, size + 1)
+    except zlib.error as e:
+        raise FormatError(f'zlib error: {e}')
+    if len(raw) > size:
+        raise FormatError(f'Decompressed size {len(raw)} != expected {size}')
+    if not d.eof:
+        why = 'incomplete'
+        raise FormatError(f'zlib error: {why}')
+    if exact and d.unused_data:
+        raise FormatError('zlib stream does not end exactly at the length field')
+    return raw
+
+
 class CommonSave:
     def __init__(self, path):
         self.path = path
@@ -650,13 +668,7 @@ class CommonSave:
         length = struct.unpack_from('<I', o, 0x10)[0]
         if not (HEADER_SIZE < length <= len(o)):
             raise FormatError('Compressed length field is invalid')
-        d = zlib.decompressobj()
-        try:
-            raw = d.decompress(o[HEADER_SIZE:length])
-        except zlib.error as e:
-            raise FormatError(f'zlib error: {e}')
-        if not d.eof or d.unused_data:
-            raise FormatError('zlib stream does not end exactly at the length field')
+        raw = unpack(o[HEADER_SIZE:length], self.L.size, exact=True)
         if len(raw) != self.L.size:
             raise FormatError(f'Decompressed size {len(raw)} != expected {self.L.size}')
         self.orig_data = raw

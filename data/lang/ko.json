@@ -2180,6 +2180,10 @@
   "1.19.0: Any shape": "1.19.0: 어떤 모양이든",
   "Crop a picture to 16:9 or give it black borders. The album takes 200 photos in game version 3.0.0, 80 in 2.0.x": "그림을 16:9로 자르거나 검은 여백을 넣을 수 있습니다. 앨범에는 게임 버전 3.0.0에서 200장, 2.0.x에서 80장까지 들어갑니다",
   "1.19.0: Recompia launcher": "1.19.0: Recompia 런처",
-  "Its editor can add pictures too": "런처의 에디터에서도 그림을 추가할 수 있습니다"
+  "Its editor can add pictures too": "런처의 에디터에서도 그림을 추가할 수 있습니다",
+  "1.19.1: Safer shared files": "1.19.1: 더 안전한 공유 파일",
+  "Blueprints, layouts, pictures and saves from other people are checked more strictly": "다른 사람의 설계도, 레이아웃, 그림, 세이브를 더 엄격하게 검사합니다",
+  "1.19.1: Damaged files": "1.19.1: 손상된 파일",
+  "A damaged layout no longer changes the island, and a damaged blueprint no longer hides the others": "손상된 레이아웃이 더 이상 섬을 바꾸지 않고, 손상된 설계도가 다른 설계도를 가리지 않습니다"
  }
 }

@@ -488,10 +488,7 @@ def decode(blob):
     length = struct.unpack_from('<I', o, 0x10)[0]
     if not (HEADER < length <= len(o)):
         raise ps.FormatError('Compressed length field is invalid')
-    try:
-        raw = zlib.decompress(o[HEADER:length])
-    except zlib.error as e:
-        raise ps.FormatError(f'zlib error: {e}')
+    raw = ps.unpack(o[HEADER:length], DATA_SIZE)
     if len(raw) != DATA_SIZE:
         raise ps.FormatError(f'Island size {len(raw)} != expected {DATA_SIZE}')
     return raw

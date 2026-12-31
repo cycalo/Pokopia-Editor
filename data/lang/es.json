@@ -2180,6 +2180,10 @@
   "1.19.0: Any shape": "1.19.0: Cualquier forma",
   "Crop a picture to 16:9 or give it black borders. The album takes 200 photos in game version 3.0.0, 80 in 2.0.x": "Recorta una imagen a 16:9 o ponle bordes negros. El álbum admite 200 fotos en la versión 3.0.0 del juego y 80 en la 2.0.x",
   "1.19.0: Recompia launcher": "1.19.0: Launcher de Recompia",
-  "Its editor can add pictures too": "Su editor también puede añadir imágenes"
+  "Its editor can add pictures too": "Su editor también puede añadir imágenes",
+  "1.19.1: Safer shared files": "1.19.1: Archivos compartidos más seguros",
+  "Blueprints, layouts, pictures and saves from other people are checked more strictly": "Los planos, diseños, imágenes y partidas de otras personas se revisan con más rigor",
+  "1.19.1: Damaged files": "1.19.1: Archivos dañados",
+  "A damaged layout no longer changes the island, and a damaged blueprint no longer hides the others": "Un diseño dañado ya no cambia la isla, y un plano dañado ya no oculta los demás"
  }
 }

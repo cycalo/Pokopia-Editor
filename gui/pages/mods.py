@@ -92,7 +92,7 @@ class ModsPage(Page):
         g.setHorizontalSpacing(18)
         g.setVerticalSpacing(5)
         for n, (combo, does) in enumerate(controls):
-            g.addWidget(W.label(f'<b>{combo}</b>'), n, 0, Qt.AlignTop)
+            g.addWidget(W.label(f'<b>{combo}</b>', rich=True), n, 0, Qt.AlignTop)
             g.addWidget(W.label(does, wrap=True), n, 1)
         g.setColumnStretch(1, 1)
         g.addWidget(W.label('Use the combos once you are in the world.', 'small'), len(controls), 0, 1, 2)

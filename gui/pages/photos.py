@@ -14,7 +14,7 @@ THUMB = (240, 135)
 
 
 def thumb(jpg):
-    im = pp.Image.open(io.BytesIO(jpg))
+    im = pp.Image.open(io.BytesIO(jpg), formats=pp.JPEG)
     im.draft('RGB', (THUMB[0] * 2, THUMB[1] * 2))
     return im.convert('RGB').resize(THUMB, pp.Image.LANCZOS)
 

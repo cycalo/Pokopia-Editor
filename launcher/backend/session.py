@@ -185,13 +185,13 @@ class Session:
         """One thing done with the tools; an edit that cannot be made is taken back and said."""
         try:
             work()
-        except (ValueError, ps.FormatError, OSError, KeyError) as e:
+        except Exception as e:          # whatever it is: nothing half done may stay on the island
             isl = self.tools.isl()
             if isl is not None:
                 isl.rollback()
                 self.tools.after_edit()
             self.tools.drag = None
-            if isinstance(e, KeyError):
+            if not isinstance(e, (ValueError, ps.FormatError, OSError)):
                 traceback.print_exc()
             self.tools.say(str(e) or type(e).__name__, 'err')
 

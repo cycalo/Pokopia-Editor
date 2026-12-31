@@ -2186,6 +2186,10 @@
   "1.19.0: Any shape": "1.19.0: 任何形状",
   "Crop a picture to 16:9 or give it black borders. The album takes 200 photos in game version 3.0.0, 80 in 2.0.x": "可将图片裁剪为 16:9 或加上黑色边框。相册在游戏版本 3.0.0 中可放 200 张照片，在 2.0.x 中可放 80 张",
   "1.19.0: Recompia launcher": "1.19.0: Recompia 启动器",
-  "Its editor can add pictures too": "它的编辑器也可以添加图片"
+  "Its editor can add pictures too": "它的编辑器也可以添加图片",
+  "1.19.1: Safer shared files": "1.19.1：共享文件更安全",
+  "Blueprints, layouts, pictures and saves from other people are checked more strictly": "对他人的蓝图、布局、图片和存档的检查更严格",
+  "1.19.1: Damaged files": "1.19.1：损坏的文件",
+  "A damaged layout no longer changes the island, and a damaged blueprint no longer hides the others": "损坏的布局不会再改动岛屿，损坏的蓝图也不会再让其他蓝图消失"
  }
 }

@@ -1,4 +1,6 @@
 """Reusable widgets: cards, stat tiles, toggles, toasts, flow layout, search field, empty states."""
+import html
+
 from PySide6.QtCore import (Qt, QEasingCurve, QPoint, QPropertyAnimation, QRect, QRectF, QSize, QTimer,
                             QVariantAnimation, Signal, Property)
 from PySide6.QtGui import QColor, QPainter, QPen, QFont
@@ -10,8 +12,11 @@ from gui import i18n, theme as T
 
 
 # ---------------------------------------------------------------- small helpers
-def label(text='', role=None, wrap=False, sel=False):
-    w = QLabel(text)
+def label(text='', role=None, wrap=False, sel=False, rich=False):
+    """Plain text unless `rich`: names from a save or a shared file must not work as HTML (it can load files)."""
+    w = QLabel()
+    w.setTextFormat(Qt.RichText if rich else Qt.PlainText)
+    w.setText(text)
     if role:
         w.setProperty('role', role)
     if wrap:
@@ -26,11 +31,17 @@ def label(text='', role=None, wrap=False, sel=False):
     return w
 
 
+def plain_tip(text):
+    """A tooltip for text from a save: Qt has no plain tooltips, so tags are written out."""
+    return html.escape(text).replace(chr(10), '<br>') if '<' in text else text
+
+
 class ElidedLabel(QLabel):
     """One line that gives way: it ends in ... when the space is short, and the tooltip has all of it."""
 
     def __init__(self, role=None):
         super().__init__()
+        self.setTextFormat(Qt.PlainText)
         if role:
             self.setProperty('role', role)
         self.full = ''
@@ -48,7 +59,7 @@ class ElidedLabel(QLabel):
         full = i18n.Raw(self.full)
         shown = self.fontMetrics().elidedText(full, Qt.ElideRight, self.width())
         super().setText(i18n.Raw(shown))
-        self.setToolTip(full if shown != self.full else '')
+        self.setToolTip(i18n.Raw(plain_tip(full)) if shown != self.full else '')
 
 
 def elide(widget, text, width):
@@ -360,7 +371,9 @@ class Toast(QFrame):
         ic = QLabel()
         ic.setPixmap(T.glyph_pixmap(glyph, 18, T.P[col]))
         lay.addWidget(ic, 0, Qt.AlignTop)
-        t = QLabel(text)
+        t = QLabel()
+        t.setTextFormat(Qt.PlainText)        # it can quote a file someone shared
+        t.setText(text)
         t.setWordWrap(True)
         t.setMaximumWidth(420)
         t.setTextInteractionFlags(Qt.TextSelectableByMouse)

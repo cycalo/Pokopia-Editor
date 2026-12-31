@@ -70,7 +70,7 @@ def emulator_pids():
     if sys.platform != 'win32':
         return []
     try:
-        r = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
+        r = subprocess.run([px.TASKLIST, '/FO', 'CSV', '/NH'], capture_output=True, text=True, timeout=8,
                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except Exception:
         return []

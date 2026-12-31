@@ -383,7 +383,7 @@ class App(QMainWindow):
         if not me:
             return
         self.b_player.setText(i18n.Raw(W.elide(self.b_player, s.common.player_name, 130) + '  ▾'))
-        self.b_player.setToolTip(f'Co-op player: whose name, bag and coins you edit\nWorld: {s.world.name}')
+        self.b_player.setToolTip(f'Co-op player: whose name, bag and coins you edit\nWorld: {W.plain_tip(s.world.name)}')
         m = self.b_player.menu()
         m.clear()
         m.addAction('Edit the name, bag and coins of').setEnabled(False)

@@ -2188,6 +2188,10 @@
   "1.19.0: Any shape": "1.19.0: どんな形でも",
   "Crop a picture to 16:9 or give it black borders. The album takes 200 photos in game version 3.0.0, 80 in 2.0.x": "画像は 16:9 に切り抜くか、黒い余白を付けられます。アルバムに入るのはゲームバージョン 3.0.0 で 200 枚、2.0.x で 80 枚です",
   "1.19.0: Recompia launcher": "1.19.0: Recompia ランチャー",
-  "Its editor can add pictures too": "ランチャーのエディターでも画像を追加できます"
+  "Its editor can add pictures too": "ランチャーのエディターでも画像を追加できます",
+  "1.19.1: Safer shared files": "1.19.1: 共有ファイルをより安全に",
+  "Blueprints, layouts, pictures and saves from other people are checked more strictly": "ほかの人の設計図、レイアウト、画像、セーブデータをより厳しく確認します",
+  "1.19.1: Damaged files": "1.19.1: 壊れたファイル",
+  "A damaged layout no longer changes the island, and a damaged blueprint no longer hides the others": "壊れたレイアウトで島が変わらなくなり、壊れた設計図でほかの設計図が隠れることもなくなりました"
  }
 }

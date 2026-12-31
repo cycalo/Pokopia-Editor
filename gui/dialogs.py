@@ -197,7 +197,7 @@ class WhatsNew(Dialog):
         self.page = page
         self.lay.addWidget(W.label(f"What's new in Pokopia Editor {version}", 'h2'))
         for title, text in items:
-            self.lay.addWidget(W.label(f'<b>{html.escape(title)}</b><br>{html.escape(text)}', wrap=True))
+            self.lay.addWidget(W.label(f'<b>{html.escape(title)}</b><br>{html.escape(text)}', wrap=True, rich=True))
         self.lay.addSpacing(6)
         row = W.hbox(None, W.button('Close', slot=self.accept))
         if app.save and page:

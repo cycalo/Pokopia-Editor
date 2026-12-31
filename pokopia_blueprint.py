@@ -34,6 +34,12 @@ def folder():
     return os.path.join(HERE, 'blueprints')
 
 
+def plain(text):
+    """A name from a blueprint file as one short line without < and >: Qt shows text with tags as a web page, and a
+    picture in it could make Windows sign in to someone's server."""
+    return ' '.join(re.sub(r'[<>\x00-\x1f\x7f]+', ' ', str(text or '')).split())[:200]
+
+
 class Blueprint:
     def __init__(self, name, w, d, objects, blocks, source='', created='', path=None):
         self.name, self.w, self.d = name, w, d
@@ -71,6 +77,14 @@ class Blueprint:
 
     @classmethod
     def from_dict(cls, j, path=None):
+        """The blueprint in `j`, which can come from anyone. ValueError for whatever is not a sound blueprint."""
+        try:
+            return cls._from_dict(j, path)
+        except (KeyError, TypeError, AttributeError, OverflowError):
+            raise ValueError('Not a Pokopia blueprint') from None
+
+    @classmethod
+    def _from_dict(cls, j, path):
         if not isinstance(j, dict) or j.get('kind') != KIND:
             raise ValueError('Not a Pokopia blueprint')
         if int(j.get('format', 0)) > FORMAT:
@@ -81,7 +95,9 @@ class Blueprint:
         objs = []
         for o in j.get('objects', []):
             e = {k: int(o[k]) for k in ('var', 'item', 'x', 'y', 'z', 'dir', 'kind', 'flags', 'extra')}
-            if not (0 < e['var'] < 4096 and 0 <= e['dir'] < 4 and -128 < e['y'] < 128):
+            if not (0 < e['var'] < 4096 and 0 <= e['dir'] < 4 and -128 < e['y'] < 128
+                    and -64 <= e['x'] < w + 64 and -64 <= e['z'] < d + 64 and 0 <= e['item'] <= 0xFFFF
+                    and 0 <= e['kind'] < 16 and 0 <= e['flags'] < 256 and 0 <= e['extra'] <= 0xFFFFFFFF):
                 raise ValueError('Bad object in blueprint')
             e['cells'] = {(int(u), int(v), int(t)): int(c) & 0xFFFFFF for u, v, t, c in o.get('cells', [])}
             objs.append(e)
@@ -91,8 +107,8 @@ class Blueprint:
             if not (0 <= x < w and 0 <= z < d and -128 < y < 128):
                 raise ValueError('Bad block in blueprint')
             blocks.append((x, y, z, c & 0xFFFFFF))
-        return cls(str(j.get('name') or 'Blueprint'), w, d, objs, blocks, str(j.get('source', '')),
-                   str(j.get('created', '')), path)
+        return cls(plain(j.get('name')) or 'Blueprint', w, d, objs, blocks, plain(j.get('source')),
+                   plain(j.get('created')), path)
 
     def save(self, path):
         tmp = path + '.tmp'
@@ -104,7 +120,11 @@ class Blueprint:
     @classmethod
     def load(cls, path):
         with open(path, encoding='utf-8') as f:
-            return cls.from_dict(json.load(f), path)
+            try:
+                j = json.load(f)
+            except RecursionError:
+                raise ValueError('Not a Pokopia blueprint') from None
+        return cls.from_dict(j, path)
 
     # ---------- turning ----------
     def rotated(self, rot):
